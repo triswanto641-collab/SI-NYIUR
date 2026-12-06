@@ -479,3 +479,100 @@ export function sanitizeAssistOutput(raw: string): string {
   }
   return sanitizeModulMarkdown(cleaned).trim();
 }
+
+export interface KokurikulerNarrativeRequestBody {
+  studentName?: string;
+  className?: string;
+  semester?: string;
+  academicYear?: string;
+  activityName?: string;
+  strengthenedDimensions?: string[];
+  needsStrengtheningDimensions?: string[];
+}
+
+export function buildKokurikulerNarrativePrompt(body: KokurikulerNarrativeRequestBody): {
+  systemInstruction: string;
+  userPrompt: string;
+  error?: string;
+} {
+  const studentName = typeof body.studentName === 'string' ? body.studentName.trim() : '';
+  const activityName = typeof body.activityName === 'string' ? body.activityName.trim() : '';
+  const className = safeStr(body.className, 'SD');
+  const semester = safeStr(body.semester, 'Ganjil');
+  const academicYear = safeStr(body.academicYear, '2026/2027');
+  const strengthened = Array.isArray(body.strengthenedDimensions)
+    ? body.strengthenedDimensions.map((d) => String(d).trim()).filter(Boolean)
+    : [];
+  const needsStrengthening = Array.isArray(body.needsStrengtheningDimensions)
+    ? body.needsStrengtheningDimensions.map((d) => String(d).trim()).filter(Boolean)
+    : [];
+
+  if (!studentName) {
+    return {
+      systemInstruction: '',
+      userPrompt: '',
+      error: 'Pilih nama murid terlebih dahulu sebelum membuat narasi otomatis.',
+    };
+  }
+  if (!activityName) {
+    return {
+      systemInstruction: '',
+      userPrompt: '',
+      error: 'Pilih Kegiatan Kokurikuler yang aktif terlebih dahulu.',
+    };
+  }
+  if (strengthened.length === 0 && needsStrengthening.length === 0) {
+    return {
+      systemInstruction: '',
+      userPrompt: '',
+      error: 'Pilih minimal satu dimensi Profil Lulusan (Sudah Diperkuat atau Perlu Penguatan).',
+    };
+  }
+
+  const systemInstruction = `Anda adalah Guru Kelas Sekolah Dasar (SD) dan Pakar Kurikulum Merdeka Kemendikbudristek RI yang ahli menyusun deskripsi capaian Kokurikuler berbasis 8 Dimensi Profil Lulusan untuk rapor peserta didik.
+TUGAS:
+Susun 1 paragraf narasi deskripsi capaian Kokurikuler yang hangat, personal, objektif, motivatif, dan siap dicetak di rapor resmi SD.
+
+ATURAN KETAT:
+1. Tulis HANYA 1 paragraf teks polos yang rapi (2–4 kalimat, sekitar 45–95 kata).
+2. DILARANG memakai heading, bullet point, nomor daftar, markdown tebal/miring (** / *), tanda kutip pembungkus, atau kata pengantar seperti "Berikut narasinya:".
+3. Sebutkan nama lengkap murid secara natural, kegiatan kokurikuler yang diikuti, dimensi Profil Lulusan yang sudah diperkuat secara spesifik, dan (jika ada) dimensi yang masih perlu penguatan dengan nada membimbing yang positif serta membangun.
+4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang ramah dibaca orang tua murid SD.`;
+
+  const userPrompt = `Susunlah narasi deskripsi Kokurikuler rapor SD berdasarkan data berikut:
+- Nama Murid: ${studentName}
+- Kelas: ${className}
+- Semester / Tahun Ajaran: ${semester} / ${academicYear}
+- Kegiatan Kokurikuler: ${activityName}
+- Dimensi Profil Lulusan yang Sudah Diperkuat: ${
+    strengthened.length > 0 ? strengthened.join(', ') : '(Tidak ada yang dipilih)'
+  }
+- Dimensi Profil Lulusan yang Masih Perlu Penguatan: ${
+    needsStrengthening.length > 0
+      ? needsStrengthening.join(', ')
+      : '(Tidak ada — seluruh dimensi teramati baik)'
+  }`;
+
+  return { systemInstruction, userPrompt };
+}
+
+export function sanitizeKokurikulerNarrativeOutput(raw: string): string {
+  let cleaned = raw.replace(/\r\n/g, '\n').trim();
+  cleaned = cleaned.replace(/^```(?:markdown|md|text)?\s*\n?/i, '').replace(/\n?```\s*$/g, '').trim();
+  cleaned = cleaned.replace(/^(?:Narasi|Deskripsi)\s*:\s*/i, '');
+  cleaned = cleaned.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1');
+  cleaned = cleaned
+    .split('\n')
+    .map((line) => line.replace(/^\s*[-*•]\s+/, '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith('“') && cleaned.endsWith('”'))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}

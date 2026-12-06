@@ -10,9 +10,12 @@ const __dirname = path.dirname(__filename);
 
 import {
   buildAssistPrompt,
+  buildKokurikulerNarrativePrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown,
+  type KokurikulerNarrativeRequestBody,
   type ModulAssistRequestBody,
   type ModulRequestBody,
 } from './src/utils/modulPrompts.ts';
@@ -53,10 +56,12 @@ function formatGeminiErrorMessage(err: unknown): { message: string; statusCode: 
 
 const MODUL_PRIMARY_MODEL = 'gemini-3.8-flash';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
+let kokurikulerPrimaryCooldownUntilMs = 0;
 
 function isQuotaOrMissingModelError(err: unknown): boolean {
   const raw = err instanceof Error ? err.message : String(err);
@@ -215,6 +220,95 @@ async function createApp() {
       res.json({ text: cleaned, modelUsed });
     } catch (err) {
       console.error('[modul-assist] error:', err);
+      const { message, statusCode } = formatGeminiErrorMessage(err);
+      res.status(statusCode).json({ error: message });
+    }
+  });
+
+  app.post('/api/kokurikuler-narrative', async (req, res) => {
+    const body = (req.body ?? {}) as KokurikulerNarrativeRequestBody;
+    const promptData = buildKokurikulerNarrativePrompt(body);
+    if (promptData.error) {
+      res.status(400).json({ error: promptData.error });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(500).json({
+        error: 'Konfigurasi API Gemini di server belum tersedia. Periksa pengaturan Secrets aplikasi.',
+      });
+      return;
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const runWithModel = async (model: string, thinkingLevel: ThinkingLevel) => {
+      const response = await ai.models.generateContent({
+        model,
+        contents: promptData.userPrompt,
+        config: {
+          systemInstruction: promptData.systemInstruction,
+          thinkingConfig: {
+            thinkingLevel,
+          },
+        },
+      });
+      return response.text || '';
+    };
+
+    try {
+      let rawText = '';
+      let modelUsed = KOKURIKULER_PRIMARY_MODEL;
+
+      if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
+        modelUsed = MODUL_PRIMARY_MODEL;
+        try {
+          rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+        } catch (fbErr) {
+          if (!isFallbackEligibleError(fbErr)) throw fbErr;
+          modelUsed = FALLBACK_MODEL;
+          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        }
+      } else {
+        try {
+          rawText = await runWithModel(KOKURIKULER_PRIMARY_MODEL, ThinkingLevel.LOW);
+        } catch (err) {
+          if (!isFallbackEligibleError(err)) {
+            throw err;
+          }
+          if (isQuotaOrMissingModelError(err)) {
+            kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+          }
+          modelUsed = MODUL_PRIMARY_MODEL;
+          try {
+            rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+          } catch (fbErr) {
+            if (!isFallbackEligibleError(fbErr)) throw fbErr;
+            modelUsed = FALLBACK_MODEL;
+            rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          }
+        }
+      }
+
+      const narrative = sanitizeKokurikulerNarrativeOutput(rawText);
+      if (!narrative) {
+        res.status(502).json({
+          error: 'Gemini tidak menghasilkan teks narasi kokurikuler. Silakan coba kembali.',
+        });
+        return;
+      }
+
+      res.json({ narrative, modelUsed });
+    } catch (err) {
+      console.error('[kokurikuler-narrative] error:', err);
       const { message, statusCode } = formatGeminiErrorMessage(err);
       res.status(statusCode).json({ error: message });
     }

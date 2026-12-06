@@ -1,8 +1,11 @@
 import {
   buildAssistPrompt,
+  buildKokurikulerNarrativePrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown,
+  type KokurikulerNarrativeRequestBody,
   type ModulAssistRequestBody,
   type ModulRequestBody,
 } from '../src/utils/modulPrompts';
@@ -13,11 +16,13 @@ export interface CfGeminiEnv {
 
 const MODUL_PRIMARY_MODEL = 'gemini-3.8-flash';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
 
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
+let kokurikulerPrimaryCooldownUntilMs = 0;
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -635,6 +640,117 @@ export async function handleModulAssistRequest(
     }
 
     return jsonResponse({ text: cleaned, modelUsed });
+  } catch (err) {
+    const { message, statusCode } = formatCfGeminiError(err);
+    return jsonResponse({ error: message }, statusCode);
+  }
+}
+
+export async function handleKokurikulerNarrativeRequest(
+  request: Request,
+  env: CfGeminiEnv
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return createCorsPreflightResponse();
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Metode harus POST.' }, 405);
+  }
+
+  let body: KokurikulerNarrativeRequestBody;
+  try {
+    body = (await request.json()) as KokurikulerNarrativeRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Format data JSON tidak valid.' }, 400);
+  }
+
+  const promptData = buildKokurikulerNarrativePrompt(body);
+  if (promptData.error) {
+    return jsonResponse({ error: promptData.error }, 400);
+  }
+
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          'Konfigurasi GEMINI_API_KEY di Cloudflare belum tersedia. Tambahkan secret GEMINI_API_KEY di Cloudflare Dashboard > Settings > Variables and Secrets.',
+      },
+      500
+    );
+  }
+
+  try {
+    let rawText = '';
+    let modelUsed = KOKURIKULER_PRIMARY_MODEL;
+
+    if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
+      modelUsed = MODUL_PRIMARY_MODEL;
+      try {
+        rawText = await generateSingleText(
+          apiKey,
+          MODUL_PRIMARY_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'LOW'
+        );
+      } catch (fbErr) {
+        if (!shouldFallbackToLite(fbErr)) throw fbErr;
+        modelUsed = FALLBACK_MODEL;
+        rawText = await generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL'
+        );
+      }
+    } else {
+      try {
+        rawText = await generateSingleText(
+          apiKey,
+          KOKURIKULER_PRIMARY_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'LOW'
+        );
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+        modelUsed = MODUL_PRIMARY_MODEL;
+        try {
+          rawText = await generateSingleText(
+            apiKey,
+            MODUL_PRIMARY_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'LOW'
+          );
+        } catch (fbErr) {
+          if (!shouldFallbackToLite(fbErr)) throw fbErr;
+          modelUsed = FALLBACK_MODEL;
+          rawText = await generateSingleText(
+            apiKey,
+            FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'MINIMAL'
+          );
+        }
+      }
+    }
+
+    const narrative = sanitizeKokurikulerNarrativeOutput(rawText);
+    if (!narrative) {
+      return jsonResponse(
+        { error: 'Gemini tidak menghasilkan teks narasi kokurikuler. Silakan coba lagi.' },
+        502
+      );
+    }
+
+    return jsonResponse({ narrative, modelUsed });
   } catch (err) {
     const { message, statusCode } = formatCfGeminiError(err);
     return jsonResponse({ error: message }, statusCode);

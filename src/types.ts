@@ -55,7 +55,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'kokurikuler' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -1041,6 +1041,136 @@ export const PROFIL_LULUSAN_DIMENSI = [
 ] as const;
 
 export type DimensiProfilLulusan = (typeof PROFIL_LULUSAN_DIMENSI)[number];
+
+export interface KokurikulerPresetItem {
+  name: string;
+  detail: string;
+  label: string;
+}
+
+export interface KokurikulerPresetCategory {
+  id: string;
+  category: string;
+  items: KokurikulerPresetItem[];
+}
+
+export const KOKURIKULER_PRESET_CATEGORIES: KokurikulerPresetCategory[] = [
+  {
+    id: '7kaih',
+    category: '1. Gerakan 7 Kebiasaan Anak Indonesia Hebat (7KAIH)',
+    items: [
+      {
+        name: 'Jurnal Pagi',
+        detail: 'Pembiasaan bangun pagi dan jadwal harian.',
+        label: 'Jurnal Pagi: Pembiasaan bangun pagi dan jadwal harian.',
+      },
+      {
+        name: 'Doa & Refleksi',
+        detail: 'Pembiasaan ibadah dan catatan syukur.',
+        label: 'Doa & Refleksi: Pembiasaan ibadah dan catatan syukur.',
+      },
+      {
+        name: 'Senam Pagi',
+        detail: 'Olahraga rutin bersama.',
+        label: 'Senam Pagi: Olahraga rutin bersama.',
+      },
+      {
+        name: 'Bekal Sehat',
+        detail: 'Mengenal makanan bergizi.',
+        label: 'Bekal Sehat: Mengenal makanan bergizi.',
+      },
+      {
+        name: 'Pojok Baca',
+        detail: 'Membaca 15 menit dan merangkum buku.',
+        label: 'Pojok Baca: Membaca 15 menit dan merangkum buku.',
+      },
+      {
+        name: 'Jumat Bersih & Berbagi',
+        detail: 'Kerja bakti dan bakti sosial.',
+        label: 'Jumat Bersih & Berbagi: Kerja bakti dan bakti sosial.',
+      },
+    ],
+  },
+  {
+    id: 'kolaboratif',
+    category: '2. Pembelajaran Kolaboratif Lintas Mata Pelajaran',
+    items: [
+      {
+        name: 'Market Day',
+        detail: 'Praktik jual beli (Matematika & Bahasa Indonesia).',
+        label: 'Market Day: Praktik jual beli (Matematika & Bahasa Indonesia).',
+      },
+      {
+        name: 'Apotek Hidup',
+        detail: 'Berkebun tanaman obat/sayur (IPAS & Seni Rupa).',
+        label: 'Apotek Hidup: Berkebun tanaman obat/sayur (IPAS & Seni Rupa).',
+      },
+      {
+        name: 'Aksi Hijau (3R)',
+        detail: 'Daur ulang sampah dan poster lingkungan.',
+        label: 'Aksi Hijau (3R): Daur ulang sampah dan poster lingkungan.',
+      },
+      {
+        name: 'Simulasi Pemilu Mini',
+        detail: 'Praktik pemilihan ketua kelas/musyawarah.',
+        label: 'Simulasi Pemilu Mini: Praktik pemilihan ketua kelas/musyawarah.',
+      },
+      {
+        name: 'Festival Budaya',
+        detail: 'Pengenalan pakaian adat, kuliner, dan lagu daerah.',
+        label: 'Festival Budaya: Pengenalan pakaian adat, kuliner, dan lagu daerah.',
+      },
+      {
+        name: 'Kunjungan Edukatif',
+        detail: 'Belajar langsung ke museum, perpustakaan, atau UMKM.',
+        label: 'Kunjungan Edukatif: Belajar langsung ke museum, perpustakaan, atau UMKM.',
+      },
+    ],
+  },
+  {
+    id: 'ekstensi',
+    category: '3. Ekstensi Literasi, Numerasi, dan Teknologi',
+    items: [
+      {
+        name: 'Klub Sains',
+        detail: 'Eksperimen sains sederhana.',
+        label: 'Klub Sains: Eksperimen sains sederhana.',
+      },
+      {
+        name: 'Jurnalis Cilik',
+        detail: 'Praktik wawancara dan menulis berita.',
+        label: 'Jurnalis Cilik: Praktik wawancara dan menulis berita.',
+      },
+      {
+        name: 'Logika & Koding',
+        detail: 'Permainan teka-teki dan pemrograman dasar.',
+        label: 'Logika & Koding: Permainan teka-teki dan pemrograman dasar.',
+      },
+      {
+        name: 'Pentas Seni',
+        detail: 'Drama mini, puisi, atau tari daerah.',
+        label: 'Pentas Seni: Drama mini, puisi, atau tari daerah.',
+      },
+    ],
+  },
+];
+
+export function findKokurikulerPresetCategory(activityName: string): string | null {
+  const clean = activityName.trim().toLowerCase();
+  if (!clean) return null;
+  for (const group of KOKURIKULER_PRESET_CATEGORIES) {
+    for (const item of group.items) {
+      if (
+        clean === item.label.toLowerCase() ||
+        clean === item.name.toLowerCase() ||
+        clean.startsWith(`${item.name.toLowerCase()}:`)
+      ) {
+        return group.category;
+      }
+    }
+  }
+  return null;
+}
 
 export interface KokurikulerActivity {
   id: string;

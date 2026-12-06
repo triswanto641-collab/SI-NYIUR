@@ -33,7 +33,6 @@ import {
   Minimize2,
   PanelLeft,
   Settings,
-  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -55,7 +54,6 @@ import { ModulKuView } from './components/ModulKuView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { KokurikulerSection } from './components/raporku/KokurikulerSection';
 import { RaporKuView } from './components/RaporKuView';
 import { RecapView } from './components/RecapView';
 import { SarprasView } from './components/SarprasView';
@@ -224,9 +222,6 @@ export default function App() {
   const [raporSupplements, setRaporSupplements] = useState<RaporStudentSupplement[]>([]);
   const [kokurikulerActivities, setKokurikulerActivities] = useState<KokurikulerActivity[]>([]);
   const [kokurikulerRecords, setKokurikulerRecords] = useState<KokurikulerStudentRecord[]>([]);
-  const [kokurikulerSemester, setKokurikulerSemester] = useState<'Ganjil' | 'Genap'>(
-    DEFAULT_SCHOOL_SETTINGS.semester
-  );
 
   const syncedStaffRolesFingerprintRef = useRef<string>('');
   const initialAppConfigLoadedRef = useRef(false);
@@ -1973,12 +1968,7 @@ export default function App() {
 
   const isAbsensiTabCurrent =
     activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
-  const isTeacherClassLockedTab =
-    isAbsensiTabCurrent || activeTab === 'raporku' || activeTab === 'kokurikuler';
-
-  useEffect(() => {
-    setKokurikulerSemester(settings.semester || 'Ganjil');
-  }, [settings.semester]);
+  const isTeacherClassLockedTab = isAbsensiTabCurrent || activeTab === 'raporku';
 
   useEffect(() => {
     if (!isAdminUser && teacherRestrictedClass && isTeacherClassLockedTab) {
@@ -2455,8 +2445,7 @@ export default function App() {
                 activeTab === 'students' ||
                 activeTab === 'cases' ||
                 activeTab === 'modulku' ||
-                activeTab === 'raporku' ||
-                activeTab === 'kokurikuler'
+                activeTab === 'raporku'
                   ? 'bg-white/10 text-white'
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
               }`}
@@ -2586,23 +2575,6 @@ export default function App() {
                 >
                   <Award className="h-4 w-4 shrink-0" />
                   <span className="truncate">RaporKu</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('kokurikuler');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'kokurikuler'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Kokurikuler</span>
                 </button>
               </div>
             )}
@@ -2887,8 +2859,6 @@ export default function App() {
                   ? 'ModulKu'
                   : activeTab === 'raporku'
                   ? 'RaporKu'
-                  : activeTab === 'kokurikuler'
-                  ? 'Kokurikuler'
                   : activeTab === 'model8355'
                   ? 'Model 8355'
                   : activeTab === 'schedules'
@@ -2923,9 +2893,7 @@ export default function App() {
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
                   : activeTab === 'raporku'
-                  ? `Pengolahan Rapor Kurikulum Merdeka · ${settings.schoolName}`
-                  : activeTab === 'kokurikuler'
-                  ? `8 Dimensi Profil Lulusan · ${settings.schoolName}`
+                  ? `Pengolahan Rapor Kurikulum Merdeka & Kokurikuler · ${settings.schoolName}`
                   : activeTab === 'library-circulation'
                   ? `Sirkulasi Peminjaman & Pengembalian Buku · ${settings.schoolName}`
                   : activeTab === 'library-books'
@@ -3289,26 +3257,6 @@ export default function App() {
                 onClassChange={setActiveClass}
                 teacherRestrictedClass={teacherRestrictedClass}
                 isAdmin={isAdmin}
-                uid={uid}
-              />
-            )}
-
-            {activeTab === 'kokurikuler' && (
-              <KokurikulerSection
-                settings={settings}
-                academicYear={settings.academicYear || '2026/2027'}
-                semester={kokurikulerSemester}
-                onSemesterChange={setKokurikulerSemester}
-                showTopHeader
-                allStudents={allStudents}
-                availableClasses={availableClasses}
-                activeClass={
-                  !isAdminUser && teacherRestrictedClass ? teacherRestrictedClass : activeClass
-                }
-                onClassChange={setActiveClass}
-                isClassLocked={Boolean(!isAdminUser && teacherRestrictedClass)}
-                activities={kokurikulerActivities}
-                records={kokurikulerRecords}
                 uid={uid}
               />
             )}

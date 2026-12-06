@@ -2,6 +2,7 @@ import {
   createCorsPreflightResponse,
   handleGenerateModulRequest,
   handleHealthRequest,
+  handleKokurikulerNarrativeRequest,
   handleModulAssistRequest,
   jsonResponse,
   type CfGeminiEnv,
@@ -32,6 +33,9 @@ export default {
       }
       if (pathname === '/api/modul-assist') {
         return handleModulAssistRequest(request, env);
+      }
+      if (pathname === '/api/kokurikuler-narrative') {
+        return handleKokurikulerNarrativeRequest(request, env);
       }
       return jsonResponse({ error: 'Endpoint API tidak ditemukan.' }, 404);
     }

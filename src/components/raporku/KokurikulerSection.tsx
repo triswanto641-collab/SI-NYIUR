@@ -1,9 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Edit3,
   FileText,
+  Loader2,
   Lock,
   Plus,
   Save,
@@ -20,15 +24,18 @@ import {
   toggleKokurikulerActivityStatusInFirestore,
 } from '../../services/firestoreService';
 import {
-  composeKokurikulerNarrative,
+  findKokurikulerPresetCategory,
+  KOKURIKULER_PRESET_CATEGORIES,
   PROFIL_LULUSAN_DIMENSI,
   type ClassName,
   type KokurikulerActivity,
+  type KokurikulerPresetItem,
   type KokurikulerStudentRecord,
   type KokurikulerSubTab,
   type SchoolSettings,
   type Student,
 } from '../../types';
+import { callKokurikulerNarrativeApi } from '../../utils/modulApi';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
@@ -46,6 +53,19 @@ interface KokurikulerSectionProps {
   activities: KokurikulerActivity[];
   records: KokurikulerStudentRecord[];
   uid: string;
+}
+
+const PRESET_ACTIVATE_PREFIX = '__preset__:';
+
+function normalizeActivityKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function matchesPresetItem(activityName: string, item: KokurikulerPresetItem): boolean {
+  const clean = normalizeActivityKey(activityName);
+  const labelKey = normalizeActivityKey(item.label);
+  const nameKey = normalizeActivityKey(item.name);
+  return clean === labelKey || clean === nameKey || clean.startsWith(`${nameKey}:`);
 }
 
 export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
@@ -67,10 +87,14 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
   const [innerTab, setInnerTab] = useState<KokurikulerSubTab>('kegiatan');
 
   // ==================== TAB A: DAFTAR KEGIATAN KOKURIKULER ====================
+  const [selectedPresetValue, setSelectedPresetValue] = useState<string>('');
   const [activityNameInput, setActivityNameInput] = useState('');
   const [activityActiveInput, setActivityActiveInput] = useState(true);
   const [editingActivity, setEditingActivity] = useState<KokurikulerActivity | null>(null);
   const [savingActivity, setSavingActivity] = useState(false);
+  const [addingPresetLabel, setAddingPresetLabel] = useState<string | null>(null);
+  const [bulkAddingPresets, setBulkAddingPresets] = useState(false);
+  const [showPresetCatalog, setShowPresetCatalog] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   // ==================== TAB B: INPUT DESKRIPSI KOKURIKULER MURID ====================
@@ -79,7 +103,18 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
   const [strengthenedDims, setStrengthenedDims] = useState<string[]>([]);
   const [needsStrengtheningDims, setNeedsStrengtheningDims] = useState<string[]>([]);
   const [narrativeInput, setNarrativeInput] = useState<string>('');
+  const [generatingNarrative, setGeneratingNarrative] = useState(false);
+  const [narrativeError, setNarrativeError] = useState<string | null>(null);
   const [savingRecord, setSavingRecord] = useState(false);
+  const [activatingTabBActivity, setActivatingTabBActivity] = useState(false);
+
+  const narrativeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      narrativeAbortRef.current?.abort();
+    };
+  }, []);
 
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -101,6 +136,41 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     () => sortedActivities.filter((a) => a.isActive),
     [sortedActivities]
   );
+
+  // Presets that do not yet exist in activities (respecting deactivated presets in Tab A)
+  const unregisteredPresetCategories = useMemo(() => {
+    return KOKURIKULER_PRESET_CATEGORIES.map((cat) => ({
+      ...cat,
+      items: cat.items.filter(
+        (item) => !sortedActivities.some((act) => matchesPresetItem(act.name, item))
+      ),
+    })).filter((cat) => cat.items.length > 0);
+  }, [sortedActivities]);
+
+  const groupedActiveActivities = useMemo(() => {
+    const groups: Array<{ category: string; items: KokurikulerActivity[] }> =
+      KOKURIKULER_PRESET_CATEGORIES.map((cat) => ({
+        category: cat.category,
+        items: [],
+      }));
+    const otherItems: KokurikulerActivity[] = [];
+
+    activeActivities.forEach((act) => {
+      const cat = findKokurikulerPresetCategory(act.name);
+      const targetGroup = cat ? groups.find((g) => g.category === cat) : undefined;
+      if (targetGroup) {
+        targetGroup.items.push(act);
+      } else {
+        otherItems.push(act);
+      }
+    });
+
+    const populated = groups.filter((g) => g.items.length > 0);
+    if (otherItems.length > 0) {
+      populated.push({ category: 'Kegiatan Kokurikuler Lainnya', items: otherItems });
+    }
+    return populated;
+  }, [activeActivities]);
 
   const classStudents = useMemo(
     () => allStudents.filter((s) => s.className === activeClass),
@@ -139,6 +209,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
   // Hydrate Tab B form whenever student, semester, academicYear, or saved record changes
   useEffect(() => {
+    setNarrativeError(null);
     if (!selectedStudentId) {
       setSelectedActivityId(activeActivities[0]?.id || '');
       setStrengthenedDims([]);
@@ -169,15 +240,25 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
   const handleResetActivityForm = () => {
     setEditingActivity(null);
+    setSelectedPresetValue('');
     setActivityNameInput('');
     setActivityActiveInput(true);
+  };
+
+  const handlePresetDropdownChange = (val: string) => {
+    setSelectedPresetValue(val);
+    if (val && val !== '__custom__') {
+      setActivityNameInput(val);
+    } else if (val === '__custom__' && !editingActivity) {
+      setActivityNameInput('');
+    }
   };
 
   const handleSaveActivity = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = activityNameInput.trim();
     if (!cleanName) {
-      showToast('Nama Kegiatan Kokurikuler wajib diisi.', 'error');
+      showToast('Nama Kegiatan Kokurikuler wajib diisi atau dipilih.', 'error');
       return;
     }
 
@@ -207,8 +288,61 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     }
   };
 
+  const handleQuickAddPreset = async (item: KokurikulerPresetItem) => {
+    if (sortedActivities.some((act) => matchesPresetItem(act.name, item))) {
+      showToast(`Kegiatan "${item.name}" sudah ada di daftar.`, 'info');
+      return;
+    }
+    setAddingPresetLabel(item.label);
+    try {
+      await saveKokurikulerActivityInFirestore({
+        name: item.label,
+        isActive: true,
+        orderIndex: sortedActivities.length + 1,
+        uid,
+      });
+      showToast(`Kegiatan "${item.name}" ditambahkan dan diaktifkan.`, 'success');
+    } catch (err) {
+      console.error('Quick add Kokurikuler preset error:', err);
+      showToast('Gagal menambahkan pilihan kegiatan kokurikuler.', 'error');
+    } finally {
+      setAddingPresetLabel(null);
+    }
+  };
+
+  const handleBulkAddMissingPresets = async () => {
+    const missingItems = unregisteredPresetCategories.flatMap((c) => c.items);
+    if (missingItems.length === 0) {
+      showToast('Seluruh 16 pilihan kegiatan kokurikuler sudah terdaftar.', 'info');
+      return;
+    }
+    setBulkAddingPresets(true);
+    try {
+      let nextOrder = sortedActivities.length + 1;
+      for (const item of missingItems) {
+        await saveKokurikulerActivityInFirestore({
+          name: item.label,
+          isActive: true,
+          orderIndex: nextOrder++,
+          uid,
+        });
+      }
+      showToast(`${missingItems.length} kegiatan kokurikuler berhasil ditambahkan & diaktifkan.`, 'success');
+    } catch (err) {
+      console.error('Bulk add Kokurikuler presets error:', err);
+      showToast('Sebagian kegiatan gagal ditambahkan. Silakan coba kembali.', 'error');
+    } finally {
+      setBulkAddingPresets(false);
+    }
+  };
+
   const handleEditActivity = (act: KokurikulerActivity) => {
     setEditingActivity(act);
+    setSelectedPresetValue(
+      KOKURIKULER_PRESET_CATEGORIES.some((c) => c.items.some((i) => i.label === act.name))
+        ? act.name
+        : '__custom__'
+    );
     setActivityNameInput(act.name);
     setActivityActiveInput(act.isActive);
   };
@@ -272,6 +406,39 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
   // ==================== HANDLERS: TAB B ====================
 
+  const handleSelectActivityInTabB = async (val: string) => {
+    if (!val.startsWith(PRESET_ACTIVATE_PREFIX)) {
+      setSelectedActivityId(val);
+      return;
+    }
+
+    const presetLabel = val.slice(PRESET_ACTIVATE_PREFIX.length);
+    const existing = sortedActivities.find(
+      (a) => normalizeActivityKey(a.name) === normalizeActivityKey(presetLabel)
+    );
+    if (existing) {
+      setSelectedActivityId(existing.id);
+      return;
+    }
+
+    setActivatingTabBActivity(true);
+    try {
+      const savedId = await saveKokurikulerActivityInFirestore({
+        name: presetLabel,
+        isActive: true,
+        orderIndex: sortedActivities.length + 1,
+        uid,
+      });
+      setSelectedActivityId(savedId);
+      showToast(`Kegiatan "${presetLabel}" otomatis diaktifkan dan dipilih.`, 'success');
+    } catch (err) {
+      console.error('Activate Kokurikuler preset in Tab B error:', err);
+      showToast('Gagal mengaktifkan pilihan kegiatan kokurikuler.', 'error');
+    } finally {
+      setActivatingTabBActivity(false);
+    }
+  };
+
   const handleToggleDimension = (
     dimension: string,
     category: 'strengthened' | 'needs_strengthening'
@@ -298,7 +465,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     return existingRec?.activityName || '';
   }, [activeActivities, sortedActivities, selectedActivityId, selectedStudentId, savedRecordByStudentId]);
 
-  const handleGenerateNarrative = () => {
+  const handleGenerateNarrative = async () => {
     if (!selectedStudent) {
       showToast('Pilih nama murid terlebih dahulu.', 'error');
       return;
@@ -318,14 +485,47 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       return;
     }
 
-    const composed = composeKokurikulerNarrative({
-      studentName: selectedStudent.name,
-      activityName: resolvedSelectedActivityName,
-      strengthenedDimensions: strengthenedDims,
-      needsStrengtheningDimensions: needsStrengtheningDims,
-    });
-    setNarrativeInput(composed);
-    showToast('Narasi deskripsi kokurikuler berhasil disusun. Anda dapat mengeditnya sebelum menyimpan.', 'info');
+    narrativeAbortRef.current?.abort();
+    const controller = new AbortController();
+    narrativeAbortRef.current = controller;
+
+    setNarrativeError(null);
+    setGeneratingNarrative(true);
+    try {
+      const result = await callKokurikulerNarrativeApi(
+        {
+          studentName: selectedStudent.name,
+          className: activeClass,
+          semester,
+          academicYear,
+          activityName: resolvedSelectedActivityName,
+          strengthenedDimensions: strengthenedDims,
+          needsStrengtheningDimensions: needsStrengtheningDims,
+        },
+        controller.signal
+      );
+
+      setNarrativeInput(result.narrative);
+      showToast(
+        'Narasi deskripsi kokurikuler berhasil disusun menggunakan Gemini AI. Anda dapat mengeditnya sebelum menyimpan.',
+        'success'
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menyusun narasi kokurikuler dengan Gemini AI.';
+      setNarrativeError(msg);
+      showToast(msg, 'error');
+    } finally {
+      if (narrativeAbortRef.current === controller) {
+        narrativeAbortRef.current = null;
+      }
+      setGeneratingNarrative(false);
+    }
   };
 
   const handleSaveStudentRecord = async () => {
@@ -348,14 +548,14 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       return;
     }
 
-    const finalNarrative =
-      narrativeInput.trim() ||
-      composeKokurikulerNarrative({
-        studentName: selectedStudent.name,
-        activityName: resolvedSelectedActivityName,
-        strengthenedDimensions: strengthenedDims,
-        needsStrengtheningDimensions: needsStrengtheningDims,
-      });
+    const finalNarrative = narrativeInput.trim();
+    if (!finalNarrative) {
+      showToast(
+        'Silakan klik "Buat Narasi Otomatis" atau ketik narasi deskripsi kokurikuler terlebih dahulu.',
+        'error'
+      );
+      return;
+    }
 
     setSavingRecord(true);
     try {
@@ -421,6 +621,11 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
   const recordedCountInClass = useMemo(
     () => Object.keys(savedRecordByStudentId).length,
     [savedRecordByStudentId]
+  );
+
+  const missingPresetsCount = useMemo(
+    () => unregisteredPresetCategories.reduce((sum, cat) => sum + cat.items.length, 0),
+    [unregisteredPresetCategories]
   );
 
   return (
@@ -518,73 +723,192 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                 {editingActivity ? 'Edit Kegiatan Kokurikuler' : 'Tambah Kegiatan Kokurikuler'}
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                Hanya kegiatan dengan status <strong>Aktif</strong> yang akan muncul sebagai pilihan pada form input deskripsi murid di Tab B.
+                Pilih dari daftar pilihan kegiatan kokurikuler (7KAIH, Pembelajaran Kolaboratif Lintas Mapel, Ekstensi Literasi/Numerasi/Teknologi) atau ketik manual. Hanya kegiatan berstatus <strong>Aktif</strong> yang muncul pada Tab B.
               </p>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-[1fr_200px_auto] md:items-end">
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div>
                 <label
-                  htmlFor="kok-act-name"
+                  htmlFor="kok-act-preset"
                   className="mb-1.5 block text-xs font-semibold text-slate-700"
                 >
-                  Nama Kegiatan Kokurikuler
-                </label>
-                <input
-                  id="kok-act-name"
-                  type="text"
-                  maxLength={160}
-                  value={activityNameInput}
-                  onChange={(e) => setActivityNameInput(e.target.value)}
-                  placeholder="Contoh: Projek Kokurikuler Tema Kewirausahaan, Gerakan Literasi Sekolah"
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="kok-act-status"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Status Kegiatan
+                  Pilihan Standar Nama Kegiatan Kokurikuler
                 </label>
                 <select
-                  id="kok-act-status"
-                  value={activityActiveInput ? 'aktif' : 'nonaktif'}
-                  onChange={(e) => setActivityActiveInput(e.target.value === 'aktif')}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                  id="kok-act-preset"
+                  value={selectedPresetValue}
+                  onChange={(e) => handlePresetDropdownChange(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
                 >
-                  <option value="aktif">Aktif</option>
-                  <option value="nonaktif">Tidak Aktif</option>
+                  <option value="">-- Pilih dari 3 Kategori Kegiatan Kokurikuler --</option>
+                  {KOKURIKULER_PRESET_CATEGORIES.map((group) => (
+                    <optgroup key={group.id} label={group.category}>
+                      {group.items.map((item) => (
+                        <option key={item.label} value={item.label}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <option value="__custom__">Ketik Manual / Kegiatan Kustom...</option>
                 </select>
               </div>
 
-              <div className="flex items-center gap-2">
-                {editingActivity && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_160px_auto] sm:items-end">
+                <div>
+                  <label
+                    htmlFor="kok-act-name"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Nama Kegiatan Kokurikuler
+                  </label>
+                  <input
+                    id="kok-act-name"
+                    type="text"
+                    maxLength={160}
+                    value={activityNameInput}
+                    onChange={(e) => setActivityNameInput(e.target.value)}
+                    placeholder="Otomatis terisi dari pilihan atau ketik manual..."
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="kok-act-status"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Status
+                  </label>
+                  <select
+                    id="kok-act-status"
+                    value={activityActiveInput ? 'aktif' : 'nonaktif'}
+                    onChange={(e) => setActivityActiveInput(e.target.value === 'aktif')}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                  >
+                    <option value="aktif">Aktif</option>
+                    <option value="nonaktif">Tidak Aktif</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {editingActivity && (
+                    <button
+                      type="button"
+                      onClick={handleResetActivityForm}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <X className="h-4 w-4" />
+                      <span>Batal</span>
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingActivity}
+                    className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+                  >
+                    {editingActivity ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                    <span>
+                      {savingActivity
+                        ? 'Menyimpan...'
+                        : editingActivity
+                        ? 'Simpan Perubahan'
+                        : 'Tambah Kegiatan'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Katalog Pilihan Cepat 3 Kategori */}
+            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPresetCatalog((prev) => !prev)}
+                  className="inline-flex items-center gap-2 text-xs font-bold text-navy-900"
+                >
+                  <span>Pilihan Cepat Kegiatan Kokurikuler (Klik untuk Langsung Tambah &amp; Aktifkan)</span>
+                  {showPresetCatalog ? (
+                    <ChevronUp className="h-4 w-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-500" />
+                  )}
+                </button>
+
+                {missingPresetsCount > 0 && (
                   <button
                     type="button"
-                    onClick={handleResetActivityForm}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    disabled={bulkAddingPresets}
+                    onClick={handleBulkAddMissingPresets}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-navy-900/20 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-navy-50 disabled:opacity-60"
                   >
-                    <X className="h-4 w-4" />
-                    <span>Batal</span>
+                    {bulkAddingPresets ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {bulkAddingPresets
+                        ? 'Menambahkan...'
+                        : `Tambahkan Semua Pilihan (${missingPresetsCount})`}
+                    </span>
                   </button>
                 )}
-                <button
-                  type="submit"
-                  disabled={savingActivity}
-                  className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-                >
-                  {editingActivity ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                  <span>
-                    {savingActivity
-                      ? 'Menyimpan...'
-                      : editingActivity
-                      ? 'Simpan Perubahan'
-                      : 'Tambah Kegiatan'}
-                  </span>
-                </button>
               </div>
+
+              {showPresetCatalog && (
+                <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
+                  {KOKURIKULER_PRESET_CATEGORIES.map((group) => (
+                    <div
+                      key={group.id}
+                      className="rounded-lg border border-slate-200 bg-white p-3"
+                    >
+                      <h4 className="mb-2 border-b border-slate-100 pb-1.5 text-xs font-bold text-navy-900">
+                        {group.category}
+                      </h4>
+                      <div className="space-y-1.5">
+                        {group.items.map((item) => {
+                          const alreadyExists = sortedActivities.some((act) =>
+                            matchesPresetItem(act.name, item)
+                          );
+                          const isAdding = addingPresetLabel === item.label;
+                          return (
+                            <button
+                              key={item.label}
+                              type="button"
+                              disabled={alreadyExists || isAdding || bulkAddingPresets}
+                              onClick={() => handleQuickAddPreset(item)}
+                              className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
+                                alreadyExists
+                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                                  : 'border-slate-200 bg-slate-50/50 text-slate-700 hover:border-navy-900/40 hover:bg-white'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900">{item.name}</p>
+                                <p className="text-[11px] leading-snug text-slate-500">
+                                  {item.detail}
+                                </p>
+                              </div>
+                              <span className="mt-0.5 shrink-0">
+                                {isAdding ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-navy-900" />
+                                ) : alreadyExists ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Plus className="h-3.5 w-3.5 text-navy-900" />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </form>
 
@@ -596,7 +920,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
             {sortedActivities.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
-                Belum ada kegiatan kokurikuler yang didaftarkan. Tambahkan kegiatan pertama melalui form di atas.
+                Belum ada kegiatan kokurikuler yang didaftarkan. Pilih dari daftar kategori di atas atau tambahkan kegiatan kustom.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -610,54 +934,62 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {sortedActivities.map((act, idx) => (
-                      <tr key={act.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
-                          {idx + 1}
-                        </td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">{act.name}</td>
-                        <td className="px-4 py-3 text-center">
-                          <button
-                            type="button"
-                            disabled={togglingId === act.id}
-                            onClick={() => handleToggleActivityStatus(act)}
-                            title="Klik untuk mengubah status Aktif / Tidak Aktif"
-                            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                              act.isActive
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
-                            }`}
-                          >
-                            <span
-                              className={`h-2 w-2 rounded-full ${
-                                act.isActive ? 'bg-emerald-500' : 'bg-slate-400'
+                    {sortedActivities.map((act, idx) => {
+                      const cat = findKokurikulerPresetCategory(act.name);
+                      return (
+                        <tr key={act.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                            {idx + 1}
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-slate-900">{act.name}</p>
+                            {cat && (
+                              <p className="mt-0.5 text-[11px] font-medium text-slate-500">{cat}</p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              type="button"
+                              disabled={togglingId === act.id}
+                              onClick={() => handleToggleActivityStatus(act)}
+                              title="Klik untuk mengubah status Aktif / Tidak Aktif"
+                              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                                act.isActive
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
                               }`}
-                            />
-                            <span>{act.isActive ? 'Aktif' : 'Tidak Aktif'}</span>
-                          </button>
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleEditActivity(act)}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
-                              <Edit3 className="h-3.5 w-3.5 text-navy-900" />
-                              <span>Edit</span>
+                              <span
+                                className={`h-2 w-2 rounded-full ${
+                                  act.isActive ? 'bg-emerald-500' : 'bg-slate-400'
+                                }`}
+                              />
+                              <span>{act.isActive ? 'Aktif' : 'Tidak Aktif'}</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmDeleteActivity(act)}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Hapus</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleEditActivity(act)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                <Edit3 className="h-3.5 w-3.5 text-navy-900" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmDeleteActivity(act)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -681,7 +1013,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
               </div>
               <button
                 type="button"
-                disabled={savingRecord || !selectedStudent || activeActivities.length === 0}
+                disabled={savingRecord || !selectedStudent || !resolvedSelectedActivityName}
                 onClick={handleSaveStudentRecord}
                 className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
               >
@@ -757,31 +1089,43 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                   htmlFor="kok-murid-kegiatan"
                   className="mb-1.5 block text-xs font-semibold text-slate-700"
                 >
-                  Kegiatan Kokurikuler (Status Aktif)
+                  Nama Kegiatan Kokurikuler (Aktif)
                 </label>
-                {activeActivities.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setInnerTab('kegiatan')}
-                    className="flex h-10 w-full items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                  >
-                    <span>Belum ada kegiatan aktif</span>
-                    <span className="underline">Atur di Tab A</span>
-                  </button>
-                ) : (
-                  <select
-                    id="kok-murid-kegiatan"
-                    value={selectedActivityId}
-                    onChange={(e) => setSelectedActivityId(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
-                  >
-                    {activeActivities.map((act) => (
-                      <option key={act.id} value={act.id}>
-                        {act.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <select
+                  id="kok-murid-kegiatan"
+                  value={selectedActivityId}
+                  disabled={activatingTabBActivity}
+                  onChange={(e) => void handleSelectActivityInTabB(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none disabled:bg-slate-50"
+                >
+                  {activeActivities.length === 0 && (
+                    <option value="">-- Pilih Kegiatan Kokurikuler --</option>
+                  )}
+                  {groupedActiveActivities.map((group) => (
+                    <optgroup key={group.category} label={group.category}>
+                      {group.items.map((act) => (
+                        <option key={act.id} value={act.id}>
+                          {act.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  {unregisteredPresetCategories.map((group) => (
+                    <optgroup
+                      key={`preset_${group.id}`}
+                      label={`${group.category} (Pilih untuk Aktifkan)`}
+                    >
+                      {group.items.map((item) => (
+                        <option
+                          key={item.label}
+                          value={`${PRESET_ACTIVATE_PREFIX}${item.label}`}
+                        >
+                          + {item.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -874,7 +1218,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
               </div>
             </div>
 
-            {/* Otomatisasi & Edit Manual Narasi */}
+            {/* Otomatisasi Gemini AI & Edit Manual Narasi */}
             <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -886,19 +1230,32 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                     <span>Narasi / Deskripsi Kokurikuler Murid</span>
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Klik &ldquo;Buat Narasi Otomatis&rdquo; untuk menyusun kalimat lengkap dari pilihan di atas, lalu sesuaikan seperlunya sebelum disimpan.
+                    Klik &ldquo;Buat Narasi Otomatis&rdquo; untuk menyusun deskripsi personal dengan Gemini Flash AI, lalu edit seperlunya sebelum disimpan.
                   </p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={handleGenerateNarrative}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-navy-900 bg-white px-3.5 text-xs font-semibold text-navy-900 transition-colors hover:bg-navy-50"
+                  disabled={generatingNarrative || !selectedStudent || !resolvedSelectedActivityName}
+                  onClick={() => void handleGenerateNarrative()}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-navy-900 bg-white px-3.5 text-xs font-semibold text-navy-900 transition-colors hover:bg-navy-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Buat Narasi Otomatis</span>
+                  {generatingNarrative ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {generatingNarrative ? 'Menyusun Narasi...' : 'Buat Narasi Otomatis'}
+                  </span>
                 </button>
               </div>
+
+              {narrativeError && (
+                <div className="mb-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {narrativeError}
+                </div>
+              )}
 
               <textarea
                 id="kok-narasi-textarea"
@@ -906,7 +1263,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                 maxLength={2500}
                 value={narrativeInput}
                 onChange={(e) => setNarrativeInput(e.target.value)}
-                placeholder="Klik tombol 'Buat Narasi Otomatis' atau ketik deskripsi kegiatan kokurikuler murid secara manual..."
+                placeholder="Klik tombol 'Buat Narasi Otomatis' (Gemini AI) atau ketik deskripsi kegiatan kokurikuler murid secara manual..."
                 className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
               />
             </div>

@@ -350,7 +350,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
               RaporKu — Pengolahan Rapor Kurikulum Merdeka
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, hingga Cetak / Simpan PDF secara manual berbasis data kelas.
+              Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, Kokurikuler (8 Dimensi Profil Lulusan), hingga Cetak / Simpan PDF dalam satu tempat.
             </p>
           </div>
 
