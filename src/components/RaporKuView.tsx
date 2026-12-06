@@ -1,0 +1,733 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpenCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  DatabaseZap,
+  Eye,
+  FileDown,
+  FileSpreadsheet,
+  Lock,
+  Printer,
+  Sparkles,
+} from 'lucide-react';
+import {
+  formatIndonesianDate,
+  getBaseSubjectsForFase,
+  getFaseFromClassName,
+  getLocalDateISO,
+  SENI_BRANCH_OPTIONS,
+  type AttendanceRecord,
+  type ClassName,
+  type HomeroomTeacher,
+  type KokurikulerActivity,
+  type KokurikulerStudentRecord,
+  type RaporGradeRecord,
+  type RaporStudentSupplement,
+  type RaporSubTab,
+  type RaporTpConfig,
+  type SchoolSettings,
+  type SeniBranch,
+  type Student,
+} from '../types';
+import { exportRaporStudentPdfA4 } from '../utils/raporPdf';
+import { KokurikulerSection } from './raporku/KokurikulerSection';
+import { RaporInputNilaiTab } from './raporku/RaporInputNilaiTab';
+import { RaporKelengkapanTab } from './raporku/RaporKelengkapanTab';
+import { RaporSavedGradesTab } from './raporku/RaporSavedGradesTab';
+import { RaporSheetPreview } from './raporku/RaporSheetPreview';
+import { RaporTpKkmTab } from './raporku/RaporTpKkmTab';
+import { useToast } from './Toast';
+
+interface RaporKuViewProps {
+  settings: SchoolSettings;
+  allStudents: Student[];
+  availableClasses: ClassName[];
+  teachersByClass: Partial<Record<ClassName, HomeroomTeacher>>;
+  allAttendanceRecords: AttendanceRecord[];
+  tpConfigs: RaporTpConfig[];
+  raporGrades: RaporGradeRecord[];
+  raporSupplements: RaporStudentSupplement[];
+  kokurikulerActivities: KokurikulerActivity[];
+  kokurikulerRecords: KokurikulerStudentRecord[];
+  activeClass: ClassName;
+  onClassChange: (cls: ClassName) => void;
+  teacherRestrictedClass: ClassName | '';
+  isAdmin: boolean;
+  uid: string;
+}
+
+const RAPOR_SUB_TABS: Array<{
+  id: RaporSubTab;
+  label: string;
+  shortLabel: string;
+  Icon: React.FC<{ className?: string }>;
+}> = [
+  {
+    id: 'tp-kkm',
+    label: '1. Input TP & KKM',
+    shortLabel: 'TP & KKM',
+    Icon: BookOpenCheck,
+  },
+  {
+    id: 'input-nilai',
+    label: '2. Input Nilai',
+    shortLabel: 'Input Nilai',
+    Icon: ClipboardCheck,
+  },
+  {
+    id: 'nilai-tersimpan',
+    label: '3. Nilai Tersimpan',
+    shortLabel: 'Nilai Tersimpan',
+    Icon: DatabaseZap,
+  },
+  {
+    id: 'kelengkapan',
+    label: '4. Input Kelengkapan Rapor',
+    shortLabel: 'Kelengkapan',
+    Icon: FileSpreadsheet,
+  },
+  {
+    id: 'kokurikuler',
+    label: '5. Kokurikuler',
+    shortLabel: 'Kokurikuler',
+    Icon: Sparkles,
+  },
+  {
+    id: 'cetak-rapor',
+    label: '6. Cetak Rapor / Simpan PDF',
+    shortLabel: 'Cetak Rapor',
+    Icon: Printer,
+  },
+];
+
+export const RaporKuView: React.FC<RaporKuViewProps> = ({
+  settings,
+  allStudents,
+  availableClasses,
+  teachersByClass,
+  allAttendanceRecords,
+  tpConfigs,
+  raporGrades,
+  raporSupplements,
+  kokurikulerActivities,
+  kokurikulerRecords,
+  activeClass,
+  onClassChange,
+  teacherRestrictedClass,
+  isAdmin,
+  uid,
+}) => {
+  const { showToast } = useToast();
+
+  const [subTab, setSubTab] = useState<RaporSubTab>('tp-kkm');
+  const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(settings.semester || 'Ganjil');
+  const [selectedSubject, setSelectedSubject] = useState<string>('');
+  const [previewStudentId, setPreviewStudentId] = useState<string | null>(null);
+  const [issueCity, setIssueCity] = useState<string>(settings.city || 'Jakarta');
+  const [issueDateIso, setIssueDateIso] = useState<string>(getLocalDateISO());
+  const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSemester(settings.semester || 'Ganjil');
+  }, [settings.semester]);
+
+  useEffect(() => {
+    if (settings.city) {
+      setIssueCity((prev) => (prev.trim() ? prev : settings.city));
+    }
+  }, [settings.city]);
+
+  const isClassLocked = Boolean(!isAdmin && teacherRestrictedClass);
+  const effectiveClass = isClassLocked ? teacherRestrictedClass : activeClass;
+  const activeFase = useMemo(() => getFaseFromClassName(effectiveClass), [effectiveClass]);
+  const academicYear = settings.academicYear || '2026/2027';
+
+  const classStudents = useMemo(
+    () => allStudents.filter((s) => s.className === effectiveClass),
+    [allStudents, effectiveClass]
+  );
+
+  // Close student print preview if class or semester switches away
+  useEffect(() => {
+    setPreviewStudentId(null);
+  }, [effectiveClass, semester, academicYear]);
+
+  // Dynamically resolve subjects for activeFase + configured/graded Seni branches
+  const subjectOptions = useMemo(() => {
+    const baseSubjects = getBaseSubjectsForFase(activeFase);
+
+    const configuredSeni = new Set<string>();
+    tpConfigs.forEach((cfg) => {
+      if (
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        cfg.fase === activeFase &&
+        (cfg.baseSubject === 'Seni' ||
+          (SENI_BRANCH_OPTIONS as readonly string[]).includes(cfg.subjectName))
+      ) {
+        configuredSeni.add(cfg.subjectName);
+      }
+    });
+    raporGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === effectiveClass &&
+        (SENI_BRANCH_OPTIONS as readonly string[]).includes(g.subjectName)
+      ) {
+        configuredSeni.add(g.subjectName);
+      }
+    });
+
+    const orderedSeniBranches =
+      configuredSeni.size > 0
+        ? SENI_BRANCH_OPTIONS.filter((b: SeniBranch) => configuredSeni.has(b))
+        : [...SENI_BRANCH_OPTIONS];
+
+    const resolved: string[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (name: string) => {
+      const clean = name.trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      resolved.push(clean);
+    };
+
+    baseSubjects.forEach((subj) => {
+      if (subj === 'Seni') {
+        orderedSeniBranches.forEach(pushUnique);
+      } else {
+        pushUnique(subj);
+      }
+    });
+
+    // Include any extra custom subject names saved in tpConfigs or raporGrades for this Fase/class
+    tpConfigs.forEach((cfg) => {
+      if (
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        cfg.fase === activeFase
+      ) {
+        pushUnique(cfg.subjectName);
+      }
+    });
+    raporGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === effectiveClass
+      ) {
+        pushUnique(g.subjectName);
+      }
+    });
+
+    return resolved;
+  }, [activeFase, academicYear, semester, effectiveClass, tpConfigs, raporGrades]);
+
+  useEffect(() => {
+    if (subjectOptions.length > 0 && !subjectOptions.includes(selectedSubject)) {
+      setSelectedSubject(subjectOptions[0]);
+    }
+  }, [subjectOptions, selectedSubject]);
+
+  const activeSubject = subjectOptions.includes(selectedSubject)
+    ? selectedSubject
+    : subjectOptions[0] || '';
+
+  const activeTpConfig = useMemo(() => {
+    return tpConfigs.find(
+      (cfg) =>
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        cfg.fase === activeFase &&
+        cfg.subjectName === activeSubject
+    );
+  }, [tpConfigs, academicYear, semester, activeFase, activeSubject]);
+
+  const subjectOrderMap = useMemo(() => {
+    const map = new Map<string, number>();
+    subjectOptions.forEach((s, idx) => map.set(s, idx));
+    return map;
+  }, [subjectOptions]);
+
+  const gradesByStudentForClass = useMemo(() => {
+    const map: Record<string, RaporGradeRecord[]> = {};
+    raporGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === effectiveClass
+      ) {
+        if (!map[g.studentId]) map[g.studentId] = [];
+        map[g.studentId].push(g);
+      }
+    });
+    Object.values(map).forEach((arr) => {
+      arr.sort((a, b) => {
+        const ia = subjectOrderMap.get(a.subjectName) ?? 999;
+        const ib = subjectOrderMap.get(b.subjectName) ?? 999;
+        return ia - ib || a.subjectName.localeCompare(b.subjectName, 'id');
+      });
+    });
+    return map;
+  }, [raporGrades, academicYear, semester, effectiveClass, subjectOrderMap]);
+
+  const supplementByStudentForClass = useMemo(() => {
+    const map: Record<string, RaporStudentSupplement> = {};
+    raporSupplements.forEach((rec) => {
+      if (
+        rec.academicYear === academicYear &&
+        rec.semester === semester &&
+        rec.className === effectiveClass
+      ) {
+        map[rec.studentId] = rec;
+      }
+    });
+    return map;
+  }, [raporSupplements, academicYear, semester, effectiveClass]);
+
+  const kokurikulerByStudentForClass = useMemo(() => {
+    const map: Record<string, KokurikulerStudentRecord> = {};
+    kokurikulerRecords.forEach((rec) => {
+      if (
+        rec.academicYear === academicYear &&
+        rec.semester === semester &&
+        rec.className === effectiveClass
+      ) {
+        map[rec.studentId] = rec;
+      }
+    });
+    return map;
+  }, [kokurikulerRecords, academicYear, semester, effectiveClass]);
+
+  const activeTeacher = teachersByClass[effectiveClass];
+  const previewStudent = useMemo(
+    () => classStudents.find((s) => s.id === previewStudentId) || null,
+    [classStudents, previewStudentId]
+  );
+
+  const handleQuickDownloadPdf = async (stu: Student) => {
+    setDownloadingStudentId(stu.id);
+    try {
+      const stuGrades = gradesByStudentForClass[stu.id] || [];
+      const stuSup = supplementByStudentForClass[stu.id];
+      const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
+      const filename = await exportRaporStudentPdfA4({
+        student: stu,
+        className: effectiveClass,
+        fase: activeFase,
+        academicYear,
+        semester,
+        grades: stuGrades,
+        kokurikulerRecord: stuKokurikuler,
+        extracurriculars: stuSup?.extracurriculars || [],
+        sick: stuSup?.sick ?? 0,
+        permission: stuSup?.permission ?? 0,
+        absent: stuSup?.absent ?? 0,
+        homeroomNote: stuSup?.homeroomNote || '',
+        settings,
+        teacher: activeTeacher,
+        issueCity,
+        issueDateDisplay: formatIndonesianDate(issueDateIso),
+      });
+      showToast(`PDF Rapor ${stu.name} diunduh: ${filename}`, 'success');
+    } catch (err) {
+      console.error('Quick export PDF Rapor error:', err);
+      showToast('Gagal membuat file PDF Rapor. Silakan coba lagi.', 'error');
+    } finally {
+      setDownloadingStudentId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Top Navigation & Periode Card */}
+      <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-navy-900">
+              RaporKu — Pengolahan Rapor Kurikulum Merdeka
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, hingga Cetak / Simpan PDF secara manual berbasis data kelas.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-navy-900">
+              TA {academicYear}
+            </div>
+            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
+              {(['Ganjil', 'Genap'] as const).map((sem) => (
+                <button
+                  key={sem}
+                  type="button"
+                  onClick={() => setSemester(sem)}
+                  className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
+                    semester === sem
+                      ? 'bg-navy-900 text-white'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  Sem. {sem}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 5 Sub-menu Navigation */}
+        <nav
+          className="mt-4 flex flex-wrap gap-2"
+          aria-label="Sub-menu RaporKu"
+        >
+          {RAPOR_SUB_TABS.map(({ id, label, Icon }) => {
+            const isActive = subTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setSubTab(id);
+                  if (id !== 'cetak-rapor') {
+                    setPreviewStudentId(null);
+                  }
+                }}
+                className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-navy-900 text-white shadow-sm'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Sub-Menu 1: Input TP & KKM */}
+      {subTab === 'tp-kkm' && (
+        <RaporTpKkmTab
+          academicYear={academicYear}
+          semester={semester}
+          tpConfigs={tpConfigs}
+          initialFase={activeFase}
+          uid={uid}
+        />
+      )}
+
+      {/* Sub-Menu 2: Input Nilai */}
+      {subTab === 'input-nilai' && (
+        <RaporInputNilaiTab
+          settings={settings}
+          academicYear={academicYear}
+          semester={semester}
+          activeClass={effectiveClass}
+          onClassChange={onClassChange}
+          availableClasses={availableClasses}
+          isClassLocked={isClassLocked}
+          activeFase={activeFase}
+          subjectOptions={subjectOptions}
+          selectedSubject={activeSubject}
+          onSubjectChange={setSelectedSubject}
+          students={classStudents}
+          tpConfig={activeTpConfig}
+          savedGrades={raporGrades}
+          onGoToTpKkm={() => setSubTab('tp-kkm')}
+          uid={uid}
+        />
+      )}
+
+      {/* Sub-Menu 3: Nilai Tersimpan */}
+      {subTab === 'nilai-tersimpan' && (
+        <RaporSavedGradesTab
+          academicYear={academicYear}
+          semester={semester}
+          activeClass={effectiveClass}
+          onClassChange={onClassChange}
+          availableClasses={availableClasses}
+          isClassLocked={isClassLocked}
+          activeFase={activeFase}
+          subjectOptions={subjectOptions}
+          selectedSubject={activeSubject}
+          onSubjectChange={setSelectedSubject}
+          students={classStudents}
+          tpConfig={activeTpConfig}
+          savedGrades={raporGrades}
+        />
+      )}
+
+      {/* Sub-Menu 4: Input Kelengkapan Rapor */}
+      {subTab === 'kelengkapan' && (
+        <RaporKelengkapanTab
+          settings={settings}
+          academicYear={academicYear}
+          semester={semester}
+          activeClass={effectiveClass}
+          onClassChange={onClassChange}
+          availableClasses={availableClasses}
+          isClassLocked={isClassLocked}
+          students={classStudents}
+          supplements={raporSupplements}
+          allAttendanceRecords={allAttendanceRecords}
+          uid={uid}
+        />
+      )}
+
+      {/* Sub-Menu 5: Kokurikuler */}
+      {subTab === 'kokurikuler' && (
+        <KokurikulerSection
+          settings={settings}
+          academicYear={academicYear}
+          semester={semester}
+          showTopHeader={false}
+          allStudents={allStudents}
+          availableClasses={availableClasses}
+          activeClass={effectiveClass}
+          onClassChange={onClassChange}
+          isClassLocked={isClassLocked}
+          activities={kokurikulerActivities}
+          records={kokurikulerRecords}
+          uid={uid}
+        />
+      )}
+
+      {/* Sub-Menu 6: Cetak Rapor / Simpan PDF */}
+      {subTab === 'cetak-rapor' &&
+        (previewStudent ? (
+          <RaporSheetPreview
+            student={previewStudent}
+            className={effectiveClass}
+            fase={activeFase}
+            academicYear={academicYear}
+            semester={semester}
+            grades={gradesByStudentForClass[previewStudent.id] || []}
+            kokurikulerRecord={kokurikulerByStudentForClass[previewStudent.id]}
+            extracurriculars={
+              supplementByStudentForClass[previewStudent.id]?.extracurriculars || []
+            }
+            sick={supplementByStudentForClass[previewStudent.id]?.sick ?? 0}
+            permission={supplementByStudentForClass[previewStudent.id]?.permission ?? 0}
+            absent={supplementByStudentForClass[previewStudent.id]?.absent ?? 0}
+            homeroomNote={
+              supplementByStudentForClass[previewStudent.id]?.homeroomNote || ''
+            }
+            settings={settings}
+            teacher={activeTeacher}
+            issueCity={issueCity}
+            issueDateIso={issueDateIso}
+            onBack={() => setPreviewStudentId(null)}
+          />
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <div className="border-b border-slate-100 pb-4">
+                <h3 className="text-base font-bold text-navy-900">
+                  Cetak Rapor / Simpan PDF (Format A4 Portrait)
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Pilih siswa untuk melihat pratinjau format e-Rapor Kurikulum Merdeka, mencetak langsung, atau mengunduh dokumen PDF siap bagikan.
+                </p>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label
+                    htmlFor="rapor-cetak-kelas"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Kelas ({activeFase})
+                  </label>
+                  {isClassLocked ? (
+                    <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-navy-900">
+                      <span>{effectiveClass}</span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                        <Lock className="h-3.5 w-3.5" />
+                        Kelas Anda
+                      </span>
+                    </div>
+                  ) : (
+                    <select
+                      id="rapor-cetak-kelas"
+                      value={effectiveClass}
+                      onChange={(e) => onClassChange(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                    >
+                      {availableClasses.map((cls) => (
+                        <option key={cls} value={cls}>
+                          {cls}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="rapor-cetak-kota"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Tempat Penetapan Rapor
+                  </label>
+                  <input
+                    id="rapor-cetak-kota"
+                    type="text"
+                    maxLength={80}
+                    value={issueCity}
+                    onChange={(e) => setIssueCity(e.target.value)}
+                    placeholder="Contoh: Jakarta"
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="rapor-cetak-tanggal"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Tanggal Rapor
+                  </label>
+                  <input
+                    id="rapor-cetak-tanggal"
+                    type="date"
+                    value={issueDateIso}
+                    onChange={(e) => setIssueDateIso(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Wali Kelas Penandatangan
+                  </span>
+                  <div className="flex h-10 flex-col justify-center rounded-lg border border-slate-200 bg-slate-50 px-3">
+                    <p className="truncate text-xs font-bold text-navy-900">
+                      {activeTeacher?.name || 'Belum diatur di Data Master PTK'}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {activeTeacher?.nip ? `NIP. ${activeTeacher.nip}` : 'NIP. -'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white">
+              {classStudents.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Belum ada data siswa pada kelas <strong>{effectiveClass}</strong>.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[920px] border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                        <th className="w-12 px-4 py-3 text-center">No</th>
+                        <th className="px-4 py-3 text-left">Nama Peserta Didik</th>
+                        <th className="w-36 px-4 py-3 text-left">NISN / NIS</th>
+                        <th className="w-32 px-4 py-3 text-center">Mapel Dinilai</th>
+                        <th className="w-32 px-4 py-3 text-center">Kokurikuler</th>
+                        <th className="w-36 px-4 py-3 text-center">Kelengkapan Rapor</th>
+                        <th className="w-72 px-4 py-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {classStudents.map((stu, idx) => {
+                        const stuGrades = gradesByStudentForClass[stu.id] || [];
+                        const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
+                        const stuSup = supplementByStudentForClass[stu.id];
+                        const hasSup = Boolean(stuSup);
+                        const hasNote = Boolean(stuSup?.homeroomNote?.trim());
+                        const isDownloading = downloadingStudentId === stu.id;
+
+                        return (
+                          <tr key={stu.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                              {idx + 1}
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">
+                              {stu.name}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-600">
+                              {stu.nisn || '-'} / {stu.nis || '-'}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${
+                                  stuGrades.length > 0
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {stuGrades.length > 0 && (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                {stuGrades.length} Mapel
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold ${
+                                  stuKokurikuler?.narrative?.trim()
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {stuKokurikuler?.narrative?.trim() ? 'Terisi' : 'Belum Diisi'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold ${
+                                  hasSup && hasNote
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : hasSup
+                                    ? 'bg-amber-50 text-amber-800'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {hasSup && hasNote
+                                  ? 'Lengkap'
+                                  : hasSup
+                                  ? 'Tersimpan'
+                                  : 'Belum Diisi'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewStudentId(stu.id)}
+                                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  <span>Pratinjau / Cetak Rapor (PDF)</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDownloading}
+                                  onClick={() => handleQuickDownloadPdf(stu)}
+                                  title={`Unduh langsung PDF Rapor ${stu.name}`}
+                                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-60"
+                                >
+                                  <FileDown className="h-3.5 w-3.5" />
+                                  <span>{isDownloading ? '...' : 'PDF'}</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+    </div>
+  );
+};

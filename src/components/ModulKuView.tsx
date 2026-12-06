@@ -36,6 +36,7 @@ import { TeacherFormPanel } from './TeacherFormPanel';
 import { ModulPreviewPanel } from './ModulPreviewPanel';
 import { useToast } from './Toast';
 import { getCandidateApiUrls } from '../utils/modulApi';
+import { sanitizeModulMarkdown } from '../utils/modulPrompts';
 
 const STORAGE_KEY = 'modul_ajar_sd_draft_v1';
 const MODUL_DAILY_QUOTA = 5;
@@ -535,7 +536,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
   };
 
   const validateForm = (data: ModulFormData): string | null => {
-    if (!data.namaPenyusun.trim()) return 'Nama Penyusun wajib diisi.';
+    if (!data.namaPenyusun.trim()) return 'Nama Guru wajib diisi.';
     if (!data.namaSekolah.trim()) return 'Nama Sekolah (SD) wajib diisi.';
     if (!data.mataPelajaran.trim()) return 'Mata Pelajaran wajib dipilih atau diisi.';
     if (!data.topikMateri.trim()) return 'Topik / Materi Pokok wajib diisi.';
@@ -583,7 +584,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
       return { handled: true, error: payload.error };
     }
     if (typeof payload.markdown === 'string' && payload.markdown.trim()) {
-      setMarkdown(payload.markdown);
+      setMarkdown(sanitizeModulMarkdown(payload.markdown));
       return { handled: true };
     }
     return {
@@ -737,7 +738,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
             return;
           }
           if (typeof payload.markdown === 'string' && payload.markdown.trim()) {
-            setMarkdown(payload.markdown);
+            setMarkdown(sanitizeModulMarkdown(payload.markdown));
             consumeQuotaOnce();
             return;
           }
@@ -788,6 +789,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
                 setMarkdown((prev) => prev + parsed.text);
               } else if (parsed.type === 'done') {
                 receivedDone = true;
+                setMarkdown((prev) => sanitizeModulMarkdown(prev));
               } else if (parsed.type === 'error') {
                 receivedError = true;
                 serverErrorMessage =

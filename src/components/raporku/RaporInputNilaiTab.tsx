@@ -1,0 +1,899 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Lock,
+  Save,
+  Upload,
+  X,
+} from 'lucide-react';
+import { saveRaporGradesBatchInFirestore } from '../../services/firestoreService';
+import {
+  buildRaporGradeDocId,
+  composeRaporCompetenceDescription,
+  type ClassName,
+  type RaporFase,
+  type RaporGradeRecord,
+  type RaporTpConfig,
+  type SchoolSettings,
+  type Student,
+} from '../../types';
+import {
+  downloadRaporGradesTemplateExcel,
+  parseRaporGradesExcelBuffer,
+} from '../../utils/excelRaporParser';
+import { useToast } from '../Toast';
+
+interface RaporInputNilaiTabProps {
+  settings: SchoolSettings;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  activeClass: ClassName;
+  onClassChange: (cls: ClassName) => void;
+  availableClasses: ClassName[];
+  isClassLocked: boolean;
+  activeFase: RaporFase;
+  subjectOptions: string[];
+  selectedSubject: string;
+  onSubjectChange: (subject: string) => void;
+  students: Student[];
+  tpConfig?: RaporTpConfig;
+  savedGrades: RaporGradeRecord[];
+  onGoToTpKkm: () => void;
+  uid: string;
+}
+
+interface GradeRowDraft {
+  score: string;
+  optimalTpIds: string[];
+  improvementTpIds: string[];
+  description: string;
+}
+
+interface ImportDiagnosticSummary {
+  fileName: string;
+  matchedCount: number;
+  scoreImportedCount: number;
+  invalidScoreEntries: Array<{ rowNumber: number; name: string; rawValue: string }>;
+  unmatchedEntries: Array<{ rowNumber: number; name: string }>;
+}
+
+function makeEmptyDraft(): GradeRowDraft {
+  return {
+    score: '',
+    optimalTpIds: [],
+    improvementTpIds: [],
+    description: '',
+  };
+}
+
+function parseDraftScore(raw: string): number | null {
+  const trimmed = raw.trim().replace(/,/g, '.');
+  if (!trimmed) return null;
+  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number.NaN;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) return Number.NaN;
+  return Math.round(num * 100) / 100;
+}
+
+function isUsefulStudentCode(raw: string | undefined | null): boolean {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (!clean) return false;
+  if (clean === '-' || clean === '--' || clean === 'n/a' || clean === 'na' || clean === 'null') {
+    return false;
+  }
+  if (/^0+$/.test(clean)) return false;
+  return true;
+}
+
+function normalizeStudentNameKey(raw: string | undefined | null): string {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function buildStudentLookup(students: Student[]) {
+  const nisnCounts = new Map<string, number>();
+  const nisnNoZeroCounts = new Map<string, number>();
+  const nisCounts = new Map<string, number>();
+  const nisNoZeroCounts = new Map<string, number>();
+  const nameCounts = new Map<string, number>();
+
+  students.forEach((stu) => {
+    if (isUsefulStudentCode(stu.nisn)) {
+      const clean = stu.nisn.trim();
+      const noZero = clean.replace(/^0+/, '');
+      nisnCounts.set(clean, (nisnCounts.get(clean) || 0) + 1);
+      if (noZero) nisnNoZeroCounts.set(noZero, (nisnNoZeroCounts.get(noZero) || 0) + 1);
+    }
+    if (isUsefulStudentCode(stu.nis)) {
+      const clean = stu.nis.trim();
+      const noZero = clean.replace(/^0+/, '');
+      nisCounts.set(clean, (nisCounts.get(clean) || 0) + 1);
+      if (noZero) nisNoZeroCounts.set(noZero, (nisNoZeroCounts.get(noZero) || 0) + 1);
+    }
+    const nameKey = normalizeStudentNameKey(stu.name);
+    if (nameKey) {
+      nameCounts.set(nameKey, (nameCounts.get(nameKey) || 0) + 1);
+    }
+  });
+
+  const byNisn = new Map<string, Student>();
+  const byNisnNoZero = new Map<string, Student>();
+  const byNis = new Map<string, Student>();
+  const byNisNoZero = new Map<string, Student>();
+  const byName = new Map<string, Student>();
+
+  students.forEach((stu) => {
+    if (isUsefulStudentCode(stu.nisn)) {
+      const clean = stu.nisn.trim();
+      const noZero = clean.replace(/^0+/, '');
+      if (nisnCounts.get(clean) === 1) byNisn.set(clean, stu);
+      if (noZero && nisnNoZeroCounts.get(noZero) === 1) byNisnNoZero.set(noZero, stu);
+    }
+    if (isUsefulStudentCode(stu.nis)) {
+      const clean = stu.nis.trim();
+      const noZero = clean.replace(/^0+/, '');
+      if (nisCounts.get(clean) === 1) byNis.set(clean, stu);
+      if (noZero && nisNoZeroCounts.get(noZero) === 1) byNisNoZero.set(noZero, stu);
+    }
+    const nameKey = normalizeStudentNameKey(stu.name);
+    if (nameKey && nameCounts.get(nameKey) === 1) {
+      byName.set(nameKey, stu);
+    }
+  });
+
+  return (row: { name: string; nis: string; nisn: string }): Student | undefined => {
+    const cleanNisn = isUsefulStudentCode(row.nisn) ? row.nisn.trim() : '';
+    const cleanNis = isUsefulStudentCode(row.nis) ? row.nis.trim() : '';
+    const cleanName = normalizeStudentNameKey(row.name);
+
+    const byNameMatch = cleanName ? byName.get(cleanName) : undefined;
+    const byNisnMatch = cleanNisn
+      ? byNisn.get(cleanNisn) || byNisnNoZero.get(cleanNisn.replace(/^0+/, ''))
+      : undefined;
+    const byNisMatch = cleanNis
+      ? byNis.get(cleanNis) || byNisNoZero.get(cleanNis.replace(/^0+/, ''))
+      : undefined;
+
+    // If unique name matches AND code matches someone else due to stale Excel NISN/NIS, prefer name match
+    if (byNameMatch && byNisnMatch && byNameMatch.id !== byNisnMatch.id) {
+      return byNameMatch;
+    }
+    return byNisnMatch || byNisMatch || byNameMatch;
+  };
+}
+
+export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
+  settings,
+  academicYear,
+  semester,
+  activeClass,
+  onClassChange,
+  availableClasses,
+  isClassLocked,
+  activeFase,
+  subjectOptions,
+  selectedSubject,
+  onSubjectChange,
+  students,
+  tpConfig,
+  savedGrades,
+  onGoToTpKkm,
+  uid,
+}) => {
+  const { showToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [drafts, setDrafts] = useState<Record<string, GradeRowDraft>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [importSummary, setImportSummary] = useState<ImportDiagnosticSummary | null>(null);
+
+  const hydratedContextRef = useRef<string>('');
+  const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
+
+  const kkm = tpConfig?.kkm ?? 75;
+  const tpItems = useMemo(() => tpConfig?.tpItems || [], [tpConfig]);
+
+  const savedByStudentId = useMemo(() => {
+    const map: Record<string, RaporGradeRecord> = {};
+    savedGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === activeClass &&
+        g.subjectName === selectedSubject
+      ) {
+        map[g.studentId] = g;
+      }
+    });
+    return map;
+  }, [savedGrades, academicYear, semester, activeClass, selectedSubject]);
+
+  const savedByDocId = useMemo(() => {
+    const map: Record<string, RaporGradeRecord> = {};
+    savedGrades.forEach((g) => {
+      map[g.id] = g;
+    });
+    return map;
+  }, [savedGrades]);
+
+  // Hydrate drafts on context switch, and preserve dirty/imported unsaved drafts across snapshot ticks
+  useEffect(() => {
+    const contextKey = `${academicYear}|${semester}|${activeClass}|${selectedSubject}`;
+    const isContextSwitch = hydratedContextRef.current !== contextKey;
+    if (isContextSwitch) {
+      hydratedContextRef.current = contextKey;
+      dirtyStudentIdsRef.current = new Set();
+      setImportSummary(null);
+    }
+
+    setDrafts((prev) => {
+      const nextDrafts: Record<string, GradeRowDraft> = {};
+      students.forEach((stu) => {
+        if (!isContextSwitch && dirtyStudentIdsRef.current.has(stu.id) && prev[stu.id]) {
+          nextDrafts[stu.id] = prev[stu.id];
+          return;
+        }
+        const existing = savedByStudentId[stu.id];
+        if (existing) {
+          nextDrafts[stu.id] = {
+            score: String(existing.score),
+            optimalTpIds: existing.optimalTpIds || [],
+            improvementTpIds: existing.improvementTpIds || [],
+            description: existing.description || '',
+          };
+        } else {
+          nextDrafts[stu.id] = makeEmptyDraft();
+        }
+      });
+      return nextDrafts;
+    });
+  }, [students, savedByStudentId, activeClass, selectedSubject, academicYear, semester]);
+
+  const tpTextById = useMemo(() => {
+    const map = new Map<string, string>();
+    tpItems.forEach((tp) => map.set(tp.id, tp.description));
+    return map;
+  }, [tpItems]);
+
+  const handleScoreChange = (studentId: string, val: string) => {
+    dirtyStudentIdsRef.current.add(studentId);
+    setDrafts((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] || makeEmptyDraft()),
+        score: val,
+      },
+    }));
+  };
+
+  const handleToggleTp = (
+    studentId: string,
+    tpId: string,
+    targetList: 'optimal' | 'improvement'
+  ) => {
+    dirtyStudentIdsRef.current.add(studentId);
+    setDrafts((prev) => {
+      const current = prev[studentId] || makeEmptyDraft();
+
+      let nextOpt = [...current.optimalTpIds];
+      let nextImp = [...current.improvementTpIds];
+
+      if (targetList === 'optimal') {
+        if (nextOpt.includes(tpId)) {
+          nextOpt = nextOpt.filter((id) => id !== tpId);
+        } else {
+          nextOpt.push(tpId);
+          nextImp = nextImp.filter((id) => id !== tpId);
+        }
+      } else {
+        if (nextImp.includes(tpId)) {
+          nextImp = nextImp.filter((id) => id !== tpId);
+        } else {
+          nextImp.push(tpId);
+          nextOpt = nextOpt.filter((id) => id !== tpId);
+        }
+      }
+
+      const optTexts = nextOpt
+        .map((id) => tpTextById.get(id) || '')
+        .filter(Boolean);
+      const impTexts = nextImp
+        .map((id) => tpTextById.get(id) || '')
+        .filter(Boolean);
+
+      const composed = composeRaporCompetenceDescription(optTexts, impTexts);
+
+      return {
+        ...prev,
+        [studentId]: {
+          ...current,
+          optimalTpIds: nextOpt,
+          improvementTpIds: nextImp,
+          description: composed,
+        },
+      };
+    });
+  };
+
+  const handleDescriptionChange = (studentId: string, val: string) => {
+    dirtyStudentIdsRef.current.add(studentId);
+    setDrafts((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] || makeEmptyDraft()),
+        description: val,
+      },
+    }));
+  };
+
+  const handleDownloadTemplate = () => {
+    if (students.length === 0) {
+      showToast('Belum ada siswa pada kelas ini untuk dibuatkan format Excel.', 'info');
+      return;
+    }
+    const filename = downloadRaporGradesTemplateExcel({
+      schoolName: settings.schoolName,
+      className: activeClass,
+      subjectName: selectedSubject,
+      academicYear,
+      semester,
+      kkm,
+      students,
+      draftsByStudent: drafts,
+    });
+    showToast(`Format Excel diunduh: ${filename}`, 'success');
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const { rows } = parseRaporGradesExcelBuffer(buffer, file.name);
+
+      const matchStudent = buildStudentLookup(students);
+      const updatesByStudentId: Record<string, Partial<GradeRowDraft>> = {};
+      const invalidScoreEntries: ImportDiagnosticSummary['invalidScoreEntries'] = [];
+      const unmatchedEntries: ImportDiagnosticSummary['unmatchedEntries'] = [];
+      let matchedCount = 0;
+      let scoreImportedCount = 0;
+
+      rows.forEach((row) => {
+        const matched = matchStudent(row);
+        if (!matched) {
+          unmatchedEntries.push({ rowNumber: row.rowNumber, name: row.name });
+          return;
+        }
+        matchedCount++;
+
+        if (row.scoreInvalid) {
+          invalidScoreEntries.push({
+            rowNumber: row.rowNumber,
+            name: matched.name,
+            rawValue: row.rawScoreText,
+          });
+        } else if (row.score !== null) {
+          scoreImportedCount++;
+        }
+
+        const patch: Partial<GradeRowDraft> = {};
+        if (!row.scoreInvalid && row.score !== null) {
+          patch.score = String(row.score);
+        }
+        if (row.description) {
+          patch.description = row.description;
+        }
+        updatesByStudentId[matched.id] = patch;
+        dirtyStudentIdsRef.current.add(matched.id);
+      });
+
+      if (matchedCount > 0) {
+        setDrafts((prev) => {
+          const next = { ...prev };
+          Object.entries(updatesByStudentId).forEach(([studentId, patch]) => {
+            const cur = next[studentId] || makeEmptyDraft();
+            next[studentId] = {
+              ...cur,
+              score: patch.score !== undefined ? patch.score : cur.score,
+              description: patch.description !== undefined ? patch.description : cur.description,
+            };
+          });
+          return next;
+        });
+      }
+
+      setImportSummary({
+        fileName: file.name,
+        matchedCount,
+        scoreImportedCount,
+        invalidScoreEntries,
+        unmatchedEntries,
+      });
+
+      if (matchedCount === 0) {
+        showToast(
+          'Tidak ada nama/NISN siswa pada file Excel yang cocok dengan daftar siswa kelas ini.',
+          'error'
+        );
+      } else if (invalidScoreEntries.length > 0 || unmatchedEntries.length > 0) {
+        showToast(
+          `Impor selesai: ${matchedCount} siswa cocok (${scoreImportedCount} nilai terbaca), namun ada ${invalidScoreEntries.length} nilai tidak valid & ${unmatchedEntries.length} baris tidak cocok. Periksa ringkasan impor.`,
+          'info'
+        );
+      } else {
+        showToast(
+          `Berhasil mengimpor ${scoreImportedCount} nilai siswa. Periksa kembali lalu klik Simpan Data.`,
+          'success'
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membaca file Excel.';
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleSaveAll = async () => {
+    if (students.length === 0) {
+      showToast('Tidak ada daftar siswa di kelas ini.', 'info');
+      return;
+    }
+
+    const entriesToSave = [];
+    for (const stu of students) {
+      const d = drafts[stu.id];
+      if (!d) continue;
+      const trimmedScore = d.score.trim();
+      const hasAnyOtherContent =
+        d.optimalTpIds.length > 0 ||
+        d.improvementTpIds.length > 0 ||
+        d.description.trim() !== '';
+
+      if (trimmedScore === '' && !hasAnyOtherContent) continue;
+
+      if (trimmedScore === '' && hasAnyOtherContent) {
+        showToast(
+          `Nilai Rapor untuk ${stu.name} belum diisi (masukkan angka 0–100 sebelum menyimpan).`,
+          'error'
+        );
+        return;
+      }
+
+      const parsedScore = parseDraftScore(trimmedScore);
+      if (parsedScore === null || !Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+        showToast(
+          `Nilai Rapor untuk ${stu.name} harus berupa angka 0–100.`,
+          'error'
+        );
+        return;
+      }
+
+      const expectedDocId = buildRaporGradeDocId(
+        academicYear,
+        semester,
+        activeClass,
+        selectedSubject,
+        stu.id
+      );
+
+      entriesToSave.push({
+        student: stu,
+        score: parsedScore,
+        optimalTpIds: d.optimalTpIds,
+        improvementTpIds: d.improvementTpIds,
+        description: d.description.trim(),
+        existingRecord: savedByStudentId[stu.id] || savedByDocId[expectedDocId],
+      });
+    }
+
+    if (entriesToSave.length === 0) {
+      showToast('Isi minimal satu Nilai Rapor siswa terlebih dahulu.', 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const savedCount = await saveRaporGradesBatchInFirestore({
+        academicYear,
+        semester,
+        className: activeClass,
+        fase: activeFase,
+        subjectName: selectedSubject,
+        entries: entriesToSave,
+        uid,
+      });
+      dirtyStudentIdsRef.current.clear();
+      setImportSummary(null);
+      showToast(
+        `Berhasil menyimpan ${savedCount} nilai ${selectedSubject} untuk ${activeClass}.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Save RaporKu grades error:', err);
+      showToast('Gagal menyimpan nilai rapor. Silakan coba lagi.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header Control Card */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-navy-900">
+              Input Nilai Rapor &amp; Capaian Kompetensi
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Pilih TP yang tercapai optimal dan perlu peningkatan untuk menyusun deskripsi capaian kompetensi secara otomatis tanpa AI.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4 text-emerald-600" />
+              <span>Download Format Nilai</span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <Upload className="h-4 w-4 text-sky-600" />
+              <span>Impor Nilai</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleSaveAll}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              <span>{isSaving ? 'Menyimpan...' : 'Simpan Data'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label
+              htmlFor="rapor-nilai-kelas"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
+              Kelas Aktif
+            </label>
+            {isClassLocked ? (
+              <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-navy-900">
+                <span>{activeClass}</span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                  <Lock className="h-3.5 w-3.5" />
+                  Kelas Anda
+                </span>
+              </div>
+            ) : (
+              <select
+                id="rapor-nilai-kelas"
+                value={activeClass}
+                onChange={(e) => onClassChange(e.target.value)}
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+              >
+                {availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div>
+            <label
+              htmlFor="rapor-nilai-mapel"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
+              Pilih Mata Pelajaran ({activeFase})
+            </label>
+            <select
+              id="rapor-nilai-mapel"
+              value={selectedSubject}
+              onChange={(e) => onSubjectChange(e.target.value)}
+              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+            >
+              {subjectOptions.map((subj) => (
+                <option key={subj} value={subj}>
+                  {subj}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Informasi KKM &amp; Tujuan Pembelajaran
+            </span>
+            <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs">
+              <span className="font-semibold text-navy-900 tabular-nums">
+                KKM: {kkm}
+              </span>
+              <span className="text-slate-500">·</span>
+              <span className="font-medium text-slate-700 tabular-nums">
+                {tpItems.length} TP tersedia
+              </span>
+              <span className="text-slate-500">·</span>
+              <span className="font-medium text-slate-700 tabular-nums">
+                {students.length} siswa
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {tpItems.length === 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Belum ada Tujuan Pembelajaran (TP) yang tersimpan untuk{' '}
+                <strong>{selectedSubject}</strong> ({activeFase}, Semester {semester}). Anda tetap bisa mengisi Nilai &amp; Deskripsi manual atau atur TP terlebih dahulu.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onGoToTpKkm}
+              className="font-semibold text-navy-900 underline underline-offset-2 hover:text-navy-700"
+            >
+              Buka Input TP &amp; KKM
+            </button>
+          </div>
+        )}
+
+        {importSummary && (
+          <div
+            className={`mt-4 rounded-lg border px-4 py-3 text-xs ${
+              importSummary.invalidScoreEntries.length > 0 ||
+              importSummary.unmatchedEntries.length > 0 ||
+              importSummary.matchedCount === 0
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                {importSummary.invalidScoreEntries.length > 0 ||
+                importSummary.unmatchedEntries.length > 0 ||
+                importSummary.matchedCount === 0 ? (
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                ) : (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                )}
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Hasil Impor &ldquo;{importSummary.fileName}&rdquo;: {importSummary.matchedCount} siswa cocok, {importSummary.scoreImportedCount} nilai terbaca.
+                    {importSummary.matchedCount > 0 && ' Jangan lupa klik tombol Simpan Data.'}
+                  </p>
+                  {importSummary.invalidScoreEntries.length > 0 && (
+                    <p className="text-[11px] text-rose-800">
+                      Nilai tidak valid (diabaikan):{' '}
+                      {importSummary.invalidScoreEntries
+                        .slice(0, 5)
+                        .map((item) => `Baris ${item.rowNumber} ${item.name} ("${item.rawValue}")`)
+                        .join('; ')}
+                      {importSummary.invalidScoreEntries.length > 5 &&
+                        ` (+${importSummary.invalidScoreEntries.length - 5} lainnya)`}
+                    </p>
+                  )}
+                  {importSummary.unmatchedEntries.length > 0 && (
+                    <p className="text-[11px] text-amber-900">
+                      Siswa tidak ditemukan di {activeClass}:{' '}
+                      {importSummary.unmatchedEntries
+                        .slice(0, 5)
+                        .map((item) => `Baris ${item.rowNumber} ${item.name}`)
+                        .join('; ')}
+                      {importSummary.unmatchedEntries.length > 5 &&
+                        ` (+${importSummary.unmatchedEntries.length - 5} lainnya)`}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportSummary(null)}
+                className="rounded p-1 text-slate-500 hover:bg-black/5 hover:text-slate-700"
+                title="Tutup ringkasan impor"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Assessment Table */}
+      <div className="rounded-xl border border-slate-200 bg-white">
+        {students.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            Belum ada data siswa pada kelas <strong>{activeClass}</strong>. Tambahkan siswa melalui menu Data Siswa atau Buku Induk Siswa.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1120px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                  <th className="w-12 px-3 py-3 text-center">No</th>
+                  <th className="w-48 px-3 py-3 text-left">Nama Siswa</th>
+                  <th className="w-32 px-3 py-3 text-left">NISN / NIS</th>
+                  <th className="w-28 px-3 py-3 text-center">Nilai Rapor</th>
+                  <th className="w-56 px-3 py-3 text-left">
+                    TP yang Diukur &amp; Tercapai Optimal
+                  </th>
+                  <th className="w-56 px-3 py-3 text-left">
+                    TP yang Diukur &amp; Perlu Peningkatan
+                  </th>
+                  <th className="min-w-[260px] px-3 py-3 text-left">
+                    Deskripsi Capaian Kompetensi
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {students.map((stu, idx) => {
+                  const draft = drafts[stu.id] || makeEmptyDraft();
+                  const numScore = parseDraftScore(draft.score);
+                  const isInvalidScore =
+                    draft.score.trim() !== '' &&
+                    (numScore === null || !Number.isFinite(numScore) || numScore < 0 || numScore > 100);
+                  const belowKkm =
+                    numScore !== null && Number.isFinite(numScore) && numScore >= 0 && numScore < kkm;
+
+                  return (
+                    <tr key={stu.id} className="align-top hover:bg-slate-50/60">
+                      <td className="px-3 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                        {idx + 1}
+                      </td>
+                      <td className="px-3 py-3">
+                        <p className="font-semibold text-slate-900">{stu.name}</p>
+                      </td>
+                      <td className="px-3 py-3 font-mono text-xs tabular-nums text-slate-600">
+                        <div>{stu.nisn || '-'}</div>
+                        <div className="text-[11px] text-slate-400">NIS: {stu.nis || '-'}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="any"
+                          value={draft.score}
+                          onChange={(e) => handleScoreChange(stu.id, e.target.value)}
+                          placeholder="0-100"
+                          aria-label={`Nilai Rapor ${stu.name}`}
+                          className={`h-10 w-full rounded-lg border px-2.5 text-center font-mono text-sm font-bold tabular-nums focus:outline-none ${
+                            isInvalidScore || belowKkm
+                              ? 'border-rose-300 bg-rose-50/50 text-rose-700 focus:border-rose-500'
+                              : 'border-slate-300 bg-white text-navy-900 focus:border-navy-900'
+                          }`}
+                        />
+                        {isInvalidScore ? (
+                          <p className="mt-1 text-center text-[11px] font-semibold text-rose-600">
+                            Harus 0–100
+                          </p>
+                        ) : (
+                          numScore !== null &&
+                          Number.isFinite(numScore) && (
+                            <p
+                              className={`mt-1 text-center text-[11px] font-semibold ${
+                                belowKkm ? 'text-rose-600' : 'text-emerald-600'
+                              }`}
+                            >
+                              {belowKkm ? `< KKM (${kkm})` : `Tuntas`}
+                            </p>
+                          )
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {tpItems.length === 0 ? (
+                          <span className="text-xs text-slate-400">Belum ada TP</span>
+                        ) : (
+                          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                            {tpItems.map((tp, tpIdx) => {
+                              const checked = draft.optimalTpIds.includes(tp.id);
+                              return (
+                                <label
+                                  key={tp.id}
+                                  title={tp.description}
+                                  className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                                    checked
+                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => handleToggleTp(stu.id, tp.id, 'optimal')}
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                                  />
+                                  <span className="line-clamp-2 leading-snug">
+                                    <strong className="font-mono">TP {tpIdx + 1}:</strong>{' '}
+                                    {tp.description}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {tpItems.length === 0 ? (
+                          <span className="text-xs text-slate-400">Belum ada TP</span>
+                        ) : (
+                          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                            {tpItems.map((tp, tpIdx) => {
+                              const checked = draft.improvementTpIds.includes(tp.id);
+                              return (
+                                <label
+                                  key={tp.id}
+                                  title={tp.description}
+                                  className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                                    checked
+                                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      handleToggleTp(stu.id, tp.id, 'improvement')
+                                    }
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                                  />
+                                  <span className="line-clamp-2 leading-snug">
+                                    <strong className="font-mono">TP {tpIdx + 1}:</strong>{' '}
+                                    {tp.description}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <textarea
+                          rows={4}
+                          maxLength={2000}
+                          value={draft.description}
+                          onChange={(e) => handleDescriptionChange(stu.id, e.target.value)}
+                          placeholder="Otomatis terisi saat TP dipilih, atau tulis/sesuaikan secara manual..."
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

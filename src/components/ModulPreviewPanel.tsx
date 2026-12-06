@@ -17,6 +17,7 @@ import {
 import { SCHOOL_LOGO_URL } from '../types';
 import { type ModulFormData } from '../types/modul';
 import { callModulAssist } from '../utils/modulApi';
+import { sanitizeModulMarkdown } from '../utils/modulPrompts';
 import { usePrint } from './PrintProvider';
 import { useToast } from './Toast';
 
@@ -149,7 +150,7 @@ function stripTrailingDuplicateSignature(blocks: DocBlock[]): DocBlock[] {
 }
 
 function parseMarkdownBlocks(raw: string): DocBlock[] {
-  const lines = stripCodeFences(raw).split('\n');
+  const lines = sanitizeModulMarkdown(stripCodeFences(raw)).split('\n');
   const blocks: DocBlock[] = [];
   let i = 0;
 
@@ -286,7 +287,7 @@ function renderInlineFormatted(text: string): React.ReactNode {
     if (/^<br\s*\/?>$/i.test(segment)) {
       return <br key={`br-${segIdx}`} />;
     }
-    const parts = segment.split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+    const parts = segment.split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|`[^`]+`|\*(?!\s)[^*]+?(?<!\s)\*)/g);
     return (
       <React.Fragment key={`seg-${segIdx}`}>
         {parts.map((part, idx) => {
@@ -342,7 +343,7 @@ function inlineMarkdownToWordHtml(text: string): string {
     .replace(/___BR_TOKEN___/g, '<br />')
     .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/\*(?!\s)([^*]+?)(?<!\s)\*/g, '<em>$1</em>')
     .replace(/`([^`]+)`/g, '<code>$1</code>');
 }
 
@@ -532,7 +533,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
   const handleCopyMarkdown = async () => {
     if (!hasContent) return;
     const pengesahanText = `\n\n---\nMengetahui,\nKepala Sekolah: ${kepalaSekolahDisplay} (NIP. ${nipKepalaDisplay})\n\nTanggal, .........................................\nGuru Kelas / Penyusun: ${namaPenyusunDisplay} (NIP. ${nipPenyusunDisplay})`;
-    const fullText = markdown + pengesahanText;
+    const fullText = sanitizeModulMarkdown(markdown) + pengesahanText;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(fullText);

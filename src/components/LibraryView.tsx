@@ -74,6 +74,8 @@ interface LibraryViewProps {
   teachersList: TeacherItem[];
   settings: SchoolSettings;
   isAdmin: boolean;
+  canAccessCirculation?: boolean;
+  canManageLibrary?: boolean;
   uid: string;
 }
 
@@ -104,6 +106,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   teachersList,
   settings,
   isAdmin,
+  canAccessCirculation = isAdmin,
+  canManageLibrary = isAdmin,
   uid,
 }) => {
   const { showToast } = useToast();
@@ -138,15 +142,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const stats = useMemo(() => {
     const totalTitles = books.length;
     const totalCopies = books.reduce((sum, b) => sum + (b.totalCopies || 0), 0);
-    const activeBorrowed = loans.filter((l) => l.status === 'Dipinjam').length;
+    const totalAvailableStock = books.reduce((sum, b) => sum + (b.availableStock || 0), 0);
+    const activeBorrowed = canAccessCirculation
+      ? loans.filter((l) => l.status === 'Dipinjam').length
+      : Math.max(0, totalCopies - totalAvailableStock);
     const totalNonBookAssets = assets.reduce((sum, a) => sum + (a.quantity || 0), 0);
     return {
       totalTitles,
       totalCopies,
+      totalAvailableStock,
       activeBorrowed,
       totalNonBookAssets,
     };
-  }, [books, loans, assets]);
+  }, [books, loans, assets, canAccessCirculation]);
 
   // Active loan counts per bookId
   const activeLoansByBookId = useMemo(() => {
@@ -213,6 +221,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const handleRecordLoan = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAccessCirculation) return;
     if (!selectedBorrowerId) {
       showToast(
         borrowerType === 'siswa'
@@ -283,6 +292,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handleReturnBook = async (loan: LibraryLoanItem) => {
+    if (!canAccessCirculation) return;
     setReturningLoanId(loan.id);
     try {
       await returnLibraryBookInFirestore({
@@ -306,6 +316,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handleDeleteLoan = (loan: LibraryLoanItem) => {
+    if (!canAccessCirculation) return;
     setConfirmState({
       open: true,
       title: 'Hapus Riwayat Peminjaman',
@@ -373,7 +384,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   }, [books, bookSearch, bookConditionFilter]);
 
   const openAddBookModal = () => {
-    if (!isAdmin) return;
+    if (!canManageLibrary) return;
     setEditingBook(null);
     const nextNum = String(books.length + 1).padStart(3, '0');
     setBookCode(`BK-${nextNum}`);
@@ -387,7 +398,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const openEditBookModal = (book: LibraryBookItem) => {
-    if (!isAdmin) return;
+    if (!canManageLibrary) return;
     setEditingBook(book);
     setBookCode(book.bookCode);
     setBookTitle(book.title);
@@ -401,7 +412,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const handleSaveBook = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!canManageLibrary) return;
     if (!bookCode.trim() || !bookTitle.trim()) {
       showToast('Kode buku dan judul buku wajib diisi.', 'error');
       return;
@@ -451,7 +462,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handleDeleteBook = (book: LibraryBookItem) => {
-    if (!isAdmin) return;
+    if (!canManageLibrary) return;
     const activeBorrowedCount = activeLoansByBookId.get(book.id) || 0;
     if (activeBorrowedCount > 0) {
       showToast(
@@ -491,7 +502,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handleDownloadBooksTemplate = () => {
-    if (!isAdmin) return;
+    if (!canManageLibrary) return;
     const wb = XLSX.utils.book_new();
     const aoa = [
       ['TEMPLATE IMPOR DATA & ASET BUKU PERPUSTAKAAN'],
@@ -520,7 +531,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const handleImportBooksFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !isAdmin) return;
+    if (!file || !canManageLibrary) return;
 
     try {
       const buffer = await file.arrayBuffer();
@@ -631,6 +642,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   }, [assets, assetSearch, assetConditionFilter]);
 
   const openAddAssetModal = () => {
+    if (!canManageLibrary) return;
     setEditingAsset(null);
     const nextNum = String(assets.length + 1).padStart(3, '0');
     setAssetCode(`AST-${nextNum}`);
@@ -642,6 +654,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const openEditAssetModal = (asset: LibraryAssetItem) => {
+    if (!canManageLibrary) return;
     setEditingAsset(asset);
     setAssetCode(asset.assetCode);
     setAssetName(asset.assetName);
@@ -653,6 +666,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const handleSaveAsset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageLibrary) return;
     if (!assetCode.trim() || !assetName.trim()) {
       showToast('Kode aset dan nama barang wajib diisi.', 'error');
       return;
@@ -693,6 +707,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handleDeleteAsset = (asset: LibraryAssetItem) => {
+    if (!canManageLibrary) return;
     setConfirmState({
       open: true,
       title: 'Hapus Aset Perpustakaan',
@@ -723,6 +738,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handleDownloadAssetsTemplate = () => {
+    if (!canManageLibrary) return;
     const wb = XLSX.utils.book_new();
     const aoa = [
       ['TEMPLATE IMPOR ASET NON-BUKU RUANG PERPUSTAKAAN'],
@@ -749,7 +765,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const handleImportAssetsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || !canManageLibrary) return;
 
     try {
       const buffer = await file.arrayBuffer();
@@ -827,7 +843,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const handleExportCurrentExcel = () => {
     const wb = XLSX.utils.book_new();
 
-    if (activeSubTab === 'circulation') {
+    if (activeSubTab === 'circulation' && canAccessCirculation) {
       const aoa = [
         ['RIWAYAT SIRKULASI PEMINJAMAN & PENGEMBALIAN BUKU PERPUSTAKAAN'],
         [settings.schoolName],
@@ -879,7 +895,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       return;
     }
 
-    if (activeSubTab === 'books') {
+    if (activeSubTab === 'books' || !canManageLibrary) {
       const aoa = [
         ['DATA KOLEKSI & ASET BUKU PERPUSTAKAAN'],
         [settings.schoolName],
@@ -1017,41 +1033,64 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-900">
               {stats.activeBorrowed}
             </p>
-            <p className="mt-0.5 text-[11px] text-amber-800">Transaksi aktif</p>
+            <p className="mt-0.5 text-[11px] text-amber-800">
+              {canAccessCirculation ? 'Transaksi aktif' : 'Eksemplar sedang dipinjam'}
+            </p>
           </div>
 
-          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-sky-900">Total Aset Non-Buku</span>
-              <Armchair className="h-4 w-4 text-sky-700" />
+          {canManageLibrary ? (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-sky-900">Total Aset Non-Buku</span>
+                <Armchair className="h-4 w-4 text-sky-700" />
+              </div>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
+                {stats.totalNonBookAssets}
+              </p>
+              <p className="mt-0.5 text-[11px] text-sky-800">Unit sarana ruang baca</p>
             </div>
-            <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
-              {stats.totalNonBookAssets}
-            </p>
-            <p className="mt-0.5 text-[11px] text-sky-800">Unit sarana ruang baca</p>
-          </div>
+          ) : (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-sky-900">Stok Tersedia</span>
+                <BookOpen className="h-4 w-4 text-sky-700" />
+              </div>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
+                {stats.totalAvailableStock}
+              </p>
+              <p className="mt-0.5 text-[11px] text-sky-800">Eksemplar siap dipinjam</p>
+            </div>
+          )}
         </div>
 
-        {/* 3 Sub-Menu Tabs */}
+        {/* Sub-Menu Tabs sesuai peran */}
         <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
           {(
             [
+              ...(canAccessCirculation
+                ? [
+                    {
+                      id: 'circulation' as const,
+                      label: 'Sirkulasi (Peminjaman & Pengembalian)',
+                      Icon: ArrowLeftRight,
+                    },
+                  ]
+                : []),
               {
-                id: 'circulation',
-                label: 'Sirkulasi (Peminjaman & Pengembalian)',
-                Icon: ArrowLeftRight,
-              },
-              {
-                id: 'books',
+                id: 'books' as const,
                 label: 'Data & Aset Buku',
                 Icon: BookCopy,
               },
-              {
-                id: 'assets',
-                label: 'Aset Perpustakaan Lainnya',
-                Icon: Armchair,
-              },
-            ] as const
+              ...(canManageLibrary
+                ? [
+                    {
+                      id: 'assets' as const,
+                      label: 'Aset Perpustakaan Lainnya',
+                      Icon: Armchair,
+                    },
+                  ]
+                : []),
+            ]
           ).map(({ id, label, Icon }) => {
             const isActive = activeSubTab === id;
             return (
@@ -1074,7 +1113,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </div>
 
       {/* ==================== TAB 1: SIRKULASI ==================== */}
-      {activeSubTab === 'circulation' && (
+      {activeSubTab === 'circulation' && canAccessCirculation && (
         <div className="space-y-5">
           {/* Form Catat Peminjaman */}
           <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
@@ -1196,9 +1235,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </select>
                 {books.length === 0 && (
                   <p className="mt-1 text-[11px] text-amber-700">
-                    {isAdmin
+                    {canManageLibrary
                       ? 'Belum ada koleksi buku. Tambahkan buku di tab "Data & Aset Buku" terlebih dahulu.'
-                      : 'Belum ada koleksi buku. Hubungi Admin Sekolah untuk menambahkan koleksi buku.'}
+                      : 'Belum ada koleksi buku. Hubungi Admin Sekolah atau Pustakawan untuk menambahkan koleksi buku.'}
                   </p>
                 )}
               </div>
@@ -1468,7 +1507,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </select>
             </div>
 
-            {isAdmin && (
+            {canManageLibrary && (
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   ref={bookFileInputRef}
@@ -1506,11 +1545,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             )}
           </div>
 
-          {!isAdmin && (
+          {!canManageLibrary && (
             <div className="no-print mb-4 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
               <Lock className="h-4 w-4 shrink-0 text-navy-800" />
               <span>
-                <strong>Mode Lihat Saja:</strong> Data &amp; Aset Buku hanya dapat ditambah, diimpor, atau diperbarui oleh <strong>Admin Sekolah</strong>.
+                <strong>Mode Lihat Saja:</strong> Data &amp; Aset Buku hanya dapat ditambah, diimpor, atau diperbarui oleh <strong>Admin Sekolah</strong> atau <strong>Pustakawan</strong>.
               </span>
             </div>
           )}
@@ -1524,9 +1563,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   : 'Tidak ada buku yang sesuai filter/pencarian'}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                {isAdmin
+                {canManageLibrary
                   ? 'Klik tombol "Tambah Buku" atau gunakan "Impor Excel" untuk mendata buku perpustakaan.'
-                  : 'Hubungi Admin Sekolah apabila koleksi buku belum tersedia.'}
+                  : 'Hubungi Admin Sekolah atau Pustakawan apabila koleksi buku belum tersedia.'}
               </p>
             </div>
           ) : (
@@ -1542,7 +1581,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <th className="px-3 py-2.5 text-center">Jumlah Total</th>
                     <th className="px-3 py-2.5 text-center">Stok Tersedia</th>
                     <th className="px-3 py-2.5 text-center">Kondisi</th>
-                    {isAdmin && <th className="no-print w-24 px-3 py-2.5 text-right">Aksi</th>}
+                    {canManageLibrary && <th className="no-print w-24 px-3 py-2.5 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1582,7 +1621,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           {book.condition}
                         </span>
                       </td>
-                      {isAdmin && (
+                      {canManageLibrary && (
                         <td className="no-print px-3 py-2.5 text-right">
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -1614,7 +1653,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       {/* ==================== TAB 3: ASET PERPUSTAKAAN LAINNYA ==================== */}
-      {activeSubTab === 'assets' && (
+      {activeSubTab === 'assets' && canManageLibrary && (
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           {/* Print Header */}
           <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
@@ -1772,7 +1811,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       {/* Modal Tambah / Edit Buku */}
-      {bookModalOpen && isAdmin && (
+      {bookModalOpen && canManageLibrary && (
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
           <div className="my-8 w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
@@ -1942,7 +1981,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       {/* Modal Tambah / Edit Aset Non-Buku */}
-      {assetModalOpen && (
+      {assetModalOpen && canManageLibrary && (
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
           <div className="my-8 w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">

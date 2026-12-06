@@ -1857,6 +1857,500 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "RaporTpConfig": {
+      "title": "RaporTpConfig",
+      "description": "Kurikulum Merdeka Tujuan Pembelajaran (TP) and KKM configuration per academic year, semester, Fase, and subject.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "fase": {
+          "type": "string",
+          "enum": ["Fase A", "Fase B", "Fase C"]
+        },
+        "baseSubject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "seniBranch": {
+          "type": "string",
+          "enum": ["", "Seni Musik", "Seni Rupa", "Seni Teater", "Seni Tari"],
+          "maxLength": 40
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "kkm": {
+          "type": "number"
+        },
+        "tpItems": {
+          "type": "array",
+          "description": "Ordered list of up to 30 learning objectives (TP) for the selected Fase and subject."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "fase",
+        "baseSubject",
+        "seniBranch",
+        "subjectName",
+        "kkm",
+        "tpItems",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "RaporGrade": {
+      "title": "RaporGrade",
+      "description": "Student report card score, measured TP selections, and manually composed competence description per subject.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "fase": {
+          "type": "string",
+          "enum": ["Fase A", "Fase B", "Fase C"]
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nis": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "nisn": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "score": {
+          "type": "number"
+        },
+        "optimalTpIds": {
+          "type": "array",
+          "description": "TP IDs achieved optimally by the student."
+        },
+        "improvementTpIds": {
+          "type": "array",
+          "description": "TP IDs needing further guidance for the student."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "className",
+        "fase",
+        "subjectName",
+        "studentId",
+        "studentName",
+        "nis",
+        "nisn",
+        "score",
+        "optimalTpIds",
+        "improvementTpIds",
+        "description",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "RaporSupplement": {
+      "title": "RaporSupplement",
+      "description": "Non-academic student report card supplements: attendance summary, up to 5 extracurriculars, and homeroom teacher note.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nis": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "nisn": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "sick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        },
+        "permission": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        },
+        "absent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        },
+        "extracurriculars": {
+          "type": "array",
+          "description": "Up to 5 extracurricular items with name, predicate/grade, and description."
+        },
+        "homeroomNote": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "className",
+        "studentId",
+        "studentName",
+        "nis",
+        "nisn",
+        "sick",
+        "permission",
+        "absent",
+        "extracurriculars",
+        "homeroomNote",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Role lookup entry keyed by lowercase staff email for Kepala Sekolah and Pustakawan permissions.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "roleType": {
+          "type": "string",
+          "enum": ["none", "kepala_sekolah", "pustakawan"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "email",
+        "roleType",
+        "isActive",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "KokurikulerActivity": {
+      "title": "KokurikulerActivity",
+      "description": "Kokurikuler activity master list item with active status toggle.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "name",
+        "isActive",
+        "orderIndex",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "KokurikulerRecord": {
+      "title": "KokurikulerRecord",
+      "description": "Student Kokurikuler 8 Dimensi Profil Lulusan evaluation and report card narrative per semester.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nis": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "nisn": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "activityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "strengthenedDimensions": {
+          "type": "array",
+          "description": "Up to 8 Dimensi Profil Lulusan that have already been strengthened."
+        },
+        "needsStrengtheningDimensions": {
+          "type": "array",
+          "description": "Up to 8 Dimensi Profil Lulusan that still need strengthening."
+        },
+        "narrative": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "className",
+        "studentId",
+        "studentName",
+        "nis",
+        "nisn",
+        "activityId",
+        "activityName",
+        "strengthenedDimensions",
+        "needsStrengtheningDimensions",
+        "narrative",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1946,19 +2440,43 @@
     },
     "/library_books/{bookId}": {
       "schema": { "$ref": "#/entities/LibraryBook" },
-      "description": "School library book collection and available stock records (Admin-managed metadata; circulation transactions update availableStock)."
+      "description": "School library book collection and available stock records (Admin and Pustakawan write; signed-in read; Principal circulation stock updates)."
     },
     "/library_loans/{loanId}": {
       "schema": { "$ref": "#/entities/LibraryLoan" },
-      "description": "School library book borrowing and return circulation records."
+      "description": "School library book borrowing and return circulation records (Admin, Kepala Sekolah, and Pustakawan)."
     },
     "/library_assets/{assetId}": {
       "schema": { "$ref": "#/entities/LibraryAsset" },
-      "description": "Non-book library inventory assets such as bookshelves, tables, and chairs."
+      "description": "Non-book library inventory assets such as bookshelves, tables, and chairs (Admin and Pustakawan only)."
+    },
+    "/staff_roles/{roleEmail}": {
+      "schema": { "$ref": "#/entities/StaffRole" },
+      "description": "Special role assignments (kepala_sekolah / pustakawan) keyed by lowercase staff email."
     },
     "/modul_archives/{archiveId}": {
       "schema": { "$ref": "#/entities/ModulArchive" },
       "description": "Archived ModulKu lesson modules saved by teachers and admins."
+    },
+    "/raporku_tp_configs/{configId}": {
+      "schema": { "$ref": "#/entities/RaporTpConfig" },
+      "description": "RaporKu learning objectives (TP) and KKM settings per Fase and subject."
+    },
+    "/raporku_grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/RaporGrade" },
+      "description": "RaporKu per-student academic grades and competence descriptions."
+    },
+    "/raporku_kelengkapan/{recordId}": {
+      "schema": { "$ref": "#/entities/RaporSupplement" },
+      "description": "RaporKu attendance, extracurriculars, and homeroom teacher notes per student."
+    },
+    "/kokurikuler_activities/{activityId}": {
+      "schema": { "$ref": "#/entities/KokurikulerActivity" },
+      "description": "Master list of school Kokurikuler activities with active/inactive status."
+    },
+    "/kokurikuler_records/{recordId}": {
+      "schema": { "$ref": "#/entities/KokurikulerRecord" },
+      "description": "Per-student Kokurikuler 8 Dimensi Profil Lulusan assessments and narrative descriptions."
     }
   }
 }

@@ -43,13 +43,75 @@ function getFormattedOrRawCellString(
   if (colIdx < 0) return '';
   const addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
   const cell = sheet[addr];
+  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+    return cellToCleanString(rawVal);
+  }
   if (cell && typeof cell.w === 'string') {
     const w = cell.w.trim();
-    if (w && !/[eE][+-]?\d+/.test(w)) {
+    if (w && w !== '###' && !/[eE][+-]?\d+/.test(w)) {
       return w;
     }
   }
   return cellToCleanString(rawVal);
+}
+
+function parseNumericString(rawStr: string): number | null {
+  let s = rawStr.trim();
+  if (!s || s === '-' || s === '###') return null;
+
+  // Strip common Indonesian/English quantity units
+  s = s
+    .replace(/\b(eksemplar|eks|buku|buah|unit|pcs|set|lembar|exp|bh)\b/gi, '')
+    .trim();
+
+  // Strip trailing decimal zeros like "10.00" or "10,00"
+  s = s.replace(/([.,]0+)(?=\s*$)/, '').trim();
+
+  // Handle thousand separators like "1.500" or "1,500"
+  if (/^-?\d{1,3}([.,]\d{3})+$/.test(s)) {
+    const compact = s.replace(/[.,]/g, '');
+    const parsed = Number.parseInt(compact, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  // Handle standard decimal like "10,5" or "10.5"
+  const normalizedDec = s.replace(',', '.');
+  if (/^-?\d+(\.\d+)?$/.test(normalizedDec)) {
+    const num = Number(normalizedDec);
+    return Number.isFinite(num) ? Math.round(num) : null;
+  }
+
+  // Fallback: extract first integer token (before any decimal dot/comma)
+  const firstToken = s.match(/-?\d+/);
+  if (!firstToken) return null;
+  const parsed = Number.parseInt(firstToken[0], 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseNumericCell(
+  rawVal: unknown,
+  sheet: XLSX.WorkSheet,
+  rowIdx: number,
+  colIdx: number
+): number | null {
+  if (colIdx < 0) return null;
+  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+    return Math.round(rawVal);
+  }
+  const addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+  const cell = sheet[addr];
+  if (cell && cell.t === 'n' && typeof cell.v === 'number' && Number.isFinite(cell.v)) {
+    return Math.round(cell.v);
+  }
+  const strFromRaw = cellToCleanString(rawVal);
+  if (strFromRaw) {
+    const parsedRaw = parseNumericString(strFromRaw);
+    if (parsedRaw !== null) return parsedRaw;
+  }
+  if (cell && typeof cell.w === 'string') {
+    return parseNumericString(cell.w);
+  }
+  return null;
 }
 
 function readWorkbookWithCsvSupport(buffer: ArrayBuffer, fileName: string): XLSX.WorkBook {
@@ -67,14 +129,6 @@ function readWorkbookWithCsvSupport(buffer: ArrayBuffer, fileName: string): XLSX
   } catch {
     throw new Error(`File "${fileName}" tidak dapat dibaca sebagai file Excel (.xlsx/.xls/.csv).`);
   }
-}
-
-function parsePositiveInt(raw: string, fallback: number, min = 1, max = 10000): number {
-  const cleaned = raw.replace(/[^0-9-]/g, '');
-  if (!cleaned) return fallback;
-  const parsed = Number.parseInt(cleaned, 10);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.max(min, Math.min(max, parsed));
 }
 
 function normalizeConditionInput(raw: string): LibraryCondition {
@@ -107,12 +161,28 @@ function isSummaryOrExampleRow(text: string): boolean {
     /^contoh[:\s]/i.test(lower) ||
     lower === 'total' ||
     lower === 'jumlah' ||
-    lower.startsWith('total ') ||
-    lower.startsWith('jumlah ') ||
+    lower === 'jumlah total' ||
+    lower === 'jumlah keseluruhan' ||
+    lower === 'rekapitulasi' ||
+    lower.startsWith('total:') ||
+    lower.startsWith('jumlah:') ||
+    lower.startsWith('total buku') ||
+    lower.startsWith('total eksemplar') ||
+    lower.startsWith('total keseluruhan') ||
     lower.startsWith('rekap ') ||
     lower.startsWith('mengetahui') ||
-    lower.startsWith('catatan:')
+    lower.startsWith('catatan:') ||
+    lower.startsWith('petunjuk:')
   );
+}
+
+function normalizeHeaderCell(val: unknown): string {
+  return cellToCleanString(val)
+    .toLowerCase()
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[:*]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function parseLibraryBooksExcelBuffer(
@@ -144,13 +214,7 @@ export function parseLibraryBooksExcelBuffer(
     const maxScan = Math.min(matrix.length, 25);
     for (let r = 0; r < maxScan; r++) {
       const row = matrix[r] || [];
-      const normalizedCells = row.map((c) =>
-        cellToCleanString(c)
-          .toLowerCase()
-          .replace(/[\r\n]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-      );
+      const normalizedCells = row.map(normalizeHeaderCell);
 
       let fCode = -1;
       let fTitle = -1;
@@ -166,6 +230,7 @@ export function parseLibraryBooksExcelBuffer(
           fCode === -1 &&
           (h === 'kode' ||
             h === 'kode buku' ||
+            h === 'kd buku' ||
             h === 'no buku' ||
             h === 'nomor buku' ||
             h === 'book code' ||
@@ -212,11 +277,23 @@ export function parseLibraryBooksExcelBuffer(
           fTotal === -1 &&
           (h === 'jumlah' ||
             h === 'jumlah total' ||
+            h === 'jumlah buku' ||
+            h === 'jumlah eksemplar' ||
             h === 'total' ||
+            h === 'total buku' ||
             h === 'total eksemplar' ||
+            h === 'jml' ||
+            h === 'jml total' ||
+            h === 'jml buku' ||
+            h === 'banyak' ||
+            h === 'banyaknya' ||
+            h === 'qty' ||
+            h === 'stok awal' ||
             h === 'eksemplar' ||
             h === 'stok total' ||
-            h === 'total copies')
+            h === 'total copies' ||
+            h.includes('jumlah total') ||
+            h.includes('total eksemplar'))
         ) {
           fTotal = idx;
           return;
@@ -224,11 +301,17 @@ export function parseLibraryBooksExcelBuffer(
         if (
           fAvailable === -1 &&
           (h === 'stok' ||
+            h === 'stok buku' ||
             h === 'stok tersedia' ||
+            h === 'jumlah tersedia' ||
+            h === 'jml tersedia' ||
+            h === 'sisa stok' ||
+            h === 'stok akhir' ||
             h === 'tersedia' ||
             h === 'sisa' ||
             h === 'available' ||
-            h === 'available stock')
+            h === 'available stock' ||
+            h.includes('stok tersedia'))
         ) {
           fAvailable = idx;
           return;
@@ -259,6 +342,9 @@ export function parseLibraryBooksExcelBuffer(
     }
 
     const parsedRows: LibraryBookImportRow[] = [];
+    const usedCodes = new Set<string>();
+    let autoSeq = 1;
+
     for (let r = headerRowIdx + 1; r < matrix.length; r++) {
       const row = matrix[r] || [];
       const title = getFormattedOrRawCellString(sheet, r, colTitle, row[colTitle])
@@ -275,8 +361,16 @@ export function parseLibraryBooksExcelBuffer(
               .trim()
               .slice(0, 40)
           : '';
-      const bookCode =
-        rawCode || `BK-${String(parsedRows.length + 1).padStart(3, '0')}`;
+
+      let bookCode = rawCode;
+      if (!bookCode) {
+        while (usedCodes.has(`bk-${String(autoSeq).padStart(3, '0')}`)) {
+          autoSeq++;
+        }
+        bookCode = `BK-${String(autoSeq).padStart(3, '0')}`;
+        autoSeq++;
+      }
+      usedCodes.add(bookCode.toLowerCase());
 
       const rawCategory =
         colCategory !== -1
@@ -289,24 +383,29 @@ export function parseLibraryBooksExcelBuffer(
               .trim()
               .slice(0, 120)
           : '';
-      const rawTotal =
-        colTotal !== -1
-          ? getFormattedOrRawCellString(sheet, r, colTotal, row[colTotal])
-          : '';
-      const rawAvailable =
-        colAvailable !== -1
-          ? getFormattedOrRawCellString(sheet, r, colAvailable, row[colAvailable])
-          : '';
       const rawCondition =
         colCondition !== -1
           ? getFormattedOrRawCellString(sheet, r, colCondition, row[colCondition])
           : '';
 
-      const totalCopies = parsePositiveInt(rawTotal, 1, 1, 10000);
-      const parsedAvail = rawAvailable
-        ? parsePositiveInt(rawAvailable, totalCopies, 0, totalCopies)
-        : totalCopies;
-      const availableStock = Math.max(0, Math.min(totalCopies, parsedAvail));
+      const parsedTotalRaw =
+        colTotal !== -1 ? parseNumericCell(row[colTotal], sheet, r, colTotal) : null;
+      const parsedAvailRaw =
+        colAvailable !== -1
+          ? parseNumericCell(row[colAvailable], sheet, r, colAvailable)
+          : null;
+
+      let totalCopies = 1;
+      if (parsedTotalRaw !== null && parsedTotalRaw >= 1) {
+        totalCopies = Math.min(10000, parsedTotalRaw);
+      } else if (parsedAvailRaw !== null && parsedAvailRaw >= 1) {
+        totalCopies = Math.min(10000, parsedAvailRaw);
+      }
+
+      const availableStock =
+        parsedAvailRaw !== null
+          ? Math.max(0, Math.min(totalCopies, parsedAvailRaw))
+          : totalCopies;
 
       parsedRows.push({
         bookCode,
@@ -356,13 +455,7 @@ export function parseLibraryAssetsExcelBuffer(
     const maxScan = Math.min(matrix.length, 25);
     for (let r = 0; r < maxScan; r++) {
       const row = matrix[r] || [];
-      const normalizedCells = row.map((c) =>
-        cellToCleanString(c)
-          .toLowerCase()
-          .replace(/[\r\n]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-      );
+      const normalizedCells = row.map(normalizeHeaderCell);
 
       let fCode = -1;
       let fName = -1;
@@ -377,6 +470,7 @@ export function parseLibraryAssetsExcelBuffer(
           (h === 'kode' ||
             h === 'kode aset' ||
             h === 'kode barang' ||
+            h === 'kd aset' ||
             h === 'no aset' ||
             h === 'asset code' ||
             h === 'code')
@@ -400,7 +494,16 @@ export function parseLibraryAssetsExcelBuffer(
         }
         if (
           fQuantity === -1 &&
-          (h === 'jumlah' || h === 'qty' || h === 'banyaknya' || h === 'quantity')
+          (h === 'jumlah' ||
+            h === 'jumlah barang' ||
+            h === 'jumlah aset' ||
+            h === 'jml' ||
+            h === 'total' ||
+            h === 'unit' ||
+            h === 'qty' ||
+            h === 'banyak' ||
+            h === 'banyaknya' ||
+            h === 'quantity')
         ) {
           fQuantity = idx;
           return;
@@ -436,6 +539,9 @@ export function parseLibraryAssetsExcelBuffer(
     }
 
     const parsedRows: LibraryAssetImportRow[] = [];
+    const usedCodes = new Set<string>();
+    let autoSeq = 1;
+
     for (let r = headerRowIdx + 1; r < matrix.length; r++) {
       const row = matrix[r] || [];
       const assetName = getFormattedOrRawCellString(sheet, r, colName, row[colName])
@@ -452,13 +558,24 @@ export function parseLibraryAssetsExcelBuffer(
               .trim()
               .slice(0, 40)
           : '';
-      const assetCode =
-        rawCode || `AST-${String(parsedRows.length + 1).padStart(3, '0')}`;
 
-      const rawQuantity =
+      let assetCode = rawCode;
+      if (!assetCode) {
+        while (usedCodes.has(`ast-${String(autoSeq).padStart(3, '0')}`)) {
+          autoSeq++;
+        }
+        assetCode = `AST-${String(autoSeq).padStart(3, '0')}`;
+        autoSeq++;
+      }
+      usedCodes.add(assetCode.toLowerCase());
+
+      const parsedQtyRaw =
         colQuantity !== -1
-          ? getFormattedOrRawCellString(sheet, r, colQuantity, row[colQuantity])
-          : '';
+          ? parseNumericCell(row[colQuantity], sheet, r, colQuantity)
+          : null;
+      const quantity =
+        parsedQtyRaw !== null && parsedQtyRaw >= 1 ? Math.min(10000, parsedQtyRaw) : 1;
+
       const rawCondition =
         colCondition !== -1
           ? getFormattedOrRawCellString(sheet, r, colCondition, row[colCondition])
@@ -474,7 +591,7 @@ export function parseLibraryAssetsExcelBuffer(
       parsedRows.push({
         assetCode,
         assetName,
-        quantity: parsePositiveInt(rawQuantity, 1, 1, 10000),
+        quantity,
         condition: normalizeConditionInput(rawCondition),
         notes: rawNotes,
       });

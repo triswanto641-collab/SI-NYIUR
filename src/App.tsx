@@ -4,6 +4,7 @@ import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'fire
 import {
   Armchair,
   ArrowLeftRight,
+  Award,
   BarChart3,
   BookCopy,
   BookMarked,
@@ -32,6 +33,7 @@ import {
   Minimize2,
   PanelLeft,
   Settings,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -53,6 +55,8 @@ import { ModulKuView } from './components/ModulKuView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { KokurikulerSection } from './components/raporku/KokurikulerSection';
+import { RaporKuView } from './components/RaporKuView';
 import { RecapView } from './components/RecapView';
 import { SarprasView } from './components/SarprasView';
 import { SettingsView } from './components/SettingsView';
@@ -66,7 +70,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { ensureUserProfile } from './services/firestoreService';
+import {
+  ensureUserProfile,
+  syncStaffRolesBatchInFirestore,
+} from './services/firestoreService';
 import {
   ADMIN_EMAIL,
   APP_LOGO_URL,
@@ -81,10 +88,13 @@ import {
   LIBRARY_CONDITION_OPTIONS,
   normalizeClassLabel,
   parseAssignedClassFromNotes,
+  RAPOR_FASE_OPTIONS,
+  resolveAccountSpecialRole,
   SARPRAS_ROOMS,
   SARPRAS_SPECIAL_ROOMS,
   SCHEDULE_DAYS,
   SCHOOL_ID,
+  SENI_BRANCH_OPTIONS,
   SI_NYIUR_WEB_URL,
   type AnnouncementItem,
   type AppConfig,
@@ -96,6 +106,8 @@ import {
   type DocumentationCategory,
   type HolidayItem,
   type HomeroomTeacher,
+  type KokurikulerActivity,
+  type KokurikulerStudentRecord,
   type LessonScheduleItem,
   type LetterType,
   type LibraryAssetItem,
@@ -106,12 +118,21 @@ import {
   type ModulArchiveItem,
   type PromotionOutcome,
   type PromotionRecord,
+  type RaporEkskulItem,
+  type RaporFase,
+  type RaporGradeRecord,
+  type RaporStudentSupplement,
+  type RaporTpConfig,
+  type RaporTpItem,
   type SarprasAssetItem,
   type SarprasRoom,
   type ScheduleDay,
   type SchoolDocumentation,
   type SchoolLetter,
   type SchoolSettings,
+  type SeniBranch,
+  type StaffRoleEntry,
+  type StaffSpecialRole,
   type Student,
   type StudentCase,
   type TeacherAccountItem,
@@ -191,13 +212,23 @@ export default function App() {
   const [schoolDocumentations, setSchoolDocumentations] = useState<SchoolDocumentation[]>([]);
   const [teachersList, setTeachersList] = useState<TeacherItem[]>([]);
   const [teacherAccounts, setTeacherAccounts] = useState<TeacherAccountItem[]>([]);
+  const [staffRoles, setStaffRoles] = useState<StaffRoleEntry[]>([]);
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
   const [promotionRecords, setPromotionRecords] = useState<PromotionRecord[]>([]);
   const [libraryBooks, setLibraryBooks] = useState<LibraryBookItem[]>([]);
   const [libraryLoans, setLibraryLoans] = useState<LibraryLoanItem[]>([]);
   const [libraryAssets, setLibraryAssets] = useState<LibraryAssetItem[]>([]);
   const [modulArchives, setModulArchives] = useState<ModulArchiveItem[]>([]);
+  const [raporTpConfigs, setRaporTpConfigs] = useState<RaporTpConfig[]>([]);
+  const [raporGrades, setRaporGrades] = useState<RaporGradeRecord[]>([]);
+  const [raporSupplements, setRaporSupplements] = useState<RaporStudentSupplement[]>([]);
+  const [kokurikulerActivities, setKokurikulerActivities] = useState<KokurikulerActivity[]>([]);
+  const [kokurikulerRecords, setKokurikulerRecords] = useState<KokurikulerStudentRecord[]>([]);
+  const [kokurikulerSemester, setKokurikulerSemester] = useState<'Ganjil' | 'Genap'>(
+    DEFAULT_SCHOOL_SETTINGS.semester
+  );
 
+  const syncedStaffRolesFingerprintRef = useRef<string>('');
   const initialAppConfigLoadedRef = useRef(false);
   const lastConfigVersionRef = useRef<number>(DEFAULT_APP_CONFIG.configVersion);
   const lastReloadTokenRef = useRef<number>(DEFAULT_APP_CONFIG.forceReloadToken);
@@ -235,12 +266,17 @@ export default function App() {
         setSchoolDocumentations([]);
         setTeachersList([]);
         setTeacherAccounts([]);
+        setStaffRoles([]);
+        syncedStaffRolesFingerprintRef.current = '';
         setRegisteredUsers([]);
         setPromotionRecords([]);
         setLibraryBooks([]);
         setLibraryLoans([]);
         setLibraryAssets([]);
         setModulArchives([]);
+        setRaporTpConfigs([]);
+        setRaporGrades([]);
+        setRaporSupplements([]);
         initialAppConfigLoadedRef.current = false;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
@@ -300,7 +336,7 @@ export default function App() {
               if (matchingAccounts.length === 0) {
                 justLoggedInRef.current = false;
                 setAuthError(
-                  `Akun Anda (${emailLower}) tidak terdaftar di daftar Akun Guru SI-NYIUR. Silakan hubungi Admin Sekolah untuk mendaftarkan email Anda pada menu Pengaturan Sekolah > Akun Guru.`
+                  'Akun Anda Belum terdaftar. Silahkan hubungi Admin SI-NYIUR.'
                 );
                 try {
                   await signOut(auth);
@@ -1169,93 +1205,6 @@ export default function App() {
       }
     );
 
-    const unsubLibraryLoans = onSnapshot(
-      query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID)),
-      (snap) => {
-        const list: LibraryLoanItem[] = [];
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          const createdAtMs =
-            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
-          const updatedAtMs =
-            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
-          list.push({
-            id: docSnap.id,
-            schoolId: d.schoolId || SCHOOL_ID,
-            borrowerType: d.borrowerType === 'guru' ? 'guru' : 'siswa',
-            borrowerId: String(d.borrowerId || ''),
-            borrowerName: String(d.borrowerName || ''),
-            borrowerInfo: String(d.borrowerInfo || ''),
-            bookId: String(d.bookId || ''),
-            bookCode: String(d.bookCode || ''),
-            bookTitle: String(d.bookTitle || ''),
-            borrowDate: String(d.borrowDate || ''),
-            dueDate: String(d.dueDate || ''),
-            returnDate: String(d.returnDate || ''),
-            status: d.status === 'Dikembalikan' ? 'Dikembalikan' : 'Dipinjam',
-            notes: String(d.notes || ''),
-            createdBy: d.createdBy,
-            createdAtMs,
-            updatedAtMs,
-          });
-        });
-        list.sort(
-          (a, b) =>
-            (a.status === b.status ? 0 : a.status === 'Dipinjam' ? -1 : 1) ||
-            b.borrowDate.localeCompare(a.borrowDate) ||
-            (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0)
-        );
-        setLibraryLoans(list);
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'library_loans');
-        } catch (wrapped) {
-          console.warn('Gagal memuat riwayat peminjaman perpustakaan:', wrapped);
-        }
-      }
-    );
-
-    const unsubLibraryAssets = onSnapshot(
-      query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID)),
-      (snap) => {
-        const list: LibraryAssetItem[] = [];
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          const createdAtMs =
-            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
-          const updatedAtMs =
-            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
-          const cond: LibraryCondition = (LIBRARY_CONDITION_OPTIONS as readonly string[]).includes(
-            d.condition
-          )
-            ? (d.condition as LibraryCondition)
-            : 'Baik';
-          list.push({
-            id: docSnap.id,
-            schoolId: d.schoolId || SCHOOL_ID,
-            assetCode: String(d.assetCode || ''),
-            assetName: String(d.assetName || ''),
-            quantity: typeof d.quantity === 'number' && d.quantity >= 1 ? d.quantity : 1,
-            condition: cond,
-            notes: String(d.notes || ''),
-            createdBy: d.createdBy,
-            createdAtMs,
-            updatedAtMs,
-          });
-        });
-        list.sort((a, b) => a.assetName.localeCompare(b.assetName, 'id'));
-        setLibraryAssets(list);
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'library_assets');
-        } catch (wrapped) {
-          console.warn('Gagal memuat aset perpustakaan:', wrapped);
-        }
-      }
-    );
-
     const unsubModulArchives = onSnapshot(
       query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID)),
       (snap) => {
@@ -1299,6 +1248,237 @@ export default function App() {
       }
     );
 
+    const unsubRaporTpConfigs = onSnapshot(
+      query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: RaporTpConfig[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const fase: RaporFase = RAPOR_FASE_OPTIONS.some((f) => f.value === d.fase)
+            ? (d.fase as RaporFase)
+            : 'Fase A';
+          const semester: 'Ganjil' | 'Genap' = d.semester === 'Genap' ? 'Genap' : 'Ganjil';
+          const seniBranch: SeniBranch | '' = (SENI_BRANCH_OPTIONS as readonly string[]).includes(
+            d.seniBranch
+          )
+            ? (d.seniBranch as SeniBranch)
+            : '';
+          const tpItems: RaporTpItem[] = Array.isArray(d.tpItems)
+            ? d.tpItems.map((item: Record<string, unknown>, idx: number) => ({
+                id: String(item?.id || `tp_${idx + 1}`),
+                tingkat: String(item?.tingkat || 'Kelas 1'),
+                fase,
+                semester,
+                description: String(item?.description || ''),
+              }))
+            : [];
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester,
+            fase,
+            baseSubject: String(d.baseSubject || d.subjectName || ''),
+            seniBranch,
+            subjectName: String(d.subjectName || ''),
+            kkm: typeof d.kkm === 'number' ? d.kkm : 75,
+            tpItems,
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setRaporTpConfigs(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'raporku_tp_configs');
+        } catch (wrapped) {
+          console.warn('Gagal memuat TP & KKM RaporKu:', wrapped);
+        }
+      }
+    );
+
+    const unsubRaporGrades = onSnapshot(
+      query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: RaporGradeRecord[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const fase: RaporFase = RAPOR_FASE_OPTIONS.some((f) => f.value === d.fase)
+            ? (d.fase as RaporFase)
+            : 'Fase A';
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            fase,
+            subjectName: String(d.subjectName || ''),
+            studentId: String(d.studentId || ''),
+            studentName: String(d.studentName || ''),
+            nis: String(d.nis || '-'),
+            nisn: String(d.nisn || '-'),
+            score: typeof d.score === 'number' ? d.score : 0,
+            optimalTpIds: Array.isArray(d.optimalTpIds)
+              ? d.optimalTpIds.map((id: unknown) => String(id || '')).filter(Boolean)
+              : [],
+            improvementTpIds: Array.isArray(d.improvementTpIds)
+              ? d.improvementTpIds.map((id: unknown) => String(id || '')).filter(Boolean)
+              : [],
+            description: String(d.description || ''),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setRaporGrades(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'raporku_grades');
+        } catch (wrapped) {
+          console.warn('Gagal memuat nilai RaporKu:', wrapped);
+        }
+      }
+    );
+
+    const unsubRaporSupplements = onSnapshot(
+      query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: RaporStudentSupplement[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const extracurriculars: RaporEkskulItem[] = Array.isArray(d.extracurriculars)
+            ? d.extracurriculars.slice(0, 5).map((item: Record<string, unknown>) => ({
+                name: String(item?.name || ''),
+                grade: String(item?.grade || 'Baik'),
+                description: String(item?.description || ''),
+              }))
+            : [];
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            studentId: String(d.studentId || ''),
+            studentName: String(d.studentName || ''),
+            nis: String(d.nis || '-'),
+            nisn: String(d.nisn || '-'),
+            sick: typeof d.sick === 'number' ? d.sick : 0,
+            permission: typeof d.permission === 'number' ? d.permission : 0,
+            absent: typeof d.absent === 'number' ? d.absent : 0,
+            extracurriculars,
+            homeroomNote: String(d.homeroomNote || ''),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setRaporSupplements(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'raporku_kelengkapan');
+        } catch (wrapped) {
+          console.warn('Gagal memuat kelengkapan RaporKu:', wrapped);
+        }
+      }
+    );
+
+    const unsubKokurikulerActivities = onSnapshot(
+      query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: KokurikulerActivity[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            name: String(d.name || ''),
+            isActive: Boolean(d.isActive),
+            orderIndex: typeof d.orderIndex === 'number' ? d.orderIndex : 0,
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setKokurikulerActivities(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'kokurikuler_activities');
+        } catch (wrapped) {
+          console.warn('Gagal memuat kegiatan kokurikuler:', wrapped);
+        }
+      }
+    );
+
+    const unsubKokurikulerRecords = onSnapshot(
+      query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: KokurikulerStudentRecord[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            studentId: String(d.studentId || ''),
+            studentName: String(d.studentName || ''),
+            nis: String(d.nis || '-'),
+            nisn: String(d.nisn || '-'),
+            activityId: String(d.activityId || ''),
+            activityName: String(d.activityName || ''),
+            strengthenedDimensions: Array.isArray(d.strengthenedDimensions)
+              ? d.strengthenedDimensions.map((dim: unknown) => String(dim || '')).filter(Boolean)
+              : [],
+            needsStrengtheningDimensions: Array.isArray(d.needsStrengtheningDimensions)
+              ? d.needsStrengtheningDimensions
+                  .map((dim: unknown) => String(dim || ''))
+                  .filter(Boolean)
+              : [],
+            narrative: String(d.narrative || ''),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setKokurikulerRecords(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'kokurikuler_records');
+        } catch (wrapped) {
+          console.warn('Gagal memuat deskripsi kokurikuler murid:', wrapped);
+        }
+      }
+    );
+
     return () => {
       unsubAttendance();
       unsubHolidays();
@@ -1314,9 +1494,12 @@ export default function App() {
       unsubSchoolTeachers();
       unsubPromotionRecords();
       unsubLibraryBooks();
-      unsubLibraryLoans();
-      unsubLibraryAssets();
       unsubModulArchives();
+      unsubRaporTpConfigs();
+      unsubRaporGrades();
+      unsubRaporSupplements();
+      unsubKokurikulerActivities();
+      unsubKokurikulerRecords();
     };
   }, [authReady, firebaseUser, showToast]);
 
@@ -1399,9 +1582,78 @@ export default function App() {
         )
       : () => {};
 
+    const unsubStaffRoles = userEmailLower
+      ? hasAdminRole
+        ? onSnapshot(
+            query(collection(db, 'staff_roles'), where('schoolId', '==', SCHOOL_ID)),
+            (snap) => {
+              const list: StaffRoleEntry[] = [];
+              snap.forEach((docSnap) => {
+                const d = docSnap.data();
+                const updatedAtMs =
+                  typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : 0;
+                const roleType: StaffSpecialRole =
+                  d.roleType === 'kepala_sekolah' || d.roleType === 'pustakawan'
+                    ? d.roleType
+                    : 'none';
+                list.push({
+                  id: docSnap.id,
+                  schoolId: d.schoolId || SCHOOL_ID,
+                  email: String(d.email || docSnap.id).toLowerCase(),
+                  roleType,
+                  isActive: d.isActive !== false,
+                  updatedAtMs,
+                });
+              });
+              setStaffRoles(list);
+            },
+            (error) => {
+              try {
+                handleFirestoreError(error, OperationType.LIST, 'staff_roles');
+              } catch (wrapped) {
+                console.warn('Gagal memuat peran staf khusus:', wrapped);
+              }
+            }
+          )
+        : onSnapshot(
+            doc(db, 'staff_roles', userEmailLower),
+            (docSnap) => {
+              if (!docSnap.exists()) {
+                setStaffRoles([]);
+                return;
+              }
+              const d = docSnap.data();
+              const updatedAtMs =
+                typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : 0;
+              const roleType: StaffSpecialRole =
+                d.roleType === 'kepala_sekolah' || d.roleType === 'pustakawan'
+                  ? d.roleType
+                  : 'none';
+              setStaffRoles([
+                {
+                  id: docSnap.id,
+                  schoolId: d.schoolId || SCHOOL_ID,
+                  email: String(d.email || docSnap.id).toLowerCase(),
+                  roleType,
+                  isActive: d.isActive !== false,
+                  updatedAtMs,
+                },
+              ]);
+            },
+            (error) => {
+              try {
+                handleFirestoreError(error, OperationType.GET, `staff_roles/${userEmailLower}`);
+              } catch (wrapped) {
+                console.warn('Gagal memuat peran staf khusus:', wrapped);
+              }
+            }
+          )
+      : () => {};
+
     return () => {
       unsubTeacherAccounts();
       unsubRegisteredUsers();
+      unsubStaffRoles();
     };
   }, [authReady, firebaseUser, userProfile?.role]);
 
@@ -1511,6 +1763,181 @@ export default function App() {
         (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
     );
 
+  const currentSpecialRole = useMemo<StaffSpecialRole>(() => {
+    if (!firebaseUser || isAdminUser) return 'none';
+    const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
+    if (!userEmailLower) return 'none';
+    const matchedAcc =
+      teacherAccounts.find(
+        (a) => a.email.trim().toLowerCase() === userEmailLower && a.isActive
+      ) || teacherAccounts.find((a) => a.email.trim().toLowerCase() === userEmailLower);
+    return resolveAccountSpecialRole({
+      email: userEmailLower,
+      teacherName: matchedAcc?.teacherName || userProfile?.displayName || firebaseUser.displayName || '',
+      notes: matchedAcc?.notes || '',
+      teachersList,
+      settings,
+      staffRoles,
+    });
+  }, [firebaseUser, isAdminUser, teacherAccounts, userProfile?.displayName, teachersList, settings, staffRoles]);
+
+  const isPrincipalUser = !isAdminUser && currentSpecialRole === 'kepala_sekolah';
+  const isLibrarianUser = !isAdminUser && currentSpecialRole === 'pustakawan';
+  const canAccessCirculation = isAdminUser || isPrincipalUser || isLibrarianUser;
+  const canManageLibrary = isAdminUser || isLibrarianUser;
+
+  // Backfill staff_roles automatically when Admin loads accounts/PTK/settings
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isAdminUser || teacherAccounts.length === 0) return;
+
+    const existingByEmail = new Map<string, StaffRoleEntry>();
+    staffRoles.forEach((r) => existingByEmail.set(r.email.trim().toLowerCase(), r));
+
+    const entriesToSync: Array<{ email: string; roleType: StaffSpecialRole; isActive: boolean }> = [];
+    teacherAccounts.forEach((acc) => {
+      const emailLower = acc.email.trim().toLowerCase();
+      if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) return;
+
+      const existing = existingByEmail.get(emailLower);
+      const detected = resolveAccountSpecialRole({
+        email: emailLower,
+        teacherName: acc.teacherName,
+        notes: acc.notes,
+        teachersList,
+        settings,
+        staffRoles,
+      });
+
+      if (!existing && detected !== 'none') {
+        entriesToSync.push({ email: emailLower, roleType: detected, isActive: acc.isActive });
+      } else if (existing && existing.isActive !== acc.isActive) {
+        entriesToSync.push({ email: emailLower, roleType: existing.roleType, isActive: acc.isActive });
+      }
+    });
+
+    if (entriesToSync.length === 0) return;
+    const fp = entriesToSync
+      .map((e) => `${e.email}:${e.roleType}:${e.isActive ? 1 : 0}`)
+      .sort()
+      .join('|');
+    if (fp === syncedStaffRolesFingerprintRef.current) return;
+    syncedStaffRolesFingerprintRef.current = fp;
+
+    void syncStaffRolesBatchInFirestore({
+      entries: entriesToSync,
+      uid: firebaseUser.uid,
+    }).catch((err) => {
+      console.warn('Sinkronisasi otomatis staff_roles dilewati:', err);
+    });
+  }, [authReady, firebaseUser, isAdminUser, teacherAccounts, teachersList, settings, staffRoles]);
+
+  // Role-Guarded Listener: Library Loans (Admin, Kepala Sekolah, Pustakawan)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !canAccessCirculation) {
+      setLibraryLoans([]);
+      return;
+    }
+
+    const unsubLibraryLoans = onSnapshot(
+      query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: LibraryLoanItem[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            borrowerType: d.borrowerType === 'guru' ? 'guru' : 'siswa',
+            borrowerId: String(d.borrowerId || ''),
+            borrowerName: String(d.borrowerName || ''),
+            borrowerInfo: String(d.borrowerInfo || ''),
+            bookId: String(d.bookId || ''),
+            bookCode: String(d.bookCode || ''),
+            bookTitle: String(d.bookTitle || ''),
+            borrowDate: String(d.borrowDate || ''),
+            dueDate: String(d.dueDate || ''),
+            returnDate: String(d.returnDate || ''),
+            status: d.status === 'Dikembalikan' ? 'Dikembalikan' : 'Dipinjam',
+            notes: String(d.notes || ''),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort(
+          (a, b) =>
+            (a.status === b.status ? 0 : a.status === 'Dipinjam' ? -1 : 1) ||
+            b.borrowDate.localeCompare(a.borrowDate) ||
+            (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0)
+        );
+        setLibraryLoans(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'library_loans');
+        } catch (wrapped) {
+          console.warn('Gagal memuat riwayat peminjaman perpustakaan:', wrapped);
+        }
+      }
+    );
+
+    return () => unsubLibraryLoans();
+  }, [authReady, firebaseUser, canAccessCirculation]);
+
+  // Role-Guarded Listener: Library Non-Book Assets (Admin, Pustakawan)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !canManageLibrary) {
+      setLibraryAssets([]);
+      return;
+    }
+
+    const unsubLibraryAssets = onSnapshot(
+      query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: LibraryAssetItem[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const cond: LibraryCondition = (LIBRARY_CONDITION_OPTIONS as readonly string[]).includes(
+            d.condition
+          )
+            ? (d.condition as LibraryCondition)
+            : 'Baik';
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            assetCode: String(d.assetCode || ''),
+            assetName: String(d.assetName || ''),
+            quantity: typeof d.quantity === 'number' && d.quantity >= 1 ? d.quantity : 1,
+            condition: cond,
+            notes: String(d.notes || ''),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort((a, b) => a.assetName.localeCompare(b.assetName, 'id'));
+        setLibraryAssets(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'library_assets');
+        } catch (wrapped) {
+          console.warn('Gagal memuat aset perpustakaan:', wrapped);
+        }
+      }
+    );
+
+    return () => unsubLibraryAssets();
+  }, [authReady, firebaseUser, canManageLibrary]);
+
   const teacherRestrictedClass = useMemo<ClassName | ''>(() => {
     if (!firebaseUser || isAdminUser) return '';
     const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
@@ -1546,9 +1973,15 @@ export default function App() {
 
   const isAbsensiTabCurrent =
     activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
+  const isTeacherClassLockedTab =
+    isAbsensiTabCurrent || activeTab === 'raporku' || activeTab === 'kokurikuler';
 
   useEffect(() => {
-    if (!isAdminUser && teacherRestrictedClass && isAbsensiTabCurrent) {
+    setKokurikulerSemester(settings.semester || 'Ganjil');
+  }, [settings.semester]);
+
+  useEffect(() => {
+    if (!isAdminUser && teacherRestrictedClass && isTeacherClassLockedTab) {
       if (activeClass !== teacherRestrictedClass) {
         setActiveClass(teacherRestrictedClass);
       }
@@ -1561,6 +1994,7 @@ export default function App() {
   }, [
     isAdminUser,
     teacherRestrictedClass,
+    isTeacherClassLockedTab,
     isAbsensiTabCurrent,
     absensiClasses,
     availableClasses,
@@ -1647,6 +2081,14 @@ export default function App() {
   }, [isAdminUser, activeTab]);
 
   useEffect(() => {
+    if (activeTab === 'library-circulation' && !canAccessCirculation) {
+      setActiveTab('library-books');
+    } else if (activeTab === 'library-assets' && !canManageLibrary) {
+      setActiveTab('library-books');
+    }
+  }, [activeTab, canAccessCirculation, canManageLibrary]);
+
+  useEffect(() => {
     document.title = `${appConfig.appName} — ${settings.schoolName}`;
   }, [appConfig.appName, settings.schoolName]);
 
@@ -1700,18 +2142,24 @@ export default function App() {
       (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
   );
   const isAdmin = isAdminUser;
-  const userRoleLabel = isAdmin ? 'Admin' : 'Guru / User';
+  const userRoleLabel = isAdmin
+    ? 'Admin'
+    : isPrincipalUser
+    ? 'Kepala Sekolah'
+    : isLibrarianUser
+    ? 'Pustakawan'
+    : 'Guru / User';
   const isAbsensiTab = activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
   const isLibraryTab =
     activeTab === 'library-circulation' ||
     activeTab === 'library-books' ||
     activeTab === 'library-assets';
   const activeLibrarySubTab: LibrarySubTab =
-    activeTab === 'library-books'
-      ? 'books'
-      : activeTab === 'library-assets'
+    activeTab === 'library-assets' && canManageLibrary
       ? 'assets'
-      : 'circulation';
+      : activeTab === 'library-circulation' && canAccessCirculation
+      ? 'circulation'
+      : 'books';
 
   return (
     <PrintProvider>
@@ -2006,7 +2454,9 @@ export default function App() {
                 activeTab === 'recap' ||
                 activeTab === 'students' ||
                 activeTab === 'cases' ||
-                activeTab === 'modulku'
+                activeTab === 'modulku' ||
+                activeTab === 'raporku' ||
+                activeTab === 'kokurikuler'
                   ? 'bg-white/10 text-white'
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
               }`}
@@ -2120,6 +2570,40 @@ export default function App() {
                   <GraduationCap className="h-4 w-4 shrink-0" />
                   <span className="truncate">ModulKu</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('raporku');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'raporku'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Award className="h-4 w-4 shrink-0" />
+                  <span className="truncate">RaporKu</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('kokurikuler');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'kokurikuler'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4 shrink-0" />
+                  <span className="truncate">Kokurikuler</span>
+                </button>
               </div>
             )}
           </div>
@@ -2151,22 +2635,24 @@ export default function App() {
 
             {libraryMenuOpen && (
               <div className="mt-1.5 ml-2 space-y-1 border-l border-white/15 pl-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('library-circulation');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'library-circulation'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <ArrowLeftRight className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Sirkulasi</span>
-                </button>
+                {canAccessCirculation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('library-circulation');
+                      setActiveCustomMenuId(null);
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                      activeTab === 'library-circulation'
+                        ? 'bg-white text-navy-900 shadow-sm'
+                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <ArrowLeftRight className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Sirkulasi</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2185,22 +2671,24 @@ export default function App() {
                   <span className="truncate">Data &amp; Aset Buku</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('library-assets');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'library-assets'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <Armchair className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Aset Non-Buku</span>
-                </button>
+                {canManageLibrary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('library-assets');
+                      setActiveCustomMenuId(null);
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                      activeTab === 'library-assets'
+                        ? 'bg-white text-navy-900 shadow-sm'
+                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Armchair className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Aset Perpustakaan Lainnya</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -2397,6 +2885,10 @@ export default function App() {
                   ? 'Buku Kasus Siswa'
                   : activeTab === 'modulku'
                   ? 'ModulKu'
+                  : activeTab === 'raporku'
+                  ? 'RaporKu'
+                  : activeTab === 'kokurikuler'
+                  ? 'Kokurikuler'
                   : activeTab === 'model8355'
                   ? 'Model 8355'
                   : activeTab === 'schedules'
@@ -2430,6 +2922,10 @@ export default function App() {
                   ? `Database Induk Siswa Lintas Kelas · ${settings.schoolName}`
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
+                  : activeTab === 'raporku'
+                  ? `Pengolahan Rapor Kurikulum Merdeka · ${settings.schoolName}`
+                  : activeTab === 'kokurikuler'
+                  ? `8 Dimensi Profil Lulusan · ${settings.schoolName}`
                   : activeTab === 'library-circulation'
                   ? `Sirkulasi Peminjaman & Pengembalian Buku · ${settings.schoolName}`
                   : activeTab === 'library-books'
@@ -2633,6 +3129,7 @@ export default function App() {
                 availableClasses={availableClasses}
                 teachersList={teachersList}
                 teacherAccounts={teacherAccounts}
+                staffRoles={staffRoles}
                 registeredUsers={registeredUsers}
                 allStudents={allStudents}
                 attendanceRecords={allAttendanceRecords}
@@ -2734,6 +3231,14 @@ export default function App() {
               <LibraryView
                 activeSubTab={activeLibrarySubTab}
                 onSubTabChange={(sub) => {
+                  if (sub === 'circulation' && !canAccessCirculation) {
+                    setActiveTab('library-books');
+                    return;
+                  }
+                  if (sub === 'assets' && !canManageLibrary) {
+                    setActiveTab('library-books');
+                    return;
+                  }
                   setActiveTab(
                     sub === 'books'
                       ? 'library-books'
@@ -2750,6 +3255,8 @@ export default function App() {
                 teachersList={teachersList}
                 settings={settings}
                 isAdmin={isAdmin}
+                canAccessCirculation={canAccessCirculation}
+                canManageLibrary={canManageLibrary}
                 uid={uid}
               />
             )}
@@ -2762,6 +3269,46 @@ export default function App() {
                 defaultTeacherName={userProfile?.displayName || firebaseUser.displayName || ''}
                 modulArchives={modulArchives}
                 isAdmin={isAdmin}
+                uid={uid}
+              />
+            )}
+
+            {activeTab === 'raporku' && (
+              <RaporKuView
+                settings={settings}
+                allStudents={allStudents}
+                availableClasses={availableClasses}
+                teachersByClass={syncedTeachersByClass}
+                allAttendanceRecords={allAttendanceRecords}
+                tpConfigs={raporTpConfigs}
+                raporGrades={raporGrades}
+                raporSupplements={raporSupplements}
+                kokurikulerActivities={kokurikulerActivities}
+                kokurikulerRecords={kokurikulerRecords}
+                activeClass={activeClass}
+                onClassChange={setActiveClass}
+                teacherRestrictedClass={teacherRestrictedClass}
+                isAdmin={isAdmin}
+                uid={uid}
+              />
+            )}
+
+            {activeTab === 'kokurikuler' && (
+              <KokurikulerSection
+                settings={settings}
+                academicYear={settings.academicYear || '2026/2027'}
+                semester={kokurikulerSemester}
+                onSemesterChange={setKokurikulerSemester}
+                showTopHeader
+                allStudents={allStudents}
+                availableClasses={availableClasses}
+                activeClass={
+                  !isAdminUser && teacherRestrictedClass ? teacherRestrictedClass : activeClass
+                }
+                onClassChange={setActiveClass}
+                isClassLocked={Boolean(!isAdminUser && teacherRestrictedClass)}
+                activities={kokurikulerActivities}
+                records={kokurikulerRecords}
                 uid={uid}
               />
             )}

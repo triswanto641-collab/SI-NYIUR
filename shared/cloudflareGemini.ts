@@ -2,6 +2,7 @@ import {
   buildAssistPrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeModulMarkdown,
   type ModulAssistRequestBody,
   type ModulRequestBody,
 } from '../src/utils/modulPrompts';
@@ -396,7 +397,7 @@ export async function handleGenerateModulRequest(
     return jsonResponse(
       {
         error:
-          'Lengkapi Nama Penyusun, Nama Sekolah, Mata Pelajaran, Topik Materi, dan Alokasi Waktu terlebih dahulu.',
+          'Lengkapi Nama Guru, Nama Sekolah, Mata Pelajaran, Topik Materi, dan Alokasi Waktu terlebih dahulu.',
       },
       400
     );
@@ -458,7 +459,7 @@ export async function handleGenerateModulRequest(
           502
         );
       }
-      return jsonResponse({ markdown });
+      return jsonResponse({ markdown: sanitizeModulMarkdown(markdown) });
     } catch (err) {
       const { message, statusCode } = formatCfGeminiError(err);
       return jsonResponse({ error: message }, statusCode);

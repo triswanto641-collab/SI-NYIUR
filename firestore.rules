@@ -50,6 +50,35 @@ service cloud.firestore {
       return className is string && className.size() >= 1 && className.size() <= 40;
     }
 
+    function isValidEmailDocId(emailId) {
+      return emailId is string
+        && emailId.size() >= 3
+        && emailId.size() <= 200
+        && emailId == emailId.lower()
+        && emailId.matches('^[^\\s@/]+@[^\\s@/]+\\.[^\\s@/]+$');
+    }
+
+    function callerEmailLower() {
+      return isVerified() && ('email' in request.auth.token) && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function hasStaffRole(targetRole) {
+      return callerEmailLower() != ''
+        && exists(/databases/$(database)/documents/staff_roles/$(callerEmailLower()))
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.isActive == true
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.roleType == targetRole;
+    }
+
+    function isPrincipal() {
+      return hasStaffRole('kepala_sekolah');
+    }
+
+    function isLibrarian() {
+      return hasStaffRole('pustakawan');
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'lastLoginAt'])
@@ -654,6 +683,204 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRaporFase(fase) {
+      return fase is string && fase in ['Fase A', 'Fase B', 'Fase C'];
+    }
+
+    function isValidRaporTpItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'tingkat', 'fase', 'semester', 'description'])
+        && item.keys().hasOnly(['id', 'tingkat', 'fase', 'semester', 'description'])
+        && isValidId(item.id)
+        && item.tingkat is string && item.tingkat.size() >= 1 && item.tingkat.size() <= 30
+        && isValidRaporFase(item.fase)
+        && item.semester is string && item.semester in ['Ganjil', 'Genap']
+        && item.description is string && item.description.size() >= 1 && item.description.size() <= 500;
+    }
+
+    function isValidRaporTpConfig(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'fase',
+          'baseSubject', 'seniBranch', 'subjectName', 'kkm', 'tpItems',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'fase',
+          'baseSubject', 'seniBranch', 'subjectName', 'kkm', 'tpItems',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidRaporFase(data.fase)
+        && data.baseSubject is string && data.baseSubject.size() >= 1 && data.baseSubject.size() <= 100
+        && data.seniBranch is string && data.seniBranch.size() <= 40 && data.seniBranch in ['', 'Seni Musik', 'Seni Rupa', 'Seni Teater', 'Seni Tari']
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 100
+        && data.kkm is number && data.kkm >= 0 && data.kkm <= 100
+        && data.tpItems is list && data.tpItems.size() <= 30
+        && (data.tpItems.size() == 0 || isValidRaporTpItem(data.tpItems[0]))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaporGrade(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'className', 'fase',
+          'subjectName', 'studentId', 'studentName', 'nis', 'nisn',
+          'score', 'optimalTpIds', 'improvementTpIds', 'description',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'className', 'fase',
+          'subjectName', 'studentId', 'studentName', 'nis', 'nisn',
+          'score', 'optimalTpIds', 'improvementTpIds', 'description',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && isValidRaporFase(data.fase)
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 100
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.nis is string && data.nis.size() <= 30
+        && data.nisn is string && data.nisn.size() <= 30
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.optimalTpIds is list && data.optimalTpIds.size() <= 30
+        && (data.optimalTpIds.size() == 0 || isValidId(data.optimalTpIds[0]))
+        && data.improvementTpIds is list && data.improvementTpIds.size() <= 30
+        && (data.improvementTpIds.size() == 0 || isValidId(data.improvementTpIds[0]))
+        && data.description is string && data.description.size() <= 2000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaporEkskulItem(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'grade', 'description'])
+        && item.keys().hasOnly(['name', 'grade', 'description'])
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
+        && item.grade is string && item.grade.size() <= 40
+        && item.description is string && item.description.size() <= 300;
+    }
+
+    function isValidRaporSupplement(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'className',
+          'studentId', 'studentName', 'nis', 'nisn',
+          'sick', 'permission', 'absent', 'extracurriculars', 'homeroomNote',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'className',
+          'studentId', 'studentName', 'nis', 'nisn',
+          'sick', 'permission', 'absent', 'extracurriculars', 'homeroomNote',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.nis is string && data.nis.size() <= 30
+        && data.nisn is string && data.nisn.size() <= 30
+        && data.sick is number && data.sick >= 0 && data.sick <= 365
+        && data.permission is number && data.permission >= 0 && data.permission <= 365
+        && data.absent is number && data.absent >= 0 && data.absent <= 365
+        && data.extracurriculars is list && data.extracurriculars.size() <= 5
+        && (data.extracurriculars.size() == 0 || isValidRaporEkskulItem(data.extracurriculars[0]))
+        && data.homeroomNote is string && data.homeroomNote.size() <= 1500
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffRole(data) {
+      return data.keys().hasAll(['schoolId', 'email', 'roleType', 'isActive', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'email', 'roleType', 'isActive', 'updatedBy', 'updatedAt'])
+        && isValidSchoolId(data.schoolId)
+        && isValidEmailDocId(data.email)
+        && data.roleType is string && data.roleType in ['none', 'kepala_sekolah', 'pustakawan']
+        && data.isActive is bool
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKokurikulerDimension(dim) {
+      return dim is string && dim in [
+        'Keimanan dan Ketakwaan terhadap Tuhan YME',
+        'Kewargaan',
+        'Penalaran Kritis',
+        'Kreativitas',
+        'Kolaborasi',
+        'Kemandirian',
+        'Kesehatan',
+        'Komunikasi'
+      ];
+    }
+
+    function isValidKokurikulerActivity(data) {
+      return data.keys().hasAll([
+          'schoolId', 'name', 'isActive', 'orderIndex',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'name', 'isActive', 'orderIndex',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.isActive is bool
+        && data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 10000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKokurikulerRecord(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'className',
+          'studentId', 'studentName', 'nis', 'nisn',
+          'activityId', 'activityName',
+          'strengthenedDimensions', 'needsStrengtheningDimensions', 'narrative',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'className',
+          'studentId', 'studentName', 'nis', 'nisn',
+          'activityId', 'activityName',
+          'strengthenedDimensions', 'needsStrengtheningDimensions', 'narrative',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.nis is string && data.nis.size() <= 30
+        && data.nisn is string && data.nisn.size() <= 30
+        && isValidId(data.activityId)
+        && data.activityName is string && data.activityName.size() >= 1 && data.activityName.size() <= 160
+        && data.strengthenedDimensions is list && data.strengthenedDimensions.size() <= 8
+        && (data.strengthenedDimensions.size() == 0 || isValidKokurikulerDimension(data.strengthenedDimensions[0]))
+        && data.needsStrengtheningDimensions is list && data.needsStrengtheningDimensions.size() <= 8
+        && (data.needsStrengtheningDimensions.size() == 0 || isValidKokurikulerDimension(data.needsStrengtheningDimensions[0]))
+        && data.narrative is string && data.narrative.size() <= 2500
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (PII Isolated)
@@ -709,33 +936,25 @@ service cloud.firestore {
         && (resource == null || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
     }
 
-    // 3. Shared School Settings
+    // 3. Shared School Settings (Admin-Only Write, Signed-In Read)
     match /school_settings/{settingId} {
       allow get: if isValidId(settingId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(settingId)
         && settingId == 'main'
-        && isVerified()
+        && isAdmin()
         && isValidSchoolSettings(incoming())
-        && (!('classList' in incoming()) || isAdmin())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(settingId)
-        && isValidSchoolSettings(incoming())
         && settingId == 'main'
-        && isVerified()
+        && isAdmin()
+        && isValidSchoolSettings(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'schoolName', 'schoolAddress', 'city', 'academicYear',
-            'semester', 'principalName', 'principalNip', 'updatedBy', 'updatedAt'
-          ])
-        );
+        && incoming().updatedAt == request.time;
 
       allow delete: if isValidId(settingId) && isAdmin();
     }
@@ -1242,13 +1461,13 @@ service cloud.firestore {
       allow delete: if isValidId(recordId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
-    // 22. School Library Books Collection (Admin Write; Non-Admin Stock Circulation Only)
+    // 22. School Library Books Collection (Admin & Pustakawan Full Write; Kepala Sekolah Stock Circulation Update; Signed-In Read)
     match /library_books/{bookId} {
       allow get: if isValidId(bookId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(bookId)
-        && isAdmin()
+        && (isAdmin() || isLibrarian())
         && isValidLibraryBook(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1265,8 +1484,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin()
+          || isLibrarian()
           || (
-            incoming().bookCode == existing().bookCode
+            isPrincipal()
+            && incoming().bookCode == existing().bookCode
             && incoming().title == existing().title
             && incoming().category == existing().category
             && incoming().author == existing().author
@@ -1278,16 +1499,16 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isValidId(bookId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(bookId) && (isAdmin() || isLibrarian()) && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
-    // 23. School Library Circulation Loans
+    // 23. School Library Circulation Loans (Admin, Kepala Sekolah, Pustakawan Only)
     match /library_loans/{loanId} {
-      allow get: if isValidId(loanId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
-      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+      allow get: if isValidId(loanId) && (isAdmin() || isPrincipal() || isLibrarian()) && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if (isAdmin() || isPrincipal() || isLibrarian()) && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(loanId)
-        && isVerified()
+        && (isAdmin() || isPrincipal() || isLibrarian())
         && isValidLibraryLoan(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1296,7 +1517,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/library_books/$(incoming().bookId));
 
       allow update: if isValidId(loanId)
-        && isVerified()
+        && (isAdmin() || isPrincipal() || isLibrarian())
         && isValidLibraryLoan(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().bookId == existing().bookId
@@ -1308,21 +1529,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin()
+          || isLibrarian()
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'returnDate', 'status', 'notes', 'updatedBy', 'updatedAt'
           ])
         );
 
-      allow delete: if isValidId(loanId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(loanId) && (isAdmin() || isPrincipal() || isLibrarian()) && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
-    // 24. School Library Non-Book Assets
+    // 24. School Library Non-Book Assets (Admin & Pustakawan Only)
     match /library_assets/{assetId} {
-      allow get: if isValidId(assetId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
-      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+      allow get: if isValidId(assetId) && (isAdmin() || isLibrarian()) && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if (isAdmin() || isLibrarian()) && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(assetId)
-        && isVerified()
+        && (isAdmin() || isLibrarian())
         && isValidLibraryAsset(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1330,22 +1552,38 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(assetId)
-        && isVerified()
+        && (isAdmin() || isLibrarian())
         && isValidLibraryAsset(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'assetCode', 'assetName', 'quantity', 'condition', 'notes',
-            'updatedBy', 'updatedAt'
-          ])
-        );
+        && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(assetId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(assetId) && (isAdmin() || isLibrarian()) && (resource == null || isValidSchoolId(existing().schoolId));
+    }
+
+    // 24b. Staff Role Lookup (Admin Write; Admin or Self Email Read)
+    match /staff_roles/{roleEmail} {
+      allow get: if isValidEmailDocId(roleEmail) && isVerified() && (isAdmin() || roleEmail == callerEmailLower());
+      allow list: if isVerified() && (isAdmin() || existing().email == callerEmailLower());
+
+      allow create: if isValidEmailDocId(roleEmail)
+        && isAdmin()
+        && isValidStaffRole(incoming())
+        && incoming().email == roleEmail
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidEmailDocId(roleEmail)
+        && isAdmin()
+        && isValidStaffRole(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().email == existing().email
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidEmailDocId(roleEmail) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 25. Archived ModulKu Lesson Modules
@@ -1374,6 +1612,188 @@ service cloud.firestore {
       allow delete: if isValidId(archiveId)
         && isVerified()
         && (resource == null || (isValidSchoolId(existing().schoolId) && (isAdmin() || isOwner(existing().createdBy))));
+    }
+
+    // 26. RaporKu TP & KKM Configurations (Fase A, B, C)
+    match /raporku_tp_configs/{configId} {
+      allow get: if isValidId(configId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(configId)
+        && isVerified()
+        && isValidRaporTpConfig(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(configId)
+        && isVerified()
+        && isValidRaporTpConfig(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().academicYear == existing().academicYear
+        && incoming().semester == existing().semester
+        && incoming().fase == existing().fase
+        && incoming().subjectName == existing().subjectName
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'baseSubject', 'seniBranch', 'kkm', 'tpItems', 'updatedBy', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(configId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+    }
+
+    // 27. RaporKu Student Academic Grades & Competence Descriptions
+    match /raporku_grades/{gradeId} {
+      allow get: if isValidId(gradeId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(gradeId)
+        && isVerified()
+        && isValidRaporGrade(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow update: if isValidId(gradeId)
+        && isVerified()
+        && isValidRaporGrade(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().academicYear == existing().academicYear
+        && incoming().semester == existing().semester
+        && incoming().studentId == existing().studentId
+        && incoming().subjectName == existing().subjectName
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'className', 'fase', 'studentName', 'nis', 'nisn',
+            'score', 'optimalTpIds', 'improvementTpIds', 'description',
+            'updatedBy', 'updatedAt'
+          ])
+        )
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow delete: if isValidId(gradeId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+    }
+
+    // 28. RaporKu Student Supplements (Kehadiran, Ekstrakurikuler, Catatan Wali Kelas)
+    match /raporku_kelengkapan/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(recordId)
+        && isVerified()
+        && isValidRaporSupplement(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow update: if isValidId(recordId)
+        && isVerified()
+        && isValidRaporSupplement(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().academicYear == existing().academicYear
+        && incoming().semester == existing().semester
+        && incoming().studentId == existing().studentId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'className', 'studentName', 'nis', 'nisn',
+            'sick', 'permission', 'absent', 'extracurriculars', 'homeroomNote',
+            'updatedBy', 'updatedAt'
+          ])
+        )
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow delete: if isValidId(recordId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+    }
+
+    // 29. Kokurikuler Activities Master List
+    match /kokurikuler_activities/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(activityId)
+        && isVerified()
+        && isValidKokurikulerActivity(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(activityId)
+        && isVerified()
+        && isValidKokurikulerActivity(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'isActive', 'orderIndex', 'updatedBy', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(activityId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+    }
+
+    // 30. Kokurikuler Student Records (8 Dimensi Profil Lulusan)
+    match /kokurikuler_records/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(recordId)
+        && isVerified()
+        && isValidKokurikulerRecord(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow update: if isValidId(recordId)
+        && isVerified()
+        && isValidKokurikulerRecord(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().academicYear == existing().academicYear
+        && incoming().semester == existing().semester
+        && incoming().studentId == existing().studentId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'className', 'studentName', 'nis', 'nisn',
+            'activityId', 'activityName',
+            'strengthenedDimensions', 'needsStrengtheningDimensions', 'narrative',
+            'updatedBy', 'updatedAt'
+          ])
+        )
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow delete: if isValidId(recordId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
     }
   }
 }

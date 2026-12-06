@@ -9,6 +9,7 @@ import {
   KeyRound,
   Layers,
   Link2,
+  Lock,
   Pencil,
   Plus,
   RefreshCw,
@@ -26,9 +27,11 @@ import {
   deleteCustomMenuInFirestore,
   deleteHolidayInFirestore,
   deleteSignedInUserInFirestore,
+  deleteStaffRoleInFirestore,
   deleteTeacherAccountInFirestore,
   migrateLegacyLocalStorageToFirestore,
   saveSchoolSettingsOnly,
+  syncStaffRoleInFirestore,
   updateCustomMenuInFirestore,
   updateSignedInUserRoleInFirestore,
   updateTeacherAccountInFirestore,
@@ -41,8 +44,10 @@ import {
   ADMIN_EMAIL,
   CLASS_LIST,
   CLOUDFLARE_DASHBOARD_URL,
+  detectSpecialRoleFromText,
   getLocalDateISO,
   normalizeClassLabel,
+  resolveAccountSpecialRole,
   SCHOOL_LOGO_URL,
   SI_NYIUR_WEB_URL,
   type AppConfig,
@@ -52,6 +57,8 @@ import {
   type HolidayItem,
   type HomeroomTeacher,
   type SchoolSettings,
+  type StaffRoleEntry,
+  type StaffSpecialRole,
   type Student,
   type TeacherAccountItem,
   type TeacherItem,
@@ -75,6 +82,7 @@ interface SettingsViewProps {
   availableClasses?: ClassName[];
   teachersList: TeacherItem[];
   teacherAccounts: TeacherAccountItem[];
+  staffRoles?: StaffRoleEntry[];
   registeredUsers: UserProfile[];
   allStudents: Student[];
   attendanceRecords: AttendanceRecord[];
@@ -94,6 +102,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   availableClasses,
   teachersList,
   teacherAccounts,
+  staffRoles = [],
   registeredUsers,
   allStudents,
   attendanceRecords,
@@ -117,6 +126,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [accountTeacherNameInput, setAccountTeacherNameInput] = useState('');
   const [accountEmailInput, setAccountEmailInput] = useState('');
   const [accountRoleInput, setAccountRoleInput] = useState<'admin' | 'user'>('user');
+  const [accountSpecialRoleInput, setAccountSpecialRoleInput] = useState<StaffSpecialRole>('none');
   const [accountAssignedClassInput, setAccountAssignedClassInput] = useState<ClassName | ''>('');
   const [accountActiveInput, setAccountActiveInput] = useState(true);
   const [accountNotesInput, setAccountNotesInput] = useState('');
@@ -188,6 +198,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) {
+      showToast('Identitas Sekolah hanya dapat diatur atau diubah oleh Admin Sekolah.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await saveSchoolSettingsOnly({
@@ -554,11 +568,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     );
   }, [teacherAccounts, accountSearch]);
 
+  const getAccountSpecialRole = (acc: TeacherAccountItem): StaffSpecialRole =>
+    resolveAccountSpecialRole({
+      email: acc.email,
+      teacherName: acc.teacherName,
+      notes: acc.notes,
+      teachersList,
+      settings,
+      staffRoles,
+    });
+
   const resetAccountForm = () => {
     setEditingAccountId(null);
     setAccountTeacherNameInput('');
     setAccountEmailInput('');
     setAccountRoleInput('user');
+    setAccountSpecialRoleInput('none');
     setAccountAssignedClassInput('');
     setAccountActiveInput(true);
     setAccountNotesInput('');
@@ -581,7 +606,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSavingAccount(true);
     try {
       const cleanAssignedClass = normalizeClassLabel(accountAssignedClassInput);
+      const effectiveSpecialRole: StaffSpecialRole =
+        accountRoleInput === 'admin' ? 'none' : accountSpecialRoleInput;
       if (editingAccountId) {
+        const previousAccount = teacherAccounts.find((a) => a.id === editingAccountId);
         await updateTeacherAccountInFirestore({
           accountId: editingAccountId,
           teacherName: cleanName,
@@ -592,6 +620,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           notes: accountNotesInput.trim(),
           uid,
         });
+        await syncStaffRoleInFirestore({
+          email: cleanEmail,
+          roleType: effectiveSpecialRole,
+          isActive: accountActiveInput,
+          uid,
+        });
+        const oldEmailLower = previousAccount?.email.trim().toLowerCase() || '';
+        if (
+          oldEmailLower &&
+          oldEmailLower !== cleanEmail &&
+          !teacherAccounts.some(
+            (a) => a.id !== editingAccountId && a.email.trim().toLowerCase() === oldEmailLower
+          )
+        ) {
+          await deleteStaffRoleInFirestore(oldEmailLower).catch(() => {});
+        }
         showToast(`Akun guru "${cleanName}" diperbarui.`, 'success');
       } else {
         await createTeacherAccountInFirestore({
@@ -601,6 +645,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           isActive: accountActiveInput,
           assignedClass: cleanAssignedClass,
           notes: accountNotesInput.trim(),
+          uid,
+        });
+        await syncStaffRoleInFirestore({
+          email: cleanEmail,
+          roleType: effectiveSpecialRole,
+          isActive: accountActiveInput,
           uid,
         });
         showToast(`Akun guru "${cleanName}" berhasil didaftarkan.`, 'success');
@@ -618,6 +668,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setAccountTeacherNameInput(item.teacherName);
     setAccountEmailInput(item.email);
     setAccountRoleInput(item.role);
+    setAccountSpecialRoleInput(item.role === 'admin' ? 'none' : getAccountSpecialRole(item));
     setAccountAssignedClassInput(normalizeClassLabel(item.assignedClass || ''));
     setAccountActiveInput(item.isActive);
     setAccountNotesInput(item.notes);
@@ -626,18 +677,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleToggleAccountActive = async (item: TeacherAccountItem) => {
     if (!isAdmin) return;
     try {
+      const nextActive = !item.isActive;
       await updateTeacherAccountInFirestore({
         accountId: item.id,
         teacherName: item.teacherName,
         email: item.email,
         role: item.role,
-        isActive: !item.isActive,
+        isActive: nextActive,
         assignedClass: normalizeClassLabel(item.assignedClass || ''),
         notes: item.notes,
         uid,
       });
+      await syncStaffRoleInFirestore({
+        email: item.email,
+        roleType: item.role === 'admin' ? 'none' : getAccountSpecialRole(item),
+        isActive: nextActive,
+        uid,
+      });
       showToast(
-        `Status akun "${item.teacherName}" diubah menjadi ${!item.isActive ? 'Aktif' : 'Nonaktif'}.`,
+        `Status akun "${item.teacherName}" diubah menjadi ${nextActive ? 'Aktif' : 'Nonaktif'}.`,
         'info'
       );
     } catch (err) {
@@ -666,6 +724,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onClick: async () => {
             try {
               await deleteTeacherAccountInFirestore(item.id);
+              const deletedEmailLower = item.email.trim().toLowerCase();
+              if (
+                deletedEmailLower &&
+                !teacherAccounts.some(
+                  (a) => a.id !== item.id && a.email.trim().toLowerCase() === deletedEmailLower
+                )
+              ) {
+                await deleteStaffRoleInFirestore(deletedEmailLower).catch(() => {});
+              }
               if (editingAccountId === item.id) resetAccountForm();
               showToast(`Akun guru "${item.teacherName}" dihapus.`, 'info');
             } catch (err) {
@@ -812,15 +879,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               </div>
             </div>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-            >
-              <Save className="h-4 w-4" />
-              <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
+              </button>
+            )}
           </div>
+
+          {!isAdmin && (
+            <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+              <Lock className="h-4 w-4 shrink-0 text-navy-700" />
+              <span>
+                <strong>Mode Lihat Saja:</strong> Identitas Sekolah &amp; Kepala Sekolah hanya dapat diatur atau diperbarui oleh <strong>Admin Sekolah</strong>.
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div className="sm:col-span-2">
@@ -831,11 +909,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="text"
                 id="set-school-name"
                 required
+                disabled={!isAdmin}
                 maxLength={150}
                 value={formSettings.schoolName}
                 onChange={(e) => setFormSettings((p) => ({ ...p, schoolName: e.target.value }))}
                 placeholder="Contoh: SD Negeri 06 Nyiur Melambai"
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
             <div>
@@ -846,11 +925,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="text"
                 id="set-city"
                 required
+                disabled={!isAdmin}
                 maxLength={100}
                 value={formSettings.city}
                 onChange={(e) => setFormSettings((p) => ({ ...p, city: e.target.value }))}
                 placeholder="Contoh: Jakarta"
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
             <div className="sm:col-span-2">
@@ -860,11 +940,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="text"
                 id="set-school-address"
+                disabled={!isAdmin}
                 maxLength={250}
                 value={formSettings.schoolAddress}
                 onChange={(e) => setFormSettings((p) => ({ ...p, schoolAddress: e.target.value }))}
                 placeholder="Contoh: Jl. Pendidikan No. 12, Kec. Merdeka"
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -876,11 +957,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   id="set-academic-year"
                   required
+                  disabled={!isAdmin}
                   maxLength={30}
                   value={formSettings.academicYear}
                   onChange={(e) => setFormSettings((p) => ({ ...p, academicYear: e.target.value }))}
                   placeholder="2026/2027"
-                  className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                  className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
                 />
               </div>
               <div>
@@ -889,6 +971,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
                 <select
                   id="set-semester"
+                  disabled={!isAdmin}
                   value={formSettings.semester}
                   onChange={(e) =>
                     setFormSettings((p) => ({
@@ -896,7 +979,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       semester: e.target.value === 'Genap' ? 'Genap' : 'Ganjil',
                     }))
                   }
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
                 >
                   <option value="Ganjil">Ganjil</option>
                   <option value="Genap">Genap</option>
@@ -911,11 +994,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="text"
                 id="set-principal-name"
+                disabled={!isAdmin}
                 maxLength={120}
                 value={formSettings.principalName}
                 onChange={(e) => setFormSettings((p) => ({ ...p, principalName: e.target.value }))}
                 placeholder="Contoh: Drs. H. Ahmad Fauzi, M.Pd."
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
             <div>
@@ -925,11 +1009,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="text"
                 id="set-principal-nip"
+                disabled={!isAdmin}
                 maxLength={40}
                 value={formSettings.principalNip}
                 onChange={(e) => setFormSettings((p) => ({ ...p, principalNip: e.target.value }))}
                 placeholder="Contoh: 196805121994031004"
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
           </div>
@@ -994,6 +1079,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           setAccountAssignedClassInput(
                             picked.assignedClass ? normalizeClassLabel(picked.assignedClass) : ''
                           );
+                          const detected = detectSpecialRoleFromText(picked.position);
+                          if (detected !== 'none') {
+                            setAccountSpecialRoleInput(detected);
+                          } else if (
+                            settings.principalName &&
+                            picked.name.trim().toLowerCase() === settings.principalName.trim().toLowerCase()
+                          ) {
+                            setAccountSpecialRoleInput('kepala_sekolah');
+                          }
                         }
                       }}
                       className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
@@ -1047,9 +1141,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <select
                     id="acc-role"
                     value={accountRoleInput}
-                    onChange={(e) =>
-                      setAccountRoleInput(e.target.value === 'admin' ? 'admin' : 'user')
-                    }
+                    onChange={(e) => {
+                      const next = e.target.value === 'admin' ? 'admin' : 'user';
+                      setAccountRoleInput(next);
+                      if (next === 'admin') setAccountSpecialRoleInput('none');
+                    }}
                     className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
                   >
                     <option value="user">Guru / User</option>
@@ -1057,7 +1153,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </select>
                 </div>
 
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-3">
+                  <label htmlFor="acc-special-role" className="mb-1 block text-xs font-semibold text-slate-700">
+                    Jabatan Khusus (Perpustakaan / Kepsek)
+                  </label>
+                  <select
+                    id="acc-special-role"
+                    disabled={accountRoleInput === 'admin'}
+                    value={accountRoleInput === 'admin' ? 'none' : accountSpecialRoleInput}
+                    onChange={(e) =>
+                      setAccountSpecialRoleInput(
+                        e.target.value === 'kepala_sekolah'
+                          ? 'kepala_sekolah'
+                          : e.target.value === 'pustakawan'
+                          ? 'pustakawan'
+                          : 'none'
+                      )
+                    }
+                    className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+                  >
+                    <option value="none">Guru / Staf Biasa</option>
+                    <option value="kepala_sekolah">Kepala Sekolah (Akses Sirkulasi)</option>
+                    <option value="pustakawan">Pustakawan (Kelola Perpustakaan)</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-3">
                   <label htmlFor="acc-assigned-class" className="mb-1 block text-xs font-semibold text-slate-700">
                     Kelas / Rombel (Absensi Guru)
                   </label>
@@ -1081,7 +1202,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </select>
                 </div>
 
-                <div className="sm:col-span-5">
+                <div className="sm:col-span-3">
                   <label htmlFor="acc-notes" className="mb-1 block text-xs font-semibold text-slate-700">
                     Keterangan / Rombel (Opsional)
                   </label>
@@ -1091,7 +1212,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     maxLength={150}
                     value={accountNotesInput}
                     onChange={(e) => setAccountNotesInput(e.target.value)}
-                    placeholder="Contoh: Wali Kelas / Guru Mapel"
+                    placeholder="Contoh: Wali Kelas / Pustakawan"
                     className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
                   />
                 </div>
@@ -1110,7 +1231,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="flex items-center text-[11px] leading-snug text-slate-500 sm:col-span-6">
                   <span>
-                    Jika Kelas / Rombel dipilih, saat guru login menu Absensi hanya menampilkan kelas tersebut.
+                    Pilih Kelas / Rombel untuk membatasi absensi guru, atau pilih Kepala Sekolah / Pustakawan untuk hak akses Perpustakaan.
                   </span>
                 </div>
 
@@ -1160,7 +1281,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           <th className="w-10 px-3 py-2.5 text-center">No</th>
                           <th className="px-3 py-2.5">Nama Guru</th>
                           <th className="px-3 py-2.5">Email Google / Belajar.id</th>
-                          <th className="w-28 px-3 py-2.5">Peran</th>
+                          <th className="w-36 px-3 py-2.5">Peran</th>
                           <th className="w-32 px-3 py-2.5">Kelas / Rombel</th>
                           <th className="w-24 px-3 py-2.5">Status</th>
                           <th className="w-40 px-3 py-2.5">Keterangan</th>
@@ -1168,7 +1289,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {filteredTeacherAccounts.map((acc, idx) => (
+                        {filteredTeacherAccounts.map((acc, idx) => {
+                          const specialRole = acc.role === 'admin' ? 'none' : getAccountSpecialRole(acc);
+                          return (
                           <tr key={acc.id} className="hover:bg-slate-50/70">
                             <td className="px-3 py-2.5 text-center font-mono tabular-nums text-slate-500">
                               {idx + 1}
@@ -1178,7 +1301,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </td>
                             <td className="px-3 py-2.5 font-mono text-slate-700">{acc.email}</td>
                             <td className="px-3 py-2.5 text-slate-700">
-                              {acc.role === 'admin' ? 'Admin Sekolah' : 'Guru / User'}
+                              <div>{acc.role === 'admin' ? 'Admin Sekolah' : 'Guru / User'}</div>
+                              {specialRole === 'kepala_sekolah' && (
+                                <span className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
+                                  Kepala Sekolah
+                                </span>
+                              )}
+                              {specialRole === 'pustakawan' && (
+                                <span className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 border border-emerald-200">
+                                  Pustakawan
+                                </span>
+                              )}
                             </td>
                             <td className="px-3 py-2.5 font-medium text-navy-900">
                               {acc.assignedClass || (
@@ -1216,7 +1349,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

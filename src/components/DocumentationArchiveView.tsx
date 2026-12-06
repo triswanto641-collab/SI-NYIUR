@@ -95,7 +95,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
 
   // Primary View Switcher: Arsip (Galeri & Tabel) vs Form Unggah
   const [activeView, setActiveView] = useState<'archive' | 'upload'>('archive');
-  const [displayMode, setDisplayMode] = useState<'gallery' | 'table'>('gallery');
+  const [displayMode, setDisplayMode] = useState<'gallery' | 'table'>('table');
 
   // Clean, Storage/Firestore-ready Form State
   const [formState, setFormState] = useState<DocumentationFormState>(createInitialFormState);

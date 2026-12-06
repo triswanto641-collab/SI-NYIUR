@@ -48,14 +48,14 @@ export const LOGIN_SCHOOL_LOGO_URL = '/assets/aistudio/LOGO_SEKOLAH_VERSI_3_730b
 export const TUT_WURI_LOGO_URL = '/assets/aistudio/Logo-Tut-Wuri-Handayani-PNG-Warna_89d0e38f.png';
 export const PEMDA_SAMBAS_LOGO_URL = '/assets/aistudio/LOGO-KABUPATEN-SAMBAS_c319ab6e.png';
 export const APP_LOGO_URL = '/logo-sinyiur.png';
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.1.1';
 export const DEVELOPER_PHOTO_URL = '/assets/aistudio/11111111111111_2b5757cb.png';
 export const SCHOOL_VISION_IMAGE_URL = '/assets/aistudio/WhatsApp_Image_2026-11-06_at_10.44.17_e048538d.jpeg';
 export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'kokurikuler' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -430,6 +430,17 @@ export interface TeacherItem {
   updatedAtMs?: number;
 }
 
+export type StaffSpecialRole = 'none' | 'kepala_sekolah' | 'pustakawan';
+
+export interface StaffRoleEntry {
+  id: string;
+  schoolId: string;
+  email: string;
+  roleType: StaffSpecialRole;
+  isActive: boolean;
+  updatedAtMs?: number;
+}
+
 export interface TeacherAccountItem {
   id: string;
   schoolId: string;
@@ -579,6 +590,65 @@ export function parseAssignedClassFromNotes(
   return '';
 }
 
+export function detectSpecialRoleFromText(raw: string | undefined | null): StaffSpecialRole {
+  const lower = String(raw ?? '').trim().toLowerCase();
+  if (!lower) return 'none';
+  if (lower.includes('pustakawan') || lower.includes('perpustakaan')) {
+    return 'pustakawan';
+  }
+  if (lower.includes('kepala sekolah') || lower.includes('kepsek')) {
+    return 'kepala_sekolah';
+  }
+  return 'none';
+}
+
+export function resolveAccountSpecialRole(params: {
+  email?: string;
+  teacherName?: string;
+  notes?: string;
+  teachersList?: TeacherItem[];
+  settings?: SchoolSettings;
+  staffRoles?: StaffRoleEntry[];
+}): StaffSpecialRole {
+  const emailLower = String(params.email ?? '').trim().toLowerCase();
+  if (emailLower && params.staffRoles && params.staffRoles.length > 0) {
+    const explicit = params.staffRoles.find(
+      (r) => r.email.trim().toLowerCase() === emailLower && r.isActive !== false
+    );
+    if (explicit && explicit.roleType !== 'none') {
+      return explicit.roleType;
+    }
+  }
+
+  const fromNotes = detectSpecialRoleFromText(params.notes);
+  if (fromNotes !== 'none') return fromNotes;
+
+  const cleanName = String(params.teacherName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (cleanName) {
+    if (params.teachersList && params.teachersList.length > 0) {
+      const matchedPtk = params.teachersList.find(
+        (t) =>
+          t.isActive !== false &&
+          t.name.trim().toLowerCase().replace(/\s+/g, ' ') === cleanName
+      );
+      if (matchedPtk) {
+        const fromPos = detectSpecialRoleFromText(matchedPtk.position);
+        if (fromPos !== 'none') return fromPos;
+      }
+    }
+
+    const principalClean = String(params.settings?.principalName ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    if (principalClean && principalClean === cleanName) {
+      return 'kepala_sekolah';
+    }
+  }
+
+  return 'none';
+}
+
 export function buildPromotionRecordId(academicYear: string, studentId: string): string {
   const safeYear = (academicYear || 'ta').trim().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'ta';
   const safeStudent = (studentId || 'stu').trim().replace(/[^a-zA-Z0-9_-]+/g, '');
@@ -671,3 +741,388 @@ export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   principalName: '',
   principalNip: '',
 };
+
+// ==================== RAPORKU (KURIKULUM MERDEKA SD) ====================
+
+export type RaporFase = 'Fase A' | 'Fase B' | 'Fase C';
+export type RaporSubTab =
+  | 'tp-kkm'
+  | 'input-nilai'
+  | 'nilai-tersimpan'
+  | 'kelengkapan'
+  | 'kokurikuler'
+  | 'cetak-rapor';
+export type RaporKelengkapanSubTab = 'kehadiran' | 'ekskul' | 'catatan';
+export type KokurikulerSubTab = 'kegiatan' | 'deskripsi-murid';
+
+export const RAPOR_FASE_OPTIONS: Array<{
+  value: RaporFase;
+  label: string;
+  gradeLabel: string;
+  tingkatOptions: string[];
+}> = [
+  {
+    value: 'Fase A',
+    label: 'Fase A (Kelas I–II)',
+    gradeLabel: 'Kelas I–II',
+    tingkatOptions: ['Kelas 1', 'Kelas 2', 'Kelas 1–2'],
+  },
+  {
+    value: 'Fase B',
+    label: 'Fase B (Kelas III–IV)',
+    gradeLabel: 'Kelas III–IV',
+    tingkatOptions: ['Kelas 3', 'Kelas 4', 'Kelas 3–4'],
+  },
+  {
+    value: 'Fase C',
+    label: 'Fase C (Kelas V–VI)',
+    gradeLabel: 'Kelas V–VI',
+    tingkatOptions: ['Kelas 5', 'Kelas 6', 'Kelas 5–6'],
+  },
+];
+
+export const SENI_BRANCH_OPTIONS = [
+  'Seni Musik',
+  'Seni Rupa',
+  'Seni Teater',
+  'Seni Tari',
+] as const;
+export type SeniBranch = (typeof SENI_BRANCH_OPTIONS)[number];
+
+export const FASE_A_SUBJECTS = [
+  'Pendidikan Agama dan Budi Pekerti',
+  'Pendidikan Pancasila',
+  'Bahasa Indonesia',
+  'Matematika',
+  'PJOK',
+  'Seni',
+  'Muatan Lokal',
+] as const;
+
+export const FASE_B_SUBJECTS = [
+  'Pendidikan Agama dan Budi Pekerti',
+  'Pendidikan Pancasila',
+  'Bahasa Indonesia',
+  'Matematika',
+  'IPAS',
+  'PJOK',
+  'Seni',
+  'Muatan Lokal',
+] as const;
+
+export const FASE_C_SUBJECTS = [
+  'Pendidikan Agama dan Budi Pekerti',
+  'Pendidikan Pancasila',
+  'Bahasa Indonesia',
+  'Matematika',
+  'IPAS',
+  'PJOK',
+  'Seni',
+  'Bahasa Inggris',
+  'Muatan Lokal',
+] as const;
+
+export const EKSTRAKURIKULER_PREDIKAT_OPTIONS = [
+  'Sangat Baik',
+  'Baik',
+  'Cukup',
+  'Perlu Bimbingan',
+] as const;
+
+export interface RaporTpItem {
+  id: string;
+  tingkat: string;
+  fase: RaporFase;
+  semester: 'Ganjil' | 'Genap';
+  description: string;
+}
+
+export interface RaporTpConfig {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  fase: RaporFase;
+  baseSubject: string;
+  seniBranch: SeniBranch | '';
+  subjectName: string;
+  kkm: number;
+  tpItems: RaporTpItem[];
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface RaporGradeRecord {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  fase: RaporFase;
+  subjectName: string;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  nisn: string;
+  score: number;
+  optimalTpIds: string[];
+  improvementTpIds: string[];
+  description: string;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface RaporEkskulItem {
+  name: string;
+  grade: string;
+  description: string;
+}
+
+export interface RaporStudentSupplement {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  nisn: string;
+  sick: number;
+  permission: number;
+  absent: number;
+  extracurriculars: RaporEkskulItem[];
+  homeroomNote: string;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export function getFaseFromClassName(className: string): RaporFase {
+  const match = /(\d+)/.exec(className || '');
+  if (match) {
+    const grade = Number(match[1]);
+    if (grade <= 2) return 'Fase A';
+    if (grade <= 4) return 'Fase B';
+    return 'Fase C';
+  }
+  const upper = (className || '').toUpperCase();
+  if (upper.includes('I ') || upper.endsWith(' I') || upper.includes('II')) {
+    if (!upper.includes('III') && !upper.includes('IV')) return 'Fase A';
+  }
+  if (upper.includes('III') || upper.includes('IV')) return 'Fase B';
+  return 'Fase C';
+}
+
+export function getTingkatFromClassName(className: string, fallbackFase: RaporFase): string {
+  const match = /(\d+)/.exec(className || '');
+  if (match) {
+    const grade = Math.max(1, Math.min(6, Number(match[1])));
+    return `Kelas ${grade}`;
+  }
+  if (fallbackFase === 'Fase A') return 'Kelas 1';
+  if (fallbackFase === 'Fase B') return 'Kelas 3';
+  return 'Kelas 5';
+}
+
+export function getBaseSubjectsForFase(fase: RaporFase): readonly string[] {
+  if (fase === 'Fase A') return FASE_A_SUBJECTS;
+  if (fase === 'Fase B') return FASE_B_SUBJECTS;
+  return FASE_C_SUBJECTS;
+}
+
+export function slugifyRaporPart(raw: string, fallback = 'item'): string {
+  const safe = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return safe || fallback;
+}
+
+export function buildRaporTpConfigId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  fase: RaporFase,
+  subjectName: string
+): string {
+  return `rtp_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    fase,
+    'fase'
+  )}_${slugifyRaporPart(subjectName, 'mapel')}`.slice(0, 120);
+}
+
+export function buildRaporGradeDocId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: ClassName,
+  subjectName: string,
+  studentId: string
+): string {
+  const stuSafe = String(studentId || 'stu').replace(/[^a-zA-Z0-9_-]+/g, '').slice(0, 32);
+  return `rgr_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kls'
+  ).slice(0, 18)}_${slugifyRaporPart(subjectName, 'mpl').slice(0, 26)}_${stuSafe}`.slice(0, 120);
+}
+
+export function buildRaporSupplementDocId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: ClassName,
+  studentId: string
+): string {
+  const stuSafe = String(studentId || 'stu').replace(/[^a-zA-Z0-9_-]+/g, '').slice(0, 40);
+  return `rkp_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kls'
+  ).slice(0, 24)}_${stuSafe}`.slice(0, 120);
+}
+
+function formatIndonesianPhraseList(items: string[]): string {
+  const cleaned = items
+    .map((s) => s.trim().replace(/[.]+$/g, ''))
+    .filter(Boolean);
+  if (cleaned.length === 0) return '';
+  if (cleaned.length === 1) return cleaned[0];
+  if (cleaned.length === 2) return `${cleaned[0]} dan ${cleaned[1]}`;
+  return `${cleaned.slice(0, -1).join(', ')}, dan ${cleaned[cleaned.length - 1]}`;
+}
+
+function lowerFirstPhrase(phrase: string): string {
+  const trimmed = phrase.trim();
+  if (!trimmed) return '';
+  const firstWord = trimmed.split(/\s+/)[0] || '';
+  // Preserve uppercase acronyms like NKRI, UUD, IPAS, PPKn, SD
+  if (firstWord.length > 1 && firstWord === firstWord.toUpperCase()) {
+    return trimmed;
+  }
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+export function composeRaporCompetenceDescription(
+  optimalTpDescriptions: string[],
+  improvementTpDescriptions: string[]
+): string {
+  const optList = optimalTpDescriptions.map(lowerFirstPhrase).filter(Boolean);
+  const impList = improvementTpDescriptions.map(lowerFirstPhrase).filter(Boolean);
+
+  if (optList.length > 0 && impList.length > 0) {
+    return `Menunjukkan penguasaan yang baik dalam ${formatIndonesianPhraseList(
+      optList
+    )}, namun perlu bimbingan lebih lanjut dalam ${formatIndonesianPhraseList(impList)}.`;
+  }
+  if (optList.length > 0) {
+    return `Menunjukkan penguasaan yang sangat baik dan tuntas dalam ${formatIndonesianPhraseList(
+      optList
+    )}.`;
+  }
+  if (impList.length > 0) {
+    return `Perlu pendampingan dan bimbingan lebih lanjut dalam ${formatIndonesianPhraseList(
+      impList
+    )}.`;
+  }
+  return '';
+}
+
+// ==================== KOKURIKULER (8 DIMENSI PROFIL LULUSAN) ====================
+
+export const PROFIL_LULUSAN_DIMENSI = [
+  'Keimanan dan Ketakwaan terhadap Tuhan YME',
+  'Kewargaan',
+  'Penalaran Kritis',
+  'Kreativitas',
+  'Kolaborasi',
+  'Kemandirian',
+  'Kesehatan',
+  'Komunikasi',
+] as const;
+
+export type DimensiProfilLulusan = (typeof PROFIL_LULUSAN_DIMENSI)[number];
+
+export interface KokurikulerActivity {
+  id: string;
+  schoolId: string;
+  name: string;
+  isActive: boolean;
+  orderIndex: number;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface KokurikulerStudentRecord {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  nisn: string;
+  activityId: string;
+  activityName: string;
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
+  narrative: string;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export function buildKokurikulerRecordDocId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: ClassName,
+  studentId: string
+): string {
+  const stuSafe = String(studentId || 'stu').replace(/[^a-zA-Z0-9_-]+/g, '').slice(0, 40);
+  return `kok_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kls'
+  ).slice(0, 24)}_${stuSafe}`.slice(0, 120);
+}
+
+export function composeKokurikulerNarrative(params: {
+  studentName?: string;
+  activityName: string;
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
+}): string {
+  const activity = params.activityName.trim();
+  const strongList = formatIndonesianPhraseList(params.strengthenedDimensions);
+  const weakList = formatIndonesianPhraseList(params.needsStrengtheningDimensions);
+  const cleanStudent = params.studentName?.trim();
+  const subjectPrefix = cleanStudent ? `${cleanStudent} mengikuti` : 'Peserta didik mengikuti';
+
+  const sentences: string[] = [];
+  if (activity) {
+    sentences.push(`${subjectPrefix} kegiatan kokurikuler "${activity}" dengan baik.`);
+  } else {
+    sentences.push(`${subjectPrefix} kegiatan kokurikuler pada semester ini dengan baik.`);
+  }
+
+  if (strongList && weakList) {
+    sentences.push(
+      `Dimensi Profil Lulusan yang sudah diperkuat meliputi ${strongList}.`
+    );
+    sentences.push(
+      `Sementara itu, dimensi yang masih perlu penguatan dan pendampingan lebih lanjut meliputi ${weakList}.`
+    );
+  } else if (strongList) {
+    sentences.push(
+      `Dimensi Profil Lulusan yang sudah diperkuat meliputi ${strongList}.`
+    );
+  } else if (weakList) {
+    sentences.push(
+      `Dimensi Profil Lulusan yang masih perlu penguatan dan pendampingan lebih lanjut meliputi ${weakList}.`
+    );
+  }
+
+  return sentences.join(' ');
+}
+
+

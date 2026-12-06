@@ -73,12 +73,16 @@ ATURAN FORMAT & ISI KETAT:
 4. JANGAN membungkus seluruh dokumen dalam blok kode \`\`\`markdown.
 5. JANGAN mencantumkan Nama Kepala Sekolah maupun NIP Kepala Sekolah di dalam kotak/tabel Identitas Modul maupun di isi modul.
 6. Akhiri dokumen tepat setelah bagian **Daftar Pustaka**. JANGAN membuat bagian Lembar Pengesahan atau tabel tanda tangan di akhir Markdown karena aplikasi menampilkannya otomatis dengan data resmi.
-7. Berikan penjelasan operasional yang kaya dan spesifik pada setiap sub-bagian serta pastikan materi, alur tujuan pembelajaran, aktivitas inti, dan asesmen sejalan dengan Buku Guru dan Buku Siswa Kurikulum Merdeka SD Edisi Revisi Terbaru — hindari kalimat umum agar guru langsung siap mengajar.`;
+7. Berikan penjelasan operasional yang kaya dan spesifik pada setiap sub-bagian serta pastikan materi, alur tujuan pembelajaran, aktivitas inti, dan asesmen sejalan dengan Buku Guru dan Buku Siswa Kurikulum Merdeka SD Edisi Revisi Terbaru — hindari kalimat umum agar guru langsung siap mengajar.
+8. ATURAN PENULISAN MATEMATIKA & ANGKA (WAJIB):
+   - DILARANG KERAS menggunakan sintaks LaTeX/TeX seperti \`$...$\`, \`$$...$$\`, \`\\frac{...}{...}\`, \`\\times\`, \`\\div\`, \`\\sqrt\`, \`^{2}\`, atau simbol bintang \`*\` sebagai tanda kali.
+   - Gunakan selalu simbol matematika Unicode yang langsung terbaca jelas saat dicetak atau diekspor ke Word: tanda kali \`×\` (contoh: \`4 × 5 = 20\`), tanda bagi \`÷\` (contoh: \`24 ÷ 6 = 4\`), tanda per/pecahan bersih \`a/b\` atau pecahan campuran \`2 1/4\` (contoh: \`1/2 + 1/4 = 3/4\`), pangkat \`²\` atau \`³\` (contoh: \`cm²\`, \`cm³\`), akar \`√\`, derajat \`°\`, serta \`≤\`, \`≥\`, \`≠\`, \`≈\`, \`π\`.
+   - Verifikasi seluruh langkah berhitung, angka pada contoh soal, LKPD, rubrik, evaluasi, dan kunci jawaban agar 100% akurat dan konsisten secara matematis.`;
 
   const userPrompt = `Susunlah Modul Ajar Kurikulum Merdeka Sekolah Dasar yang SANGAT RINCI, LENGKAP, sistematis, dan siap cetak berdasarkan parameter berikut:
 
-- **Nama Penyusun**: ${safeStr(body.namaPenyusun)}
-- **NIP Penyusun**: ${safeStr(body.nipPenyusun, '-')}
+- **Nama Guru**: ${safeStr(body.namaPenyusun)}
+- **NIP Guru**: ${safeStr(body.nipPenyusun, '-')}
 - **Institusi / Nama Sekolah (SD)**: ${safeStr(body.namaSekolah)}
 - **Tahun Penyusunan**: ${safeStr(body.tahunPenyusunan, '2026/2027')}
 - **Semester**: ${safeStr(body.semester, 'Ganjil')}
@@ -98,7 +102,7 @@ Pastikan seluruh struktur di bawah ini ditulis LENGKAP, MENDALAM, SPESIFIK terha
 
 ## I. INFORMASI UMUM
 ### A. Identitas Modul
-Buat tabel Markdown 2 kolom (\`| Komponen | Keterangan |\`) berisi tepat baris-baris berikut: Nama Penyusun, NIP Penyusun, Institusi, Tahun Penyusunan, Semester, Jenjang (SD), Fase / Kelas, Mata Pelajaran, Bab, Topik / Materi Pokok, dan Alokasi Waktu. (DILARANG memasukkan Nama/NIP Kepala Sekolah di sini.)
+Buat tabel Markdown 2 kolom (\`| Komponen | Keterangan |\`) berisi tepat baris-baris berikut: Nama Guru, NIP Guru, Institusi, Tahun Penyusunan, Semester, Jenjang (SD), Fase / Kelas, Mata Pelajaran, Bab, Topik / Materi Pokok, dan Alokasi Waktu. (DILARANG memasukkan Nama/NIP Kepala Sekolah di sini.)
 ### B. Kompetensi Awal
 Tuliskan minimal 3 kompetensi prasyarat spesifik yang idealnya sudah dimiliki siswa sebelum mempelajari materi ini, beserta catatan singkat pemetaan kesiapan belajar.
 ### C. Profil Pelajar Pancasila
@@ -261,6 +265,210 @@ ${text ? `\nRingkasan isi modul yang sudah ada (sebagai acuan konteks):\n${text.
   };
 }
 
+const SUPERSCRIPT_DIGITS: Record<string, string> = {
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+  '+': '⁺',
+  '-': '⁻',
+};
+
+const SUBSCRIPT_DIGITS: Record<string, string> = {
+  '0': '₀',
+  '1': '₁',
+  '2': '₂',
+  '3': '₃',
+  '4': '₄',
+  '5': '₅',
+  '6': '₆',
+  '7': '₇',
+  '8': '₈',
+  '9': '₉',
+};
+
+function toUnicodeSuperscript(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^[0-9+-]+$/.test(trimmed)) {
+    return trimmed
+      .split('')
+      .map((ch) => SUPERSCRIPT_DIGITS[ch] ?? ch)
+      .join('');
+  }
+  return `^(${trimmed})`;
+}
+
+function toUnicodeSubscript(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^[0-9]+$/.test(trimmed)) {
+    return trimmed
+      .split('')
+      .map((ch) => SUBSCRIPT_DIGITS[ch] ?? ch)
+      .join('');
+  }
+  return `_${trimmed}`;
+}
+
+function formatCleanFraction(num: string, den: string): string {
+  const n = num.trim();
+  const d = den.trim();
+  const nComplex = /[+\-×÷*/\s]/.test(n);
+  const dComplex = /[+\-×÷*/\s]/.test(d);
+  return `${nComplex ? `(${n})` : n}/${dComplex ? `(${d})` : d}`;
+}
+
+function cleanLatexMathFragment(expr: string): string {
+  let out = expr.trim();
+
+  out = out
+    .replace(/\\left\s*([([|{])/g, '$1')
+    .replace(/\\right\s*([)\]|}])/g, '$1')
+    .replace(/\\left\s*\./g, '')
+    .replace(/\\right\s*\./g, '')
+    .replace(/\\(?:text|mathrm|mathbf|textbf|textit|mathit)\{([^{}]*)\}/g, '$1');
+
+  // Mixed fractions like 2\frac{1}{4} -> 2 1/4
+  out = out.replace(
+    /(\d+)\s*\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/g,
+    (_, whole: string, num: string, den: string) =>
+      `${whole} ${formatCleanFraction(num, den)}`
+  );
+
+  // Regular / nested fractions (up to 3 passes)
+  for (let pass = 0; pass < 3; pass++) {
+    const next = out.replace(
+      /\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/g,
+      (_, num: string, den: string) => formatCleanFraction(num, den)
+    );
+    if (next === out) break;
+    out = next;
+  }
+
+  // Roots
+  out = out
+    .replace(/\\sqrt\[([^\]]+)\]\{([^{}]+)\}/g, 'akar pangkat $1 dari $2')
+    .replace(/\\sqrt\{([^{}]+)\}/g, (_, inner: string) => {
+      const cleaned = inner.trim();
+      return /^[a-zA-Z0-9]+$/.test(cleaned) ? `√${cleaned}` : `√(${cleaned})`;
+    });
+
+  // Operators & symbols
+  out = out
+    .replace(/\\times\b/g, ' × ')
+    .replace(/\\div\b/g, ' ÷ ')
+    .replace(/\\cdot\b/g, ' × ')
+    .replace(/\\pm\b/g, ' ± ')
+    .replace(/\\(?:leq|le)\b/g, ' ≤ ')
+    .replace(/\\(?:geq|ge)\b/g, ' ≥ ')
+    .replace(/\\(?:neq|ne)\b/g, ' ≠ ')
+    .replace(/\\approx\b/g, ' ≈ ')
+    .replace(/\\equiv\b/g, ' ≡ ')
+    .replace(/\\degree\b/g, '°')
+    .replace(/\^\{\s*\\circ\s*\}/g, '°')
+    .replace(/\^\s*\\circ\b/g, '°')
+    .replace(/\\circ\b/g, '°')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\theta\b/g, 'θ')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\infty\b/g, '∞')
+    .replace(/\\%/g, '%')
+    .replace(/\\quad|\\qquad|\\,|\\;|\\:/g, ' ');
+
+  // Exponents and subscripts
+  out = out
+    .replace(/\^\{([^{}]+)\}/g, (_, exp: string) => toUnicodeSuperscript(exp))
+    .replace(/\^([0-9])/g, (_, digit: string) => SUPERSCRIPT_DIGITS[digit] ?? `^${digit}`)
+    .replace(/_\{([^{}]+)\}/g, (_, sub: string) => toUnicodeSubscript(sub));
+
+  // Replace ASCII multiplication asterisk inside math expression
+  out = out
+    .replace(/([0-9a-zA-Z)π])\s*\*\s*([0-9a-zA-Z(π])/g, '$1 × $2')
+    .replace(/[{}]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+
+  return out;
+}
+
+export function sanitizeModulMarkdown(raw: string): string {
+  let text = raw.replace(/\r\n/g, '\n');
+
+  if (/^```(?:markdown|md|text)?\s*\n/i.test(text.trimStart())) {
+    text = text.trimStart().replace(/^```(?:markdown|md|text)?\s*\n/i, '');
+  }
+  if (/\n```\s*$/.test(text.trimEnd())) {
+    text = text.trimEnd().replace(/\n```\s*$/, '');
+  }
+
+  // Block LaTeX $$...$$ and \[...\]
+  text = text.replace(/\$\$([\s\S]*?)\$\$/g, (_, expr: string) => cleanLatexMathFragment(expr));
+  text = text.replace(/\\\[([\s\S]*?)\\\]/g, (_, expr: string) => cleanLatexMathFragment(expr));
+  text = text.replace(/\\\(([\s\S]*?)\\\)/g, (_, expr: string) => cleanLatexMathFragment(expr));
+
+  // Inline LaTeX $...$ (skip pure currency like $10 or $12.50)
+  text = text.replace(/\$([^$\n]{1,180}?)\$/g, (full, expr: string) => {
+    const trimmed = expr.trim();
+    if (!trimmed) return full;
+    if (/^\d+(?:[.,]\d+)?$/.test(trimmed)) {
+      return full;
+    }
+    if (
+      /[\\^_{}=+\-×÷*/<>]|frac|sqrt|times|div|leq|geq|neq|pi|circ/i.test(trimmed) ||
+      /^[a-zA-Z]\s*(?:=|[+\-×÷*/<>])/.test(trimmed)
+    ) {
+      return cleanLatexMathFragment(trimmed);
+    }
+    return full;
+  });
+
+  // Clean stray LaTeX commands outside $...$ delimiters
+  text = text
+    .replace(
+      /(\d+)\s*\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/g,
+      (_, whole: string, num: string, den: string) =>
+        `${whole} ${formatCleanFraction(num, den)}`
+    )
+    .replace(/\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/g, (_, num: string, den: string) =>
+      formatCleanFraction(num, den)
+    )
+    .replace(/\\sqrt\{([^{}]+)\}/g, (_, inner: string) => {
+      const cleaned = inner.trim();
+      return /^[a-zA-Z0-9]+$/.test(cleaned) ? `√${cleaned}` : `√(${cleaned})`;
+    })
+    .replace(/\\times\b/g, '×')
+    .replace(/\\div\b/g, '÷')
+    .replace(/\\cdot\b/g, '×')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\(?:leq|le)\b/g, '≤')
+    .replace(/\\(?:geq|ge)\b/g, '≥')
+    .replace(/\\(?:neq|ne)\b/g, '≠')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\^\{\s*\\circ\s*\}/g, '°')
+    .replace(/\^\s*\\circ\b/g, '°')
+    .replace(/\\degree\b/g, '°')
+    .replace(/\\%/g, '%')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\(?:text|mathrm|mathbf|textbf)\{([^{}]*)\}/g, '$1')
+    .replace(/(\w)\^\{([0-9+-]+)\}/g, (_, base: string, exp: string) =>
+      `${base}${toUnicodeSuperscript(exp)}`
+    );
+
+  // Convert multiplication '*' in numeric or spaced algebraic expressions without breaking markdown **bold** or * bullets
+  text = text
+    .replace(/(\d|\))\s*(?<!\*)\*(?!\*)\s*(\d|\()/g, '$1 × $2')
+    .replace(/(?<=[\w\d)π])\s+(?<!\*)\*(?!\*)\s+(?=[\w\d(π])/g, ' × ');
+
+  return text;
+}
+
 export function sanitizeAssistOutput(raw: string): string {
   let cleaned = raw.replace(/\r\n/g, '\n').trim();
   if (/^```(?:markdown|md|text)?\s*\n/i.test(cleaned)) {
@@ -269,5 +477,5 @@ export function sanitizeAssistOutput(raw: string): string {
   if (/\n```\s*$/.test(cleaned)) {
     cleaned = cleaned.replace(/\n```\s*$/, '');
   }
-  return cleaned.trim();
+  return sanitizeModulMarkdown(cleaned).trim();
 }

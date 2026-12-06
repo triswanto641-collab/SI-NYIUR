@@ -199,11 +199,11 @@ export const TeacherFormPanel: React.FC<TeacherFormPanelProps> = ({
             </div>
           )}
 
-          {/* Identitas Penyusun */}
+          {/* Identitas Guru */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="mk-penyusun" className="block text-xs font-semibold text-slate-700 mb-1">
-                Nama Penyusun <span className="text-rose-600">*</span>
+                Nama Guru <span className="text-rose-600">*</span>
               </label>
               <input
                 id="mk-penyusun"
@@ -217,7 +217,7 @@ export const TeacherFormPanel: React.FC<TeacherFormPanelProps> = ({
 
             <div>
               <label htmlFor="mk-nip-penyusun" className="block text-xs font-semibold text-slate-700 mb-1">
-                NIP Penyusun
+                NIP Guru
               </label>
               <input
                 id="mk-nip-penyusun"

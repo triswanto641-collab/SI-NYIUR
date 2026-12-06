@@ -49,12 +49,18 @@ function getPageSizeCss(paperSize: PrintPaperSize, orientation: PrintOrientation
   return `A4 ${orientation}`;
 }
 
+function getPageMarginCss(paperSize: PrintPaperSize, orientation: PrintOrientation): string {
+  if (paperSize === 'F4') return '8mm 10mm';
+  if (paperSize === 'A4' && orientation === 'portrait') return '12mm 14mm';
+  return '10mm 12mm';
+}
+
 function applyDynamicPageOrientation(
   orientation: PrintOrientation,
   paperSize: PrintPaperSize = 'A4'
 ): () => void {
   const styleEl = document.createElement('style');
-  const margin = paperSize === 'F4' ? '8mm 10mm' : '10mm 12mm';
+  const margin = getPageMarginCss(paperSize, orientation);
   styleEl.setAttribute('data-print-orientation', `${paperSize}-${orientation}`);
   styleEl.textContent = `@media print { @page { size: ${getPageSizeCss(paperSize, orientation)}; margin: ${margin}; } }`;
   document.head.appendChild(styleEl);
@@ -132,6 +138,10 @@ async function buildStandalonePrintableHtml(
   );
 
   const existingCss = collectPrintStylesCss();
+  const isA4Portrait = paperSize === 'A4' && orientation === 'portrait';
+  const pageMarginCss = getPageMarginCss(paperSize, orientation);
+  const sheetMaxWidth = isA4Portrait ? '210mm' : '1120px';
+  const sheetPadding = isA4Portrait ? '12mm 14mm' : '24px';
 
   return `<!doctype html>
 <html lang="id">
@@ -143,7 +153,7 @@ async function buildStandalonePrintableHtml(
     ${existingCss}
     @page {
       size: ${getPageSizeCss(paperSize, orientation)};
-      margin: ${paperSize === 'F4' ? '8mm 10mm' : '10mm 12mm'};
+      margin: ${pageMarginCss};
     }
     body {
       background: #f1f5f9;
@@ -153,7 +163,7 @@ async function buildStandalonePrintableHtml(
       padding: 20px;
     }
     .standalone-toolbar {
-      max-width: 1120px;
+      max-width: ${sheetMaxWidth};
       margin: 0 auto 16px auto;
       display: flex;
       align-items: center;
@@ -175,10 +185,12 @@ async function buildStandalonePrintableHtml(
       cursor: pointer;
     }
     .standalone-sheet {
-      max-width: 1120px;
+      width: 100%;
+      max-width: ${sheetMaxWidth};
+      box-sizing: border-box;
       margin: 0 auto;
       background: #ffffff;
-      padding: 24px;
+      padding: ${sheetPadding};
       border-radius: 10px;
       border: 1px solid #cbd5e1;
     }
@@ -423,7 +435,11 @@ export const PrintProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
             <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
               <div
-                className="print-fallback-preview mx-auto max-w-[1060px] rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+                className={`print-fallback-preview mx-auto w-full rounded-lg border border-slate-200 bg-white shadow-sm ${
+                  fallbackState.paperSize === 'A4' && fallbackState.orientation === 'portrait'
+                    ? 'max-w-[210mm] px-6 py-6 sm:px-[14mm] sm:py-[12mm]'
+                    : 'max-w-[1060px] p-6'
+                }`}
                 dangerouslySetInnerHTML={{ __html: fallbackState.previewHtml }}
               />
             </div>

@@ -12,6 +12,7 @@ import {
   buildAssistPrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeModulMarkdown,
   type ModulAssistRequestBody,
   type ModulRequestBody,
 } from './src/utils/modulPrompts.ts';
@@ -131,8 +132,8 @@ async function createApp() {
     }
   );
 
-  app.get('/api/health', (_req, res) => {
-    res.json({
+  app.get(['/api/health', '/health', '/_ah/health'], (_req, res) => {
+    res.status(200).json({
       ok: true,
       status: 'ready',
       hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
@@ -234,7 +235,7 @@ async function createApp() {
       !body.alokasiWaktu?.trim()
     ) {
       res.status(400).json({
-        error: 'Lengkapi Nama Penyusun, Nama Sekolah, Mata Pelajaran, Topik Materi, dan Alokasi Waktu terlebih dahulu.',
+        error: 'Lengkapi Nama Guru, Nama Sekolah, Mata Pelajaran, Topik Materi, dan Alokasi Waktu terlebih dahulu.',
       });
       return;
     }
@@ -415,7 +416,7 @@ async function createApp() {
           });
           return;
         }
-        res.json({ markdown: markdownText });
+        res.json({ markdown: sanitizeModulMarkdown(markdownText) });
       } catch (err) {
         if (!clientDisconnected) {
           console.error('[generate-modul] error:', err);
@@ -481,12 +482,13 @@ async function createApp() {
   });
 
   const distDir = path.resolve(__dirname, 'dist');
+  const indexHtmlPath = path.join(distDir, 'index.html');
   const isDevScript =
     process.env.npm_lifecycle_event === 'dev' ||
     process.argv.some((arg) => arg.includes('tsx'));
   const isProd =
     process.env.NODE_ENV === 'production' ||
-    (!isDevScript && fs.existsSync(path.join(distDir, 'index.html')));
+    (!isDevScript && fs.existsSync(indexHtmlPath));
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -495,17 +497,54 @@ async function createApp() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else if (fs.existsSync(distDir)) {
-    app.use(express.static(distDir));
+  } else if (fs.existsSync(indexHtmlPath)) {
+    const noCachePaths = new Set([
+      '/index.html',
+      '/sw.js',
+      '/registerSW.js',
+      '/manifest.webmanifest',
+      '/version.json',
+    ]);
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const relPath = '/' + path.relative(distDir, filePath).replace(/\\/g, '/');
+          if (noCachePaths.has(relPath)) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.sendFile(indexHtmlPath);
+    });
+  } else {
+    console.warn(`[server] Production mode active, but build output not found at ${indexHtmlPath}`);
+    app.get('*', (_req, res) => {
+      res.status(503).send('Application build output is not available yet.');
     });
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
+  const server = app.listen(port, '0.0.0.0', () => {
     console.log(`SI-NYIUR server listening on http://0.0.0.0:${port}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] Received ${signal}, closing HTTP server...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 createApp().catch((err) => {
