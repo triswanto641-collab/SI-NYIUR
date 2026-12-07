@@ -13,6 +13,7 @@ import { saveRaporGradesBatchInFirestore } from '../../services/firestoreService
 import {
   buildRaporGradeDocId,
   composeRaporCompetenceDescription,
+  getTingkatFromClassName,
   type ClassName,
   type RaporFase,
   type RaporGradeRecord,
@@ -195,6 +196,10 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
   const hydratedContextRef = useRef<string>('');
   const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
 
+  const activeTingkat = useMemo(
+    () => getTingkatFromClassName(activeClass, activeFase),
+    [activeClass, activeFase]
+  );
   const kkm = tpConfig?.kkm ?? 75;
   const tpItems = useMemo(() => tpConfig?.tpItems || [], [tpConfig]);
 
@@ -653,7 +658,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
               <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
                 Belum ada Tujuan Pembelajaran (TP) yang tersimpan untuk{' '}
-                <strong>{selectedSubject}</strong> ({activeFase}, Semester {semester}). Anda tetap bisa mengisi Nilai &amp; Deskripsi manual atau atur TP terlebih dahulu.
+                <strong>{selectedSubject}</strong> ({activeTingkat} / {activeFase}, Semester {semester}). Anda tetap bisa mengisi Nilai &amp; Deskripsi manual atau atur TP terlebih dahulu.
               </span>
             </div>
             <button
@@ -735,17 +740,17 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] border-collapse text-sm">
+            <table className="w-full min-w-[1000px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <th className="w-12 px-3 py-3 text-center">No</th>
                   <th className="w-48 px-3 py-3 text-left">Nama Siswa</th>
                   <th className="w-32 px-3 py-3 text-left">NISN / NIS</th>
                   <th className="w-28 px-3 py-3 text-center">Nilai Rapor</th>
-                  <th className="w-56 px-3 py-3 text-left">
+                  <th className="w-44 px-3 py-3 text-left">
                     TP yang Diukur &amp; Tercapai Optimal
                   </th>
-                  <th className="w-56 px-3 py-3 text-left">
+                  <th className="w-44 px-3 py-3 text-left">
                     TP yang Diukur &amp; Perlu Peningkatan
                   </th>
                   <th className="min-w-[260px] px-3 py-3 text-left">
@@ -812,29 +817,26 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                         {tpItems.length === 0 ? (
                           <span className="text-xs text-slate-400">Belum ada TP</span>
                         ) : (
-                          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                          <div className="flex flex-wrap gap-1.5">
                             {tpItems.map((tp, tpIdx) => {
                               const checked = draft.optimalTpIds.includes(tp.id);
                               return (
                                 <label
                                   key={tp.id}
-                                  title={tp.description}
-                                  className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                                  title={`TP ${tpIdx + 1}: ${tp.description}`}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold transition-colors ${
                                     checked
-                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                                   }`}
                                 >
                                   <input
                                     type="checkbox"
                                     checked={checked}
                                     onChange={() => handleToggleTp(stu.id, tp.id, 'optimal')}
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                                    className="h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                                   />
-                                  <span className="line-clamp-2 leading-snug">
-                                    <strong className="font-mono">TP {tpIdx + 1}:</strong>{' '}
-                                    {tp.description}
-                                  </span>
+                                  <span className="font-mono whitespace-nowrap">TP {tpIdx + 1}</span>
                                 </label>
                               );
                             })}
@@ -845,17 +847,17 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                         {tpItems.length === 0 ? (
                           <span className="text-xs text-slate-400">Belum ada TP</span>
                         ) : (
-                          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                          <div className="flex flex-wrap gap-1.5">
                             {tpItems.map((tp, tpIdx) => {
                               const checked = draft.improvementTpIds.includes(tp.id);
                               return (
                                 <label
                                   key={tp.id}
-                                  title={tp.description}
-                                  className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                                  title={`TP ${tpIdx + 1}: ${tp.description}`}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold transition-colors ${
                                     checked
-                                      ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                                   }`}
                                 >
                                   <input
@@ -864,12 +866,9 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                                     onChange={() =>
                                       handleToggleTp(stu.id, tp.id, 'improvement')
                                     }
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                                    className="h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                                   />
-                                  <span className="line-clamp-2 leading-snug">
-                                    <strong className="font-mono">TP {tpIdx + 1}:</strong>{' '}
-                                    {tp.description}
-                                  </span>
+                                  <span className="font-mono whitespace-nowrap">TP {tpIdx + 1}</span>
                                 </label>
                               );
                             })}

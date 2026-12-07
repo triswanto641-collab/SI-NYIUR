@@ -705,13 +705,14 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'schoolId', 'academicYear', 'semester', 'fase',
+          'schoolId', 'academicYear', 'semester', 'tingkat', 'fase',
           'baseSubject', 'seniBranch', 'subjectName', 'kkm', 'tpItems',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
         && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
         && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && (!('tingkat' in data) || (data.tingkat is string && data.tingkat.size() >= 1 && data.tingkat.size() <= 30))
         && isValidRaporFase(data.fase)
         && data.baseSubject is string && data.baseSubject.size() >= 1 && data.baseSubject.size() <= 100
         && data.seniBranch is string && data.seniBranch.size() <= 40 && data.seniBranch in ['', 'Seni Musik', 'Seni Rupa', 'Seni Teater', 'Seni Tari']
@@ -780,6 +781,9 @@ service cloud.firestore {
           'schoolId', 'academicYear', 'semester', 'className',
           'studentId', 'studentName', 'nis', 'nisn',
           'sick', 'permission', 'absent', 'extracurriculars', 'homeroomNote',
+          'heightCm', 'weightKg',
+          'healthHearing', 'healthVision', 'healthDental',
+          'achievementAcademic', 'achievementSports', 'achievementArts',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -796,6 +800,14 @@ service cloud.firestore {
         && data.extracurriculars is list && data.extracurriculars.size() <= 5
         && (data.extracurriculars.size() == 0 || isValidRaporEkskulItem(data.extracurriculars[0]))
         && data.homeroomNote is string && data.homeroomNote.size() <= 1500
+        && (!('heightCm' in data) || (data.heightCm is string && data.heightCm.size() <= 20))
+        && (!('weightKg' in data) || (data.weightKg is string && data.weightKg.size() <= 20))
+        && (!('healthHearing' in data) || (data.healthHearing is string && data.healthHearing.size() <= 80))
+        && (!('healthVision' in data) || (data.healthVision is string && data.healthVision.size() <= 80))
+        && (!('healthDental' in data) || (data.healthDental is string && data.healthDental.size() <= 80))
+        && (!('achievementAcademic' in data) || (data.achievementAcademic is string && data.achievementAcademic.size() <= 160))
+        && (!('achievementSports' in data) || (data.achievementSports is string && data.achievementSports.size() <= 160))
+        && (!('achievementArts' in data) || (data.achievementArts is string && data.achievementArts.size() <= 160))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && isValidId(data.updatedBy)
@@ -1642,7 +1654,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || incoming().diff(existing()).affectedKeys().hasOnly([
-            'baseSubject', 'seniBranch', 'kkm', 'tpItems', 'updatedBy', 'updatedAt'
+            'tingkat', 'baseSubject', 'seniBranch', 'kkm', 'tpItems', 'updatedBy', 'updatedAt'
           ])
         );
 
@@ -1718,6 +1730,9 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'className', 'studentName', 'nis', 'nisn',
             'sick', 'permission', 'absent', 'extracurriculars', 'homeroomNote',
+            'heightCm', 'weightKg',
+            'healthHearing', 'healthVision', 'healthDental',
+            'achievementAcademic', 'achievementSports', 'achievementArts',
             'updatedBy', 'updatedAt'
           ])
         )

@@ -2,11 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
   Edit3,
-  FileText,
   Loader2,
   Lock,
   Plus,
@@ -20,10 +17,11 @@ import {
   deleteKokurikulerActivityInFirestore,
   deleteKokurikulerRecordInFirestore,
   saveKokurikulerActivityInFirestore,
-  saveKokurikulerRecordInFirestore,
+  saveKokurikulerRecordsBatchInFirestore,
   toggleKokurikulerActivityStatusInFirestore,
 } from '../../services/firestoreService';
 import {
+  composeKokurikulerNarrative,
   findKokurikulerPresetCategory,
   KOKURIKULER_PRESET_CATEGORIES,
   PROFIL_LULUSAN_DIMENSI,
@@ -35,7 +33,10 @@ import {
   type SchoolSettings,
   type Student,
 } from '../../types';
-import { callKokurikulerNarrativeApi } from '../../utils/modulApi';
+import {
+  callKokurikulerBatchNarrativeApi,
+  callKokurikulerNarrativeApi,
+} from '../../utils/modulApi';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
@@ -55,7 +56,24 @@ interface KokurikulerSectionProps {
   uid: string;
 }
 
-const PRESET_ACTIVATE_PREFIX = '__preset__:';
+interface StudentKokurikulerDraft {
+  activityId: string;
+  activityName: string;
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
+  narrative: string;
+}
+
+const SHORT_DIMENSI_LABELS: Record<string, string> = {
+  'Keimanan dan Ketakwaan terhadap Tuhan YME': 'Keimanan & Ketakwaan',
+  Kewargaan: 'Kewargaan',
+  'Penalaran Kritis': 'Penalaran Kritis',
+  Kreativitas: 'Kreativitas',
+  Kolaborasi: 'Kolaborasi',
+  Kemandirian: 'Kemandirian',
+  Kesehatan: 'Kesehatan',
+  Komunikasi: 'Komunikasi',
+};
 
 function normalizeActivityKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -66,6 +84,22 @@ function matchesPresetItem(activityName: string, item: KokurikulerPresetItem): b
   const labelKey = normalizeActivityKey(item.label);
   const nameKey = normalizeActivityKey(item.name);
   return clean === labelKey || clean === nameKey || clean.startsWith(`${nameKey}:`);
+}
+
+function isPresetActivity(activityName: string): boolean {
+  return KOKURIKULER_PRESET_CATEGORIES.some((group) =>
+    group.items.some((item) => matchesPresetItem(activityName, item))
+  );
+}
+
+function makeEmptyStudentDraft(activityId = '', activityName = ''): StudentKokurikulerDraft {
+  return {
+    activityId,
+    activityName,
+    strengthenedDimensions: [],
+    needsStrengtheningDimensions: [],
+    narrative: '',
+  };
 }
 
 export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
@@ -86,33 +120,31 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
   const [innerTab, setInnerTab] = useState<KokurikulerSubTab>('kegiatan');
 
-  // ==================== TAB A: DAFTAR KEGIATAN KOKURIKULER ====================
-  const [selectedPresetValue, setSelectedPresetValue] = useState<string>('');
-  const [activityNameInput, setActivityNameInput] = useState('');
-  const [activityActiveInput, setActivityActiveInput] = useState(true);
-  const [editingActivity, setEditingActivity] = useState<KokurikulerActivity | null>(null);
-  const [savingActivity, setSavingActivity] = useState(false);
-  const [addingPresetLabel, setAddingPresetLabel] = useState<string | null>(null);
-  const [bulkAddingPresets, setBulkAddingPresets] = useState(false);
-  const [showPresetCatalog, setShowPresetCatalog] = useState(true);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  // ==================== TAB 1: PILIH KEGIATAN ====================
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [customActivityInput, setCustomActivityInput] = useState('');
+  const [editingCustomActivity, setEditingCustomActivity] =
+    useState<KokurikulerActivity | null>(null);
+  const [savingCustomActivity, setSavingCustomActivity] = useState(false);
 
-  // ==================== TAB B: INPUT DESKRIPSI KOKURIKULER MURID ====================
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  // ==================== TAB 2: INPUT NILAI MURID (BATCH KELAS) ====================
   const [selectedActivityId, setSelectedActivityId] = useState<string>('');
-  const [strengthenedDims, setStrengthenedDims] = useState<string[]>([]);
-  const [needsStrengtheningDims, setNeedsStrengtheningDims] = useState<string[]>([]);
-  const [narrativeInput, setNarrativeInput] = useState<string>('');
-  const [generatingNarrative, setGeneratingNarrative] = useState(false);
-  const [narrativeError, setNarrativeError] = useState<string | null>(null);
-  const [savingRecord, setSavingRecord] = useState(false);
-  const [activatingTabBActivity, setActivatingTabBActivity] = useState(false);
+  const [draftsByStudent, setDraftsByStudent] = useState<
+    Record<string, StudentKokurikulerDraft>
+  >({});
+  const [generatingBatchAi, setGeneratingBatchAi] = useState(false);
+  const [generatingSingleStudentId, setGeneratingSingleStudentId] = useState<string | null>(
+    null
+  );
+  const [savingBatch, setSavingBatch] = useState(false);
 
-  const narrativeAbortRef = useRef<AbortController | null>(null);
+  const hydratedContextRef = useRef<string>('');
+  const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
+  const aiAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
-      narrativeAbortRef.current?.abort();
+      aiAbortRef.current?.abort();
     };
   }, []);
 
@@ -137,15 +169,10 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     [sortedActivities]
   );
 
-  // Presets that do not yet exist in activities (respecting deactivated presets in Tab A)
-  const unregisteredPresetCategories = useMemo(() => {
-    return KOKURIKULER_PRESET_CATEGORIES.map((cat) => ({
-      ...cat,
-      items: cat.items.filter(
-        (item) => !sortedActivities.some((act) => matchesPresetItem(act.name, item))
-      ),
-    })).filter((cat) => cat.items.length > 0);
-  }, [sortedActivities]);
+  const customActivities = useMemo(
+    () => sortedActivities.filter((a) => !isPresetActivity(a.name)),
+    [sortedActivities]
+  );
 
   const groupedActiveActivities = useMemo(() => {
     const groups: Array<{ category: string; items: KokurikulerActivity[] }> =
@@ -167,10 +194,25 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
     const populated = groups.filter((g) => g.items.length > 0);
     if (otherItems.length > 0) {
-      populated.push({ category: 'Kegiatan Kokurikuler Lainnya', items: otherItems });
+      populated.push({ category: 'Kegiatan Kokurikuler Kustom', items: otherItems });
     }
     return populated;
   }, [activeActivities]);
+
+  useEffect(() => {
+    if (activeActivities.length === 0) {
+      setSelectedActivityId('');
+      return;
+    }
+    if (!activeActivities.some((a) => a.id === selectedActivityId)) {
+      setSelectedActivityId(activeActivities[0].id);
+    }
+  }, [activeActivities, selectedActivityId]);
+
+  const activeSelectedActivity = useMemo(
+    () => activeActivities.find((a) => a.id === selectedActivityId) || null,
+    [activeActivities, selectedActivityId]
+  );
 
   const classStudents = useMemo(
     () => allStudents.filter((s) => s.className === activeClass),
@@ -191,190 +233,159 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     return map;
   }, [records, academicYear, semester, activeClass]);
 
-  // Keep selectedStudentId valid when activeClass changes
+  // Hydrate batch drafts when class/period changes, preserving dirty student rows across Firestore snapshots
   useEffect(() => {
-    if (classStudents.length === 0) {
-      setSelectedStudentId('');
-      return;
-    }
-    if (!classStudents.some((s) => s.id === selectedStudentId)) {
-      setSelectedStudentId(classStudents[0].id);
-    }
-  }, [classStudents, selectedStudentId]);
-
-  const selectedStudent = useMemo(
-    () => classStudents.find((s) => s.id === selectedStudentId) || null,
-    [classStudents, selectedStudentId]
-  );
-
-  // Hydrate Tab B form whenever student, semester, academicYear, or saved record changes
-  useEffect(() => {
-    setNarrativeError(null);
-    if (!selectedStudentId) {
-      setSelectedActivityId(activeActivities[0]?.id || '');
-      setStrengthenedDims([]);
-      setNeedsStrengtheningDims([]);
-      setNarrativeInput('');
-      return;
-    }
-    const existing = savedRecordByStudentId[selectedStudentId];
-    if (existing) {
-      const matchedAct = activeActivities.find(
-        (a) => a.id === existing.activityId || a.name === existing.activityName
-      );
-      setSelectedActivityId(matchedAct?.id || existing.activityId || activeActivities[0]?.id || '');
-      setStrengthenedDims(existing.strengthenedDimensions || []);
-      setNeedsStrengtheningDims(existing.needsStrengtheningDimensions || []);
-      setNarrativeInput(existing.narrative || '');
-    } else {
-      setSelectedActivityId((prev) =>
-        activeActivities.some((a) => a.id === prev) ? prev : activeActivities[0]?.id || ''
-      );
-      setStrengthenedDims([]);
-      setNeedsStrengtheningDims([]);
-      setNarrativeInput('');
-    }
-  }, [selectedStudentId, savedRecordByStudentId, activeActivities]);
-
-  // ==================== HANDLERS: TAB A ====================
-
-  const handleResetActivityForm = () => {
-    setEditingActivity(null);
-    setSelectedPresetValue('');
-    setActivityNameInput('');
-    setActivityActiveInput(true);
-  };
-
-  const handlePresetDropdownChange = (val: string) => {
-    setSelectedPresetValue(val);
-    if (val && val !== '__custom__') {
-      setActivityNameInput(val);
-    } else if (val === '__custom__' && !editingActivity) {
-      setActivityNameInput('');
-    }
-  };
-
-  const handleSaveActivity = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = activityNameInput.trim();
-    if (!cleanName) {
-      showToast('Nama Kegiatan Kokurikuler wajib diisi atau dipilih.', 'error');
-      return;
+    const contextKey = `${academicYear}|${semester}|${activeClass}`;
+    const isContextSwitch = hydratedContextRef.current !== contextKey;
+    if (isContextSwitch) {
+      hydratedContextRef.current = contextKey;
+      dirtyStudentIdsRef.current = new Set();
     }
 
-    setSavingActivity(true);
-    try {
-      await saveKokurikulerActivityInFirestore({
-        name: cleanName,
-        isActive: activityActiveInput,
-        orderIndex: editingActivity
-          ? editingActivity.orderIndex
-          : sortedActivities.length + 1,
-        existingActivity: editingActivity || undefined,
-        uid,
+    setDraftsByStudent((prev) => {
+      const next: Record<string, StudentKokurikulerDraft> = {};
+      classStudents.forEach((stu) => {
+        if (!isContextSwitch && dirtyStudentIdsRef.current.has(stu.id) && prev[stu.id]) {
+          next[stu.id] = prev[stu.id];
+          return;
+        }
+        const saved = savedRecordByStudentId[stu.id];
+        if (saved) {
+          next[stu.id] = {
+            activityId: saved.activityId || '',
+            activityName: saved.activityName || '',
+            strengthenedDimensions: saved.strengthenedDimensions || [],
+            needsStrengtheningDimensions: saved.needsStrengtheningDimensions || [],
+            narrative: saved.narrative || '',
+          };
+        } else {
+          next[stu.id] = makeEmptyStudentDraft(
+            activeSelectedActivity?.id || '',
+            activeSelectedActivity?.name || ''
+          );
+        }
       });
-      showToast(
-        editingActivity
-          ? `Kegiatan "${cleanName}" berhasil diperbarui.`
-          : `Kegiatan "${cleanName}" berhasil ditambahkan.`,
-        'success'
-      );
-      handleResetActivityForm();
-    } catch (err) {
-      console.error('Save Kokurikuler activity error:', err);
-      showToast('Gagal menyimpan kegiatan kokurikuler.', 'error');
-    } finally {
-      setSavingActivity(false);
-    }
-  };
+      return next;
+    });
+  }, [
+    classStudents,
+    savedRecordByStudentId,
+    academicYear,
+    semester,
+    activeClass,
+    activeSelectedActivity,
+  ]);
 
-  const handleQuickAddPreset = async (item: KokurikulerPresetItem) => {
-    if (sortedActivities.some((act) => matchesPresetItem(act.name, item))) {
-      showToast(`Kegiatan "${item.name}" sudah ada di daftar.`, 'info');
-      return;
-    }
-    setAddingPresetLabel(item.label);
-    try {
-      await saveKokurikulerActivityInFirestore({
-        name: item.label,
-        isActive: true,
-        orderIndex: sortedActivities.length + 1,
-        uid,
-      });
-      showToast(`Kegiatan "${item.name}" ditambahkan dan diaktifkan.`, 'success');
-    } catch (err) {
-      console.error('Quick add Kokurikuler preset error:', err);
-      showToast('Gagal menambahkan pilihan kegiatan kokurikuler.', 'error');
-    } finally {
-      setAddingPresetLabel(null);
-    }
-  };
+  // ==================== HANDLERS TAB 1: PILIH KEGIATAN ====================
+  const findActivityForPreset = (item: KokurikulerPresetItem): KokurikulerActivity | undefined =>
+    sortedActivities.find((act) => matchesPresetItem(act.name, item));
 
-  const handleBulkAddMissingPresets = async () => {
-    const missingItems = unregisteredPresetCategories.flatMap((c) => c.items);
-    if (missingItems.length === 0) {
-      showToast('Seluruh 16 pilihan kegiatan kokurikuler sudah terdaftar.', 'info');
-      return;
-    }
-    setBulkAddingPresets(true);
+  const handleTogglePresetCard = async (item: KokurikulerPresetItem) => {
+    const existing = findActivityForPreset(item);
+    setTogglingKey(item.label);
     try {
-      let nextOrder = sortedActivities.length + 1;
-      for (const item of missingItems) {
+      if (existing) {
+        await toggleKokurikulerActivityStatusInFirestore({
+          activity: existing,
+          isActive: !existing.isActive,
+          uid,
+        });
+        showToast(
+          !existing.isActive
+            ? `"${item.name}" diaktifkan.`
+            : `"${item.name}" dinonaktifkan.`,
+          'success'
+        );
+      } else {
         await saveKokurikulerActivityInFirestore({
           name: item.label,
           isActive: true,
-          orderIndex: nextOrder++,
+          orderIndex: sortedActivities.length,
           uid,
         });
+        showToast(`"${item.name}" ditambahkan & diaktifkan.`, 'success');
       }
-      showToast(`${missingItems.length} kegiatan kokurikuler berhasil ditambahkan & diaktifkan.`, 'success');
     } catch (err) {
-      console.error('Bulk add Kokurikuler presets error:', err);
-      showToast('Sebagian kegiatan gagal ditambahkan. Silakan coba kembali.', 'error');
+      console.error('Toggle preset kokurikuler error:', err);
+      showToast('Gagal mengubah status kegiatan kokurikuler.', 'error');
     } finally {
-      setBulkAddingPresets(false);
+      setTogglingKey(null);
     }
   };
 
-  const handleEditActivity = (act: KokurikulerActivity) => {
-    setEditingActivity(act);
-    setSelectedPresetValue(
-      KOKURIKULER_PRESET_CATEGORIES.some((c) => c.items.some((i) => i.label === act.name))
-        ? act.name
-        : '__custom__'
-    );
-    setActivityNameInput(act.name);
-    setActivityActiveInput(act.isActive);
-  };
-
-  const handleToggleActivityStatus = async (act: KokurikulerActivity) => {
-    setTogglingId(act.id);
+  const handleToggleExistingActivity = async (activity: KokurikulerActivity) => {
+    setTogglingKey(activity.id);
     try {
-      const nextStatus = !act.isActive;
       await toggleKokurikulerActivityStatusInFirestore({
-        activity: act,
-        isActive: nextStatus,
+        activity,
+        isActive: !activity.isActive,
         uid,
       });
       showToast(
-        `Status "${act.name}" diubah menjadi ${nextStatus ? 'Aktif' : 'Tidak Aktif'}.`,
+        !activity.isActive
+          ? `"${activity.name}" diaktifkan.`
+          : `"${activity.name}" dinonaktifkan.`,
         'success'
       );
     } catch (err) {
-      console.error('Toggle Kokurikuler status error:', err);
+      console.error('Toggle custom activity error:', err);
       showToast('Gagal memperbarui status kegiatan.', 'error');
     } finally {
-      setTogglingId(null);
+      setTogglingKey(null);
     }
   };
 
-  const handleConfirmDeleteActivity = (act: KokurikulerActivity) => {
+  const handleSaveCustomActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = customActivityInput.trim();
+    if (!clean) {
+      showToast('Tuliskan nama kegiatan kokurikuler terlebih dahulu.', 'error');
+      return;
+    }
+
+    const duplicate = sortedActivities.find(
+      (a) =>
+        normalizeActivityKey(a.name) === normalizeActivityKey(clean) &&
+        a.id !== editingCustomActivity?.id
+    );
+    if (duplicate) {
+      showToast('Kegiatan kokurikuler dengan nama tersebut sudah ada.', 'info');
+      return;
+    }
+
+    setSavingCustomActivity(true);
+    try {
+      await saveKokurikulerActivityInFirestore({
+        name: clean,
+        isActive: editingCustomActivity ? editingCustomActivity.isActive : true,
+        orderIndex: editingCustomActivity?.orderIndex ?? sortedActivities.length,
+        existingActivity: editingCustomActivity || undefined,
+        uid,
+      });
+      showToast(
+        editingCustomActivity
+          ? `Kegiatan "${clean}" diperbarui.`
+          : `Kegiatan "${clean}" ditambahkan & aktif.`,
+        'success'
+      );
+      setCustomActivityInput('');
+      setEditingCustomActivity(null);
+    } catch (err) {
+      console.error('Save custom kokurikuler activity error:', err);
+      showToast('Gagal menyimpan kegiatan kokurikuler.', 'error');
+    } finally {
+      setSavingCustomActivity(false);
+    }
+  };
+
+  const handleDeleteCustomActivity = (activity: KokurikulerActivity) => {
     setConfirmState({
       open: true,
       title: 'Hapus Kegiatan Kokurikuler',
       message: (
         <span>
-          Hapus kegiatan <strong>{act.name}</strong> dari daftar kegiatan kokurikuler? Data deskripsi murid yang sudah tersimpan tidak ikut terhapus.
+          Hapus kegiatan <strong>{activity.name}</strong> dari daftar? Data deskripsi
+          murid yang sudah tersimpan tidak akan ikut terhapus.
         </span>
       ),
       buttons: [
@@ -389,13 +400,14 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
           onClick: async () => {
             setConfirmState((p) => ({ ...p, open: false }));
             try {
-              await deleteKokurikulerActivityInFirestore(act.id);
-              if (editingActivity?.id === act.id) {
-                handleResetActivityForm();
+              await deleteKokurikulerActivityInFirestore(activity.id);
+              if (editingCustomActivity?.id === activity.id) {
+                setEditingCustomActivity(null);
+                setCustomActivityInput('');
               }
-              showToast(`Kegiatan "${act.name}" berhasil dihapus.`, 'success');
+              showToast(`Kegiatan "${activity.name}" dihapus.`, 'success');
             } catch (err) {
-              console.error('Delete Kokurikuler activity error:', err);
+              console.error('Delete kokurikuler activity error:', err);
               showToast('Gagal menghapus kegiatan kokurikuler.', 'error');
             }
           },
@@ -404,194 +416,294 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     });
   };
 
-  // ==================== HANDLERS: TAB B ====================
+  // ==================== HANDLERS TAB 2: TRI-STATE PILLS & BATCH AI/SAVE ====================
+  const handleCycleDimension = (studentId: string, dimensi: string) => {
+    dirtyStudentIdsRef.current.add(studentId);
+    setDraftsByStudent((prev) => {
+      const current =
+        prev[studentId] ||
+        makeEmptyStudentDraft(
+          activeSelectedActivity?.id || '',
+          activeSelectedActivity?.name || ''
+        );
 
-  const handleSelectActivityInTabB = async (val: string) => {
-    if (!val.startsWith(PRESET_ACTIVATE_PREFIX)) {
-      setSelectedActivityId(val);
-      return;
-    }
+      const isStrong = current.strengthenedDimensions.includes(dimensi);
+      const isWeak = current.needsStrengtheningDimensions.includes(dimensi);
 
-    const presetLabel = val.slice(PRESET_ACTIVATE_PREFIX.length);
-    const existing = sortedActivities.find(
-      (a) => normalizeActivityKey(a.name) === normalizeActivityKey(presetLabel)
-    );
-    if (existing) {
-      setSelectedActivityId(existing.id);
-      return;
-    }
+      let nextStrong = current.strengthenedDimensions.filter((d) => d !== dimensi);
+      let nextWeak = current.needsStrengtheningDimensions.filter((d) => d !== dimensi);
 
-    setActivatingTabBActivity(true);
-    try {
-      const savedId = await saveKokurikulerActivityInFirestore({
-        name: presetLabel,
-        isActive: true,
-        orderIndex: sortedActivities.length + 1,
-        uid,
-      });
-      setSelectedActivityId(savedId);
-      showToast(`Kegiatan "${presetLabel}" otomatis diaktifkan dan dipilih.`, 'success');
-    } catch (err) {
-      console.error('Activate Kokurikuler preset in Tab B error:', err);
-      showToast('Gagal mengaktifkan pilihan kegiatan kokurikuler.', 'error');
-    } finally {
-      setActivatingTabBActivity(false);
-    }
+      if (!isStrong && !isWeak) {
+        // Click 1: Neutral -> Green (Sudah Diperkuat)
+        nextStrong = [...nextStrong, dimensi];
+      } else if (isStrong) {
+        // Click 2: Green -> Yellow (Perlu Penguatan)
+        nextWeak = [...nextWeak, dimensi];
+      }
+      // Click 3: Yellow -> Gray (Unselected)
+
+      return {
+        ...prev,
+        [studentId]: {
+          ...current,
+          activityId: activeSelectedActivity?.id || current.activityId,
+          activityName: activeSelectedActivity?.name || current.activityName,
+          strengthenedDimensions: nextStrong,
+          needsStrengtheningDimensions: nextWeak,
+        },
+      };
+    });
   };
 
-  const handleToggleDimension = (
-    dimension: string,
-    category: 'strengthened' | 'needs_strengthening'
-  ) => {
-    if (category === 'strengthened') {
-      setStrengthenedDims((prev) =>
-        prev.includes(dimension) ? prev.filter((d) => d !== dimension) : [...prev, dimension]
-      );
-      setNeedsStrengtheningDims((prev) => prev.filter((d) => d !== dimension));
-    } else {
-      setNeedsStrengtheningDims((prev) =>
-        prev.includes(dimension) ? prev.filter((d) => d !== dimension) : [...prev, dimension]
-      );
-      setStrengthenedDims((prev) => prev.filter((d) => d !== dimension));
-    }
+  const handleNarrativeChange = (studentId: string, narrative: string) => {
+    dirtyStudentIdsRef.current.add(studentId);
+    setDraftsByStudent((prev) => {
+      const current =
+        prev[studentId] ||
+        makeEmptyStudentDraft(
+          activeSelectedActivity?.id || '',
+          activeSelectedActivity?.name || ''
+        );
+      return {
+        ...prev,
+        [studentId]: {
+          ...current,
+          narrative,
+        },
+      };
+    });
   };
 
-  const resolvedSelectedActivityName = useMemo(() => {
-    const foundActive = activeActivities.find((a) => a.id === selectedActivityId);
-    if (foundActive) return foundActive.name;
-    const foundAny = sortedActivities.find((a) => a.id === selectedActivityId);
-    if (foundAny) return foundAny.name;
-    const existingRec = selectedStudentId ? savedRecordByStudentId[selectedStudentId] : undefined;
-    return existingRec?.activityName || '';
-  }, [activeActivities, sortedActivities, selectedActivityId, selectedStudentId, savedRecordByStudentId]);
-
-  const handleGenerateNarrative = async () => {
-    if (!selectedStudent) {
-      showToast('Pilih nama murid terlebih dahulu.', 'error');
-      return;
-    }
-    if (!resolvedSelectedActivityName) {
+  const handleGenerateAllAiNarratives = async () => {
+    if (!activeSelectedActivity) {
       showToast(
-        'Pilih Kegiatan Kokurikuler yang berstatus Aktif terlebih dahulu.',
-        'error'
-      );
-      return;
-    }
-    if (strengthenedDims.length === 0 && needsStrengtheningDims.length === 0) {
-      showToast(
-        'Pilih minimal satu dimensi Profil Lulusan (Sudah Diperkuat atau Perlu Penguatan).',
+        'Aktifkan minimal satu Kegiatan Kokurikuler terlebih dahulu pada tab 1. Pilih Kegiatan.',
         'error'
       );
       return;
     }
 
-    narrativeAbortRef.current?.abort();
+    const targets = classStudents
+      .map((stu) => {
+        const d = draftsByStudent[stu.id];
+        return {
+          stu,
+          strengthened: d?.strengthenedDimensions || [],
+          needsStrengthening: d?.needsStrengtheningDimensions || [],
+        };
+      })
+      .filter(
+        (item) => item.strengthened.length > 0 || item.needsStrengthening.length > 0
+      );
+
+    if (targets.length === 0) {
+      showToast(
+        'Pilih minimal 1 dimensi Profil Lulusan pada siswa terlebih dahulu sebelum membuat narasi AI.',
+        'info'
+      );
+      return;
+    }
+
+    aiAbortRef.current?.abort();
     const controller = new AbortController();
-    narrativeAbortRef.current = controller;
+    aiAbortRef.current = controller;
 
-    setNarrativeError(null);
-    setGeneratingNarrative(true);
+    setGeneratingBatchAi(true);
     try {
-      const result = await callKokurikulerNarrativeApi(
+      const result = await callKokurikulerBatchNarrativeApi(
         {
-          studentName: selectedStudent.name,
           className: activeClass,
           semester,
           academicYear,
-          activityName: resolvedSelectedActivityName,
-          strengthenedDimensions: strengthenedDims,
-          needsStrengtheningDimensions: needsStrengtheningDims,
+          activityName: activeSelectedActivity.name,
+          students: targets.map((t) => ({
+            studentId: t.stu.id,
+            studentName: t.stu.name,
+            strengthenedDimensions: t.strengthened,
+            needsStrengtheningDimensions: t.needsStrengthening,
+          })),
         },
         controller.signal
       );
 
-      setNarrativeInput(result.narrative);
+      const narrativeMap = new Map<string, string>();
+      result.items.forEach((item) => {
+        if (item.studentId && item.narrative.trim()) {
+          narrativeMap.set(item.studentId, item.narrative.trim());
+        }
+      });
+
+      setDraftsByStudent((prev) => {
+        const next = { ...prev };
+        targets.forEach(({ stu, strengthened, needsStrengthening }) => {
+          dirtyStudentIdsRef.current.add(stu.id);
+          const aiText =
+            narrativeMap.get(stu.id) ||
+            composeKokurikulerNarrative({
+              studentName: stu.name,
+              activityName: activeSelectedActivity.name,
+              strengthenedDimensions: strengthened,
+              needsStrengtheningDimensions: needsStrengthening,
+            });
+          const cur =
+            next[stu.id] ||
+            makeEmptyStudentDraft(
+              activeSelectedActivity.id,
+              activeSelectedActivity.name
+            );
+          next[stu.id] = {
+            ...cur,
+            activityId: activeSelectedActivity.id,
+            activityName: activeSelectedActivity.name,
+            narrative: aiText,
+          };
+        });
+        return next;
+      });
+
       showToast(
-        'Narasi deskripsi kokurikuler berhasil disusun menggunakan Gemini AI. Anda dapat mengeditnya sebelum menyimpan.',
+        `Narasi AI selesai dibuat untuk ${targets.length} siswa di ${activeClass}.`,
         'success'
       );
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return;
-      }
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       const msg =
-        err instanceof Error && err.message
+        err instanceof Error
           ? err.message
-          : 'Gagal menyusun narasi kokurikuler dengan Gemini AI.';
-      setNarrativeError(msg);
+          : 'Gagal menyusun narasi massal dengan Gemini AI.';
       showToast(msg, 'error');
     } finally {
-      if (narrativeAbortRef.current === controller) {
-        narrativeAbortRef.current = null;
-      }
-      setGeneratingNarrative(false);
+      setGeneratingBatchAi(false);
     }
   };
 
-  const handleSaveStudentRecord = async () => {
-    if (!selectedStudent) {
-      showToast('Pilih murid yang akan disimpan datanya.', 'error');
+  const handleGenerateSingleRowAi = async (stu: Student) => {
+    if (!activeSelectedActivity) {
+      showToast('Pilih Kegiatan Kokurikuler yang aktif terlebih dahulu.', 'error');
       return;
     }
-    if (!resolvedSelectedActivityName) {
-      showToast(
-        'Pilih Kegiatan Kokurikuler yang berstatus Aktif terlebih dahulu.',
-        'error'
-      );
-      return;
-    }
-    if (strengthenedDims.length === 0 && needsStrengtheningDims.length === 0) {
-      showToast(
-        'Pilih minimal satu dimensi pada Kategori 1 atau Kategori 2.',
-        'error'
-      );
+    const d = draftsByStudent[stu.id];
+    const strengthened = d?.strengthenedDimensions || [];
+    const needsStrengthening = d?.needsStrengtheningDimensions || [];
+    if (strengthened.length === 0 && needsStrengthening.length === 0) {
+      showToast(`Klik minimal 1 dimensi untuk ${stu.name} terlebih dahulu.`, 'info');
       return;
     }
 
-    const finalNarrative = narrativeInput.trim();
-    if (!finalNarrative) {
-      showToast(
-        'Silakan klik "Buat Narasi Otomatis" atau ketik narasi deskripsi kokurikuler terlebih dahulu.',
-        'error'
-      );
-      return;
-    }
-
-    setSavingRecord(true);
+    setGeneratingSingleStudentId(stu.id);
     try {
-      await saveKokurikulerRecordInFirestore({
+      const result = await callKokurikulerNarrativeApi({
+        studentName: stu.name,
+        className: activeClass,
+        semester,
+        academicYear,
+        activityName: activeSelectedActivity.name,
+        strengthenedDimensions: strengthened,
+        needsStrengtheningDimensions: needsStrengthening,
+      });
+
+      dirtyStudentIdsRef.current.add(stu.id);
+      setDraftsByStudent((prev) => {
+        const cur =
+          prev[stu.id] ||
+          makeEmptyStudentDraft(activeSelectedActivity.id, activeSelectedActivity.name);
+        return {
+          ...prev,
+          [stu.id]: {
+            ...cur,
+            activityId: activeSelectedActivity.id,
+            activityName: activeSelectedActivity.name,
+            narrative: result.narrative,
+          },
+        };
+      });
+      showToast(`Narasi AI untuk ${stu.name} diperbarui.`, 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal membuat narasi AI untuk siswa ini.';
+      showToast(msg, 'error');
+    } finally {
+      setGeneratingSingleStudentId(null);
+    }
+  };
+
+  const handleSaveAllClassData = async () => {
+    if (!activeSelectedActivity) {
+      showToast(
+        'Aktifkan minimal satu Kegiatan Kokurikuler terlebih dahulu pada tab 1. Pilih Kegiatan.',
+        'error'
+      );
+      return;
+    }
+
+    const entries = classStudents
+      .map((stu) => {
+        const d = draftsByStudent[stu.id];
+        if (!d) return null;
+        const hasDims =
+          d.strengthenedDimensions.length > 0 ||
+          d.needsStrengtheningDimensions.length > 0;
+        const hasNarrative = d.narrative.trim().length > 0;
+        if (!hasDims && !hasNarrative) return null;
+
+        const finalNarrative =
+          d.narrative.trim() ||
+          composeKokurikulerNarrative({
+            studentName: stu.name,
+            activityName: activeSelectedActivity.name,
+            strengthenedDimensions: d.strengthenedDimensions,
+            needsStrengtheningDimensions: d.needsStrengtheningDimensions,
+          });
+
+        return {
+          student: stu,
+          activityId: activeSelectedActivity.id,
+          activityName: activeSelectedActivity.name,
+          strengthenedDimensions: d.strengthenedDimensions,
+          needsStrengtheningDimensions: d.needsStrengtheningDimensions,
+          narrative: finalNarrative,
+          existingRecord: savedRecordByStudentId[stu.id],
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    if (entries.length === 0) {
+      showToast(
+        'Belum ada data dimensi atau narasi yang diisi untuk disimpan.',
+        'info'
+      );
+      return;
+    }
+
+    setSavingBatch(true);
+    try {
+      const savedCount = await saveKokurikulerRecordsBatchInFirestore({
         academicYear,
         semester,
         className: activeClass,
-        student: selectedStudent,
-        activityId: selectedActivityId || 'kegiatan',
-        activityName: resolvedSelectedActivityName,
-        strengthenedDimensions: strengthenedDims,
-        needsStrengtheningDimensions: needsStrengtheningDims,
-        narrative: finalNarrative,
-        existingRecord: savedRecordByStudentId[selectedStudent.id],
+        entries,
         uid,
       });
-      setNarrativeInput(finalNarrative);
+      dirtyStudentIdsRef.current = new Set();
       showToast(
-        `Deskripsi Kokurikuler untuk ${selectedStudent.name} berhasil disimpan.`,
+        `${savedCount} data Kokurikuler siswa kelas ${activeClass} berhasil disimpan.`,
         'success'
       );
     } catch (err) {
-      console.error('Save Kokurikuler student record error:', err);
-      showToast('Gagal menyimpan deskripsi kokurikuler murid.', 'error');
+      console.error('Batch save kokurikuler error:', err);
+      showToast('Gagal menyimpan data Kokurikuler kelas. Silakan coba lagi.', 'error');
     } finally {
-      setSavingRecord(false);
+      setSavingBatch(false);
     }
   };
 
-  const handleConfirmDeleteRecord = (rec: KokurikulerStudentRecord) => {
+  const handleDeleteSavedRecord = (stu: Student, record: KokurikulerStudentRecord) => {
     setConfirmState({
       open: true,
-      title: 'Hapus Deskripsi Kokurikuler Murid',
+      title: 'Hapus Data Kokurikuler Murid',
       message: (
         <span>
-          Hapus data kokurikuler milik <strong>{rec.studentName}</strong> ({rec.className}) untuk Semester {semester}?
+          Hapus data Kokurikuler milik <strong>{stu.name}</strong> ({activeClass})?
         </span>
       ),
       buttons: [
@@ -601,16 +713,24 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
           onClick: () => setConfirmState((p) => ({ ...p, open: false })),
         },
         {
-          label: 'Hapus Data',
+          label: 'Hapus',
           variant: 'danger',
           onClick: async () => {
             setConfirmState((p) => ({ ...p, open: false }));
             try {
-              await deleteKokurikulerRecordInFirestore(rec.id);
-              showToast(`Data kokurikuler ${rec.studentName} berhasil dihapus.`, 'success');
+              await deleteKokurikulerRecordInFirestore(record.id);
+              dirtyStudentIdsRef.current.delete(stu.id);
+              setDraftsByStudent((prev) => ({
+                ...prev,
+                [stu.id]: makeEmptyStudentDraft(
+                  activeSelectedActivity?.id || '',
+                  activeSelectedActivity?.name || ''
+                ),
+              }));
+              showToast(`Data Kokurikuler ${stu.name} berhasil dihapus.`, 'success');
             } catch (err) {
-              console.error('Delete Kokurikuler record error:', err);
-              showToast('Gagal menghapus data kokurikuler murid.', 'error');
+              console.error('Delete kokurikuler record error:', err);
+              showToast('Gagal menghapus data Kokurikuler murid.', 'error');
             }
           },
         },
@@ -618,418 +738,376 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     });
   };
 
-  const recordedCountInClass = useMemo(
-    () => Object.keys(savedRecordByStudentId).length,
-    [savedRecordByStudentId]
-  );
+  const readyCount = useMemo(() => {
+    return classStudents.filter((stu) => {
+      const d = draftsByStudent[stu.id];
+      return Boolean(
+        d &&
+          (d.strengthenedDimensions.length > 0 ||
+            d.needsStrengtheningDimensions.length > 0)
+      );
+    }).length;
+  }, [classStudents, draftsByStudent]);
 
-  const missingPresetsCount = useMemo(
-    () => unregisteredPresetCategories.reduce((sum, cat) => sum + cat.items.length, 0),
-    [unregisteredPresetCategories]
-  );
+  const savedClassCount = useMemo(() => {
+    return classStudents.filter((stu) => Boolean(savedRecordByStudentId[stu.id])).length;
+  }, [classStudents, savedRecordByStudentId]);
 
   return (
     <div className="space-y-4">
-      {showTopHeader && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-bold tracking-tight text-navy-900">
-                Kokurikuler — 8 Dimensi Profil Lulusan
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Kelola daftar kegiatan kokurikuler aktif serta deskripsi capaian 8 Dimensi Profil Lulusan per peserta didik yang otomatis tampil pada RaporKu.
-              </p>
-            </div>
+      <ConfirmModal
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        buttons={confirmState.buttons}
+        onClose={() => setConfirmState((p) => ({ ...p, open: false }))}
+      />
 
-            <div className="flex flex-wrap items-center gap-2.5">
+      {/* Header & 2-Step Tab Bar */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 ${
+            showTopHeader ? 'border-b border-slate-100 pb-4' : ''
+          }`}
+        >
+          <div>
+            <h3 className="text-base font-bold tracking-tight text-navy-900">
+              Kokurikuler — 8 Dimensi Profil Lulusan
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Alur cepat 2 langkah: pilih kegiatan aktif lalu nilai seluruh murid satu kelas sekaligus.
+              {' · '}
+              <span className="font-semibold text-navy-900">
+                {activeActivities.length} kegiatan aktif
+              </span>
+              {' · '}
+              <span className="font-semibold text-emerald-700">
+                {savedClassCount}/{classStudents.length} murid tersimpan ({activeClass})
+              </span>
+            </p>
+          </div>
+
+          {showTopHeader && onSemesterChange && (
+            <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-navy-900">
                 TA {academicYear}
               </div>
-              {onSemesterChange ? (
-                <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
-                  {(['Ganjil', 'Genap'] as const).map((sem) => (
-                    <button
-                      key={sem}
-                      type="button"
-                      onClick={() => onSemesterChange(sem)}
-                      className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
-                        semester === sem
-                          ? 'bg-navy-900 text-white'
-                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                      }`}
-                    >
-                      Sem. {sem}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
-                  Semester {semester}
-                </div>
-              )}
+              <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
+                {(['Ganjil', 'Genap'] as const).map((sem) => (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => onSemesterChange(sem)}
+                    className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
+                      semester === sem
+                        ? 'bg-navy-900 text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                  >
+                    Sem. {sem}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
-      )}
 
-      {/* Sub-Tabs Navigation: Tab A & Tab B */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setInnerTab('kegiatan')}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition-colors ${
-                innerTab === 'kegiatan'
-                  ? 'bg-navy-900 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <ClipboardList className="h-4 w-4" />
-              <span>Tab A: Daftar Kegiatan Kokurikuler ({sortedActivities.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setInnerTab('deskripsi-murid')}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition-colors ${
-                innerTab === 'deskripsi-murid'
-                  ? 'bg-navy-900 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Users className="h-4 w-4" />
-              <span>
-                Tab B: Input Deskripsi Kokurikuler Murid ({recordedCountInClass}/{classStudents.length})
-              </span>
-            </button>
-          </div>
-
-          <div className="text-xs text-slate-500">
-            Kegiatan Aktif: <strong className="text-emerald-700">{activeActivities.length}</strong>
-          </div>
-        </div>
+        <nav
+          className="mt-4 flex flex-wrap gap-2"
+          aria-label="Sub-halaman Kokurikuler"
+        >
+          <button
+            type="button"
+            onClick={() => setInnerTab('kegiatan')}
+            className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition-colors ${
+              innerTab === 'kegiatan'
+                ? 'bg-navy-900 text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4 shrink-0" />
+            <span>1. Pilih Kegiatan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setInnerTab('deskripsi-murid')}
+            className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition-colors ${
+              innerTab === 'deskripsi-murid'
+                ? 'bg-navy-900 text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Users className="h-4 w-4 shrink-0" />
+            <span>2. Input Nilai Murid</span>
+          </button>
+        </nav>
       </div>
 
-      {/* ==================== TAB A: DAFTAR KEGIATAN KOKURIKULER ==================== */}
+      {/* ==================== TAB 1: PILIH KEGIATAN ==================== */}
       {innerTab === 'kegiatan' && (
         <div className="space-y-4">
-          <form
-            onSubmit={handleSaveActivity}
-            className="rounded-xl border border-slate-200 bg-white p-5"
-          >
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-navy-900">
-                {editingActivity ? 'Edit Kegiatan Kokurikuler' : 'Tambah Kegiatan Kokurikuler'}
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Pilih dari daftar pilihan kegiatan kokurikuler (7KAIH, Pembelajaran Kolaboratif Lintas Mapel, Ekstensi Literasi/Numerasi/Teknologi) atau ketik manual. Hanya kegiatan berstatus <strong>Aktif</strong> yang muncul pada Tab B.
-              </p>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
-                <label
-                  htmlFor="kok-act-preset"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Pilihan Standar Nama Kegiatan Kokurikuler
-                </label>
-                <select
-                  id="kok-act-preset"
-                  value={selectedPresetValue}
-                  onChange={(e) => handlePresetDropdownChange(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
-                >
-                  <option value="">-- Pilih dari 3 Kategori Kegiatan Kokurikuler --</option>
-                  {KOKURIKULER_PRESET_CATEGORIES.map((group) => (
-                    <optgroup key={group.id} label={group.category}>
-                      {group.items.map((item) => (
-                        <option key={item.label} value={item.label}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                  <option value="__custom__">Ketik Manual / Kegiatan Kustom...</option>
-                </select>
+                <h4 className="text-sm font-bold text-navy-900">
+                  Klik Kartu Kegiatan untuk Mengaktifkan / Menonaktifkan
+                </h4>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Kartu berwarna <strong className="text-emerald-700">Hijau (Aktif)</strong> akan muncul sebagai pilihan pada langkah <strong>2. Input Nilai Murid</strong>.
+                </p>
               </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_160px_auto] sm:items-end">
-                <div>
-                  <label
-                    htmlFor="kok-act-name"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    Nama Kegiatan Kokurikuler
-                  </label>
-                  <input
-                    id="kok-act-name"
-                    type="text"
-                    maxLength={160}
-                    value={activityNameInput}
-                    onChange={(e) => setActivityNameInput(e.target.value)}
-                    placeholder="Otomatis terisi dari pilihan atau ketik manual..."
-                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="kok-act-status"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    Status
-                  </label>
-                  <select
-                    id="kok-act-status"
-                    value={activityActiveInput ? 'aktif' : 'nonaktif'}
-                    onChange={(e) => setActivityActiveInput(e.target.value === 'aktif')}
-                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
-                  >
-                    <option value="aktif">Aktif</option>
-                    <option value="nonaktif">Tidak Aktif</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {editingActivity && (
-                    <button
-                      type="button"
-                      onClick={handleResetActivityForm}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      <X className="h-4 w-4" />
-                      <span>Batal</span>
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={savingActivity}
-                    className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-                  >
-                    {editingActivity ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                    <span>
-                      {savingActivity
-                        ? 'Menyimpan...'
-                        : editingActivity
-                        ? 'Simpan Perubahan'
-                        : 'Tambah Kegiatan'}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Katalog Pilihan Cepat 3 Kategori */}
-            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {activeActivities.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setShowPresetCatalog((prev) => !prev)}
-                  className="inline-flex items-center gap-2 text-xs font-bold text-navy-900"
+                  onClick={() => setInnerTab('deskripsi-murid')}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
                 >
-                  <span>Pilihan Cepat Kegiatan Kokurikuler (Klik untuk Langsung Tambah &amp; Aktifkan)</span>
-                  {showPresetCatalog ? (
-                    <ChevronUp className="h-4 w-4 text-slate-500" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-slate-500" />
-                  )}
+                  <span>Lanjut Input Nilai Murid</span>
                 </button>
-
-                {missingPresetsCount > 0 && (
-                  <button
-                    type="button"
-                    disabled={bulkAddingPresets}
-                    onClick={handleBulkAddMissingPresets}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-navy-900/20 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-navy-50 disabled:opacity-60"
-                  >
-                    {bulkAddingPresets ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {bulkAddingPresets
-                        ? 'Menambahkan...'
-                        : `Tambahkan Semua Pilihan (${missingPresetsCount})`}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {showPresetCatalog && (
-                <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
-                  {KOKURIKULER_PRESET_CATEGORIES.map((group) => (
-                    <div
-                      key={group.id}
-                      className="rounded-lg border border-slate-200 bg-white p-3"
-                    >
-                      <h4 className="mb-2 border-b border-slate-100 pb-1.5 text-xs font-bold text-navy-900">
-                        {group.category}
-                      </h4>
-                      <div className="space-y-1.5">
-                        {group.items.map((item) => {
-                          const alreadyExists = sortedActivities.some((act) =>
-                            matchesPresetItem(act.name, item)
-                          );
-                          const isAdding = addingPresetLabel === item.label;
-                          return (
-                            <button
-                              key={item.label}
-                              type="button"
-                              disabled={alreadyExists || isAdding || bulkAddingPresets}
-                              onClick={() => handleQuickAddPreset(item)}
-                              className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
-                                alreadyExists
-                                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                                  : 'border-slate-200 bg-slate-50/50 text-slate-700 hover:border-navy-900/40 hover:bg-white'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <p className="font-semibold text-slate-900">{item.name}</p>
-                                <p className="text-[11px] leading-snug text-slate-500">
-                                  {item.detail}
-                                </p>
-                              </div>
-                              <span className="mt-0.5 shrink-0">
-                                {isAdding ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-navy-900" />
-                                ) : alreadyExists ? (
-                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                ) : (
-                                  <Plus className="h-3.5 w-3.5 text-navy-900" />
-                                )}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
               )}
             </div>
-          </form>
 
-          {/* Table Daftar Kegiatan Kokurikuler */}
-          <div className="rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 px-5 py-3.5">
-              <h4 className="text-sm font-bold text-navy-900">Daftar Kegiatan Kokurikuler</h4>
-            </div>
-
-            {sortedActivities.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">
-                Belum ada kegiatan kokurikuler yang didaftarkan. Pilih dari daftar kategori di atas atau tambahkan kegiatan kustom.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                      <th className="w-16 px-4 py-3 text-center">No</th>
-                      <th className="px-4 py-3 text-left">Nama Kegiatan Kokurikuler</th>
-                      <th className="w-40 px-4 py-3 text-center">Status</th>
-                      <th className="w-44 px-4 py-3 text-center">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {sortedActivities.map((act, idx) => {
-                      const cat = findKokurikulerPresetCategory(act.name);
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {KOKURIKULER_PRESET_CATEGORIES.map((group) => (
+                <div
+                  key={group.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+                >
+                  <h5 className="mb-2.5 border-b border-slate-200 pb-2 text-xs font-bold text-navy-900">
+                    {group.category}
+                  </h5>
+                  <div className="space-y-2">
+                    {group.items.map((item) => {
+                      const existing = findActivityForPreset(item);
+                      const isActive = Boolean(existing?.isActive);
+                      const isBusy = togglingKey === item.label;
                       return (
-                        <tr key={act.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
-                            {idx + 1}
-                          </td>
-                          <td className="px-4 py-3">
-                            <p className="font-semibold text-slate-900">{act.name}</p>
-                            {cat && (
-                              <p className="mt-0.5 text-[11px] font-medium text-slate-500">{cat}</p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <button
-                              type="button"
-                              disabled={togglingId === act.id}
-                              onClick={() => handleToggleActivityStatus(act)}
-                              title="Klik untuk mengubah status Aktif / Tidak Aktif"
-                              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
-                                act.isActive
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                  : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              <span
-                                className={`h-2 w-2 rounded-full ${
-                                  act.isActive ? 'bg-emerald-500' : 'bg-slate-400'
-                                }`}
-                              />
-                              <span>{act.isActive ? 'Aktif' : 'Tidak Aktif'}</span>
-                            </button>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleEditActivity(act)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                <Edit3 className="h-3.5 w-3.5 text-navy-900" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmDeleteActivity(act)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Hapus</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                        <button
+                          key={item.label}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleTogglePresetCard(item)}
+                          className={`flex w-full items-start justify-between gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-all ${
+                            isActive
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-950 shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900">{item.name}</p>
+                            <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                              {item.detail}
+                            </p>
+                          </div>
+                          <span
+                            className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              isActive
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : isActive ? (
+                              <Check className="h-3 w-3" />
+                            ) : null}
+                            <span>{isActive ? 'Aktif' : 'Nonaktif'}</span>
+                          </span>
+                        </button>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Daftar Kegiatan Kustom (Jika Ada) */}
+            {customActivities.length > 0 && (
+              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                <h5 className="mb-2.5 text-xs font-bold text-navy-900">
+                  Kegiatan Kustom Sekolah
+                </h5>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {customActivities.map((act) => {
+                    const isBusy = togglingKey === act.id;
+                    return (
+                      <div
+                        key={act.id}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          act.isActive
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                            : 'border-slate-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleExistingActivity(act)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        >
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              act.isActive
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {isBusy ? '...' : act.isActive ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                          <span className="truncate font-semibold">{act.name}</span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCustomActivity(act);
+                              setCustomActivityInput(act.name);
+                            }}
+                            title="Edit nama kegiatan"
+                            className="rounded p-1 text-slate-500 hover:bg-white hover:text-navy-900"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomActivity(act)}
+                            title="Hapus kegiatan"
+                            className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
+
+            {/* Form Kustom Sederhana di Bagian Bawah */}
+            <form
+              onSubmit={handleSaveCustomActivity}
+              className="mt-5 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:items-end"
+            >
+              <div className="flex-1">
+                <label
+                  htmlFor="kok-custom-input"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  {editingCustomActivity
+                    ? 'Edit Kegiatan Kustom'
+                    : 'Tambah Kegiatan Kustom'}
+                </label>
+                <input
+                  id="kok-custom-input"
+                  type="text"
+                  maxLength={160}
+                  value={customActivityInput}
+                  onChange={(e) => setCustomActivityInput(e.target.value)}
+                  placeholder="Contoh: Projek Kokurikuler Tema Kewirausahaan"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                {editingCustomActivity && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCustomActivity(null);
+                      setCustomActivityInput('');
+                    }}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <X className="h-4 w-4" />
+                    <span>Batal</span>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={savingCustomActivity}
+                  className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>
+                    {savingCustomActivity
+                      ? 'Menyimpan...'
+                      : editingCustomActivity
+                      ? 'Simpan'
+                      : 'Tambah'}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
-      {/* ==================== TAB B: INPUT DESKRIPSI KOKURIKULER MURID ==================== */}
+      {/* ==================== TAB 2: INPUT NILAI MURID (BATCH TABEL KELAS) ==================== */}
       {innerTab === 'deskripsi-murid' && (
         <div className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
-                <h3 className="text-base font-bold text-navy-900">
-                  Input Deskripsi Kokurikuler Murid — 8 Dimensi Profil Lulusan
-                </h3>
+                <h4 className="text-sm font-bold text-navy-900">
+                  Input Penilaian Kokurikuler Satu Kelas (Mode Cepat)
+                </h4>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Pilih kelas, murid, kegiatan kokurikuler aktif, dan centang dimensi yang sudah diperkuat maupun yang masih perlu penguatan.
+                  Klik tombol dimensi per siswa:{' '}
+                  <strong className="text-emerald-700">1x Hijau (Sudah Diperkuat)</strong> ·{' '}
+                  <strong className="text-amber-700">2x Kuning (Perlu Penguatan)</strong> ·{' '}
+                  <strong className="text-slate-600">3x Batal</strong>.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={savingRecord || !selectedStudent || !resolvedSelectedActivityName}
-                onClick={handleSaveStudentRecord}
-                className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-              >
-                <Save className="h-4 w-4" />
-                <span>{savingRecord ? 'Menyimpan...' : 'Simpan Deskripsi Murid'}</span>
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    generatingBatchAi ||
+                    !activeSelectedActivity ||
+                    classStudents.length === 0
+                  }
+                  onClick={handleGenerateAllAiNarratives}
+                  className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  {generatingBatchAi ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-indigo-600" />
+                  )}
+                  <span>
+                    {generatingBatchAi
+                      ? 'Menyusun Narasi AI...'
+                      : `Generate Semua Narasi dengan AI (${readyCount})`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    savingBatch || !activeSelectedActivity || classStudents.length === 0
+                  }
+                  onClick={handleSaveAllClassData}
+                  className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  {savingBatch ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>
+                    {savingBatch ? 'Menyimpan...' : 'Simpan Semua Data Kelas'}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            {/* Filter: Kelas, Nama Murid, Kegiatan Kokurikuler */}
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label
-                  htmlFor="kok-murid-kelas"
+                  htmlFor="kok-batch-kelas"
                   className="mb-1.5 block text-xs font-semibold text-slate-700"
                 >
-                  Pilih Kelas
+                  Kelas
                 </label>
                 {isClassLocked ? (
                   <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-navy-900">
@@ -1041,7 +1119,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                   </div>
                 ) : (
                   <select
-                    id="kok-murid-kelas"
+                    id="kok-batch-kelas"
                     value={activeClass}
                     onChange={(e) => onClassChange(e.target.value)}
                     className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
@@ -1057,307 +1135,173 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
               <div>
                 <label
-                  htmlFor="kok-murid-siswa"
+                  htmlFor="kok-batch-kegiatan"
                   className="mb-1.5 block text-xs font-semibold text-slate-700"
                 >
-                  Pilih Nama Murid
+                  Kegiatan Kokurikuler (Aktif)
                 </label>
-                <select
-                  id="kok-murid-siswa"
-                  value={selectedStudentId}
-                  onChange={(e) => setSelectedStudentId(e.target.value)}
-                  disabled={classStudents.length === 0}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none disabled:bg-slate-50"
-                >
-                  {classStudents.length === 0 ? (
-                    <option value="">Belum ada siswa di kelas ini</option>
-                  ) : (
-                    classStudents.map((stu, idx) => {
-                      const hasSaved = Boolean(savedRecordByStudentId[stu.id]);
-                      return (
-                        <option key={stu.id} value={stu.id}>
-                          {idx + 1}. {stu.name} {hasSaved ? '✓' : ''}
-                        </option>
-                      );
-                    })
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="kok-murid-kegiatan"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Nama Kegiatan Kokurikuler (Aktif)
-                </label>
-                <select
-                  id="kok-murid-kegiatan"
-                  value={selectedActivityId}
-                  disabled={activatingTabBActivity}
-                  onChange={(e) => void handleSelectActivityInTabB(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none disabled:bg-slate-50"
-                >
-                  {activeActivities.length === 0 && (
-                    <option value="">-- Pilih Kegiatan Kokurikuler --</option>
-                  )}
-                  {groupedActiveActivities.map((group) => (
-                    <optgroup key={group.category} label={group.category}>
-                      {group.items.map((act) => (
-                        <option key={act.id} value={act.id}>
-                          {act.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                  {unregisteredPresetCategories.map((group) => (
-                    <optgroup
-                      key={`preset_${group.id}`}
-                      label={`${group.category} (Pilih untuk Aktifkan)`}
+                {activeActivities.length === 0 ? (
+                  <div className="flex h-10 items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs text-amber-800">
+                    <span>Belum ada kegiatan yang berstatus Aktif.</span>
+                    <button
+                      type="button"
+                      onClick={() => setInnerTab('kegiatan')}
+                      className="font-bold text-navy-900 underline underline-offset-2"
                     >
-                      {group.items.map((item) => (
-                        <option
-                          key={item.label}
-                          value={`${PRESET_ACTIVATE_PREFIX}${item.label}`}
-                        >
-                          + {item.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* 8 Dimensi Profil Lulusan: 2 Kategori Penilaian */}
-            <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {/* Kategori 1 */}
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <h4 className="text-sm font-bold text-emerald-950">
-                      Kategori 1: Dimensi yang Sudah Diperkuat
-                    </h4>
-                    <p className="text-[11px] text-emerald-800/80">
-                      Pilih dimensi Profil Lulusan yang telah berkembang optimal pada murid.
-                    </p>
+                      Pilih Kegiatan
+                    </button>
                   </div>
-                  <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-mono text-xs font-bold text-emerald-800">
-                    {strengthenedDims.length}/8
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {PROFIL_LULUSAN_DIMENSI.map((dim, idx) => {
-                    const checked = strengthenedDims.includes(dim);
-                    return (
-                      <label
-                        key={dim}
-                        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
-                          checked
-                            ? 'border-emerald-400 bg-white font-semibold text-emerald-950 shadow-xs'
-                            : 'border-emerald-200/70 bg-white/80 text-slate-700 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => handleToggleDimension(dim, 'strengthened')}
-                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <span className="leading-snug">
-                          {idx + 1}. {dim}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Kategori 2 */}
-              <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <h4 className="text-sm font-bold text-amber-950">
-                      Kategori 2: Dimensi yang Masih Perlu Penguatan
-                    </h4>
-                    <p className="text-[11px] text-amber-800/80">
-                      Pilih dimensi yang masih memerlukan bimbingan dan penguatan lebih lanjut.
-                    </p>
-                  </div>
-                  <span className="rounded-md bg-amber-100 px-2 py-0.5 font-mono text-xs font-bold text-amber-900">
-                    {needsStrengtheningDims.length}/8
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {PROFIL_LULUSAN_DIMENSI.map((dim, idx) => {
-                    const checked = needsStrengtheningDims.includes(dim);
-                    return (
-                      <label
-                        key={dim}
-                        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
-                          checked
-                            ? 'border-amber-400 bg-white font-semibold text-amber-950 shadow-xs'
-                            : 'border-amber-200/70 bg-white/80 text-slate-700 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => handleToggleDimension(dim, 'needs_strengthening')}
-                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
-                        />
-                        <span className="leading-snug">
-                          {idx + 1}. {dim}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Otomatisasi Gemini AI & Edit Manual Narasi */}
-            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <label
-                    htmlFor="kok-narasi-textarea"
-                    className="flex items-center gap-1.5 text-xs font-bold text-navy-900"
+                ) : (
+                  <select
+                    id="kok-batch-kegiatan"
+                    value={selectedActivityId}
+                    onChange={(e) => setSelectedActivityId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
                   >
-                    <FileText className="h-4 w-4 text-navy-900" />
-                    <span>Narasi / Deskripsi Kokurikuler Murid</span>
-                  </label>
-                  <p className="text-[11px] text-slate-500">
-                    Klik &ldquo;Buat Narasi Otomatis&rdquo; untuk menyusun deskripsi personal dengan Gemini Flash AI, lalu edit seperlunya sebelum disimpan.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={generatingNarrative || !selectedStudent || !resolvedSelectedActivityName}
-                  onClick={() => void handleGenerateNarrative()}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-navy-900 bg-white px-3.5 text-xs font-semibold text-navy-900 transition-colors hover:bg-navy-50 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {generatingNarrative ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {generatingNarrative ? 'Menyusun Narasi...' : 'Buat Narasi Otomatis'}
-                  </span>
-                </button>
+                    {groupedActiveActivities.map((group) => (
+                      <optgroup key={group.category} label={group.category}>
+                        {group.items.map((act) => (
+                          <option key={act.id} value={act.id}>
+                            {act.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                )}
               </div>
-
-              {narrativeError && (
-                <div className="mb-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                  {narrativeError}
-                </div>
-              )}
-
-              <textarea
-                id="kok-narasi-textarea"
-                rows={4}
-                maxLength={2500}
-                value={narrativeInput}
-                onChange={(e) => setNarrativeInput(e.target.value)}
-                placeholder="Klik tombol 'Buat Narasi Otomatis' (Gemini AI) atau ketik deskripsi kegiatan kokurikuler murid secara manual..."
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
-              />
             </div>
           </div>
 
-          {/* Ringkasan Deskripsi Tersimpan per Kelas */}
+          {/* Batch Student Table */}
           <div className="rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 px-5 py-3.5">
-              <h4 className="text-sm font-bold text-navy-900">
-                Rekap Deskripsi Kokurikuler — {activeClass} ({semester}, TA {academicYear})
-              </h4>
-            </div>
-
             {classStudents.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
-                Belum ada data siswa pada kelas <strong>{activeClass}</strong>.
+                Belum ada data murid pada kelas <strong>{activeClass}</strong>.
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[880px] border-collapse text-sm">
+                <table className="w-full min-w-[1040px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                      <th className="w-12 px-4 py-3 text-center">No</th>
-                      <th className="w-48 px-4 py-3 text-left">Nama Murid</th>
-                      <th className="w-52 px-4 py-3 text-left">Kegiatan Kokurikuler</th>
-                      <th className="px-4 py-3 text-left">Narasi Deskripsi</th>
-                      <th className="w-36 px-4 py-3 text-center">Aksi</th>
+                      <th className="w-12 px-3 py-3 text-center">No</th>
+                      <th className="w-52 px-3 py-3 text-left">Nama Murid</th>
+                      <th className="min-w-[430px] px-3 py-3 text-left">
+                        8 Dimensi Profil Lulusan (Klik: Hijau / Kuning / Netral)
+                      </th>
+                      <th className="min-w-[300px] px-3 py-3 text-left">
+                        Narasi Deskripsi Rapor
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {classStudents.map((stu, idx) => {
-                      const rec = savedRecordByStudentId[stu.id];
-                      const isSelected = stu.id === selectedStudentId;
+                      const draft =
+                        draftsByStudent[stu.id] ||
+                        makeEmptyStudentDraft(
+                          activeSelectedActivity?.id || '',
+                          activeSelectedActivity?.name || ''
+                        );
+                      const saved = savedRecordByStudentId[stu.id];
+                      const isSingleGenerating = generatingSingleStudentId === stu.id;
+
                       return (
-                        <tr
-                          key={stu.id}
-                          className={
-                            isSelected ? 'bg-sky-50/50' : 'hover:bg-slate-50/70'
-                          }
-                        >
-                          <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                        <tr key={stu.id} className="align-top hover:bg-slate-50/60">
+                          <td className="px-3 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
                             {idx + 1}
                           </td>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                              <span>{stu.name}</span>
-                              {rec && (
-                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                              )}
-                            </div>
-                            <p className="font-mono text-[11px] text-slate-500">
+                          <td className="px-3 py-3">
+                            <p className="font-semibold text-slate-900">{stu.name}</p>
+                            <p className="mt-0.5 font-mono text-[11px] text-slate-400">
                               NISN: {stu.nisn || '-'}
                             </p>
-                          </td>
-                          <td className="px-4 py-3 text-xs font-medium text-slate-700">
-                            {rec ? (
-                              <div>
-                                <p className="font-semibold text-navy-900">{rec.activityName}</p>
-                                <p className="mt-0.5 text-[11px] text-slate-500">
-                                  Diperkuat: {rec.strengthenedDimensions.length} · Perlu Penguatan:{' '}
-                                  {rec.needsStrengtheningDimensions.length}
-                                </p>
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">Belum diisi</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-xs leading-relaxed text-slate-700">
-                            {rec?.narrative ? (
-                              <p className="line-clamp-3">{rec.narrative}</p>
-                            ) : (
-                              <span className="text-slate-400">-</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedStudentId(stu.id)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-navy-900 hover:bg-slate-50"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                <span>{rec ? 'Edit' : 'Isi'}</span>
-                              </button>
-                              {rec && (
+                            {saved && (
+                              <div className="mt-1.5 flex items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Tersimpan
+                                </span>
                                 <button
                                   type="button"
-                                  onClick={() => handleConfirmDeleteRecord(rec)}
-                                  className="inline-flex h-8 items-center justify-center rounded-lg border border-rose-200 bg-white px-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                                  title={`Hapus data ${stu.name}`}
+                                  onClick={() => handleDeleteSavedRecord(stu, saved)}
+                                  title={`Hapus data tersimpan ${stu.name}`}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-3 w-3" />
                                 </button>
-                              )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {PROFIL_LULUSAN_DIMENSI.map((dim) => {
+                                const isStrong =
+                                  draft.strengthenedDimensions.includes(dim);
+                                const isWeak =
+                                  draft.needsStrengtheningDimensions.includes(dim);
+                                const shortLabel = SHORT_DIMENSI_LABELS[dim] || dim;
+                                return (
+                                  <button
+                                    key={dim}
+                                    type="button"
+                                    onClick={() => handleCycleDimension(stu.id, dim)}
+                                    title={`${dim} — Klik untuk ubah status (Hijau: Sudah Diperkuat, Kuning: Perlu Penguatan, Abu-abu: Batal)`}
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                      isStrong
+                                        ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                                        : isWeak
+                                        ? 'border-amber-300 bg-amber-100 text-amber-900'
+                                        : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${
+                                        isStrong
+                                          ? 'bg-emerald-600'
+                                          : isWeak
+                                          ? 'bg-amber-500'
+                                          : 'bg-slate-400'
+                                      }`}
+                                    />
+                                    <span className="whitespace-nowrap">{shortLabel}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="space-y-1.5">
+                              <textarea
+                                rows={3}
+                                maxLength={2500}
+                                value={draft.narrative}
+                                onChange={(e) =>
+                                  handleNarrativeChange(stu.id, e.target.value)
+                                }
+                                placeholder="Klik 'Generate Semua Narasi dengan AI' atau tulis manual di sini..."
+                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
+                              />
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    isSingleGenerating ||
+                                    generatingBatchAi ||
+                                    !activeSelectedActivity
+                                  }
+                                  onClick={() => handleGenerateSingleRowAi(stu)}
+                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                                >
+                                  {isSingleGenerating ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3 w-3" />
+                                  )}
+                                  <span>
+                                    {isSingleGenerating ? 'Menyusun...' : 'Buat AI Baris Ini'}
+                                  </span>
+                                </button>
+                              </div>
                             </div>
                           </td>
                         </tr>
@@ -1370,14 +1314,6 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
           </div>
         </div>
       )}
-
-      <ConfirmModal
-        open={confirmState.open}
-        title={confirmState.title}
-        message={confirmState.message}
-        buttons={confirmState.buttons}
-        onClose={() => setConfirmState((p) => ({ ...p, open: false }))}
-      />
     </div>
   );
 };

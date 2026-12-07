@@ -12,10 +12,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  computeClassAcademicRankings,
   formatIndonesianDate,
   getBaseSubjectsForFase,
   getFaseFromClassName,
   getLocalDateISO,
+  getTingkatFromClassName,
   SENI_BRANCH_OPTIONS,
   type AttendanceRecord,
   type ClassName,
@@ -141,6 +143,10 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   const isClassLocked = Boolean(!isAdmin && teacherRestrictedClass);
   const effectiveClass = isClassLocked ? teacherRestrictedClass : activeClass;
   const activeFase = useMemo(() => getFaseFromClassName(effectiveClass), [effectiveClass]);
+  const activeTingkat = useMemo(
+    () => getTingkatFromClassName(effectiveClass, activeFase),
+    [effectiveClass, activeFase]
+  );
   const academicYear = settings.academicYear || '2026/2027';
 
   const classStudents = useMemo(
@@ -153,7 +159,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     setPreviewStudentId(null);
   }, [effectiveClass, semester, academicYear]);
 
-  // Dynamically resolve subjects for activeFase + configured/graded Seni branches
+  // Dynamically resolve subjects for activeFase + per-class (activeTingkat) TP configs / grades
   const subjectOptions = useMemo(() => {
     const baseSubjects = getBaseSubjectsForFase(activeFase);
 
@@ -162,7 +168,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       if (
         cfg.academicYear === academicYear &&
         cfg.semester === semester &&
-        cfg.fase === activeFase &&
+        cfg.tingkat === activeTingkat &&
         (cfg.baseSubject === 'Seni' ||
           (SENI_BRANCH_OPTIONS as readonly string[]).includes(cfg.subjectName))
       ) {
@@ -202,12 +208,12 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       }
     });
 
-    // Include any extra custom subject names saved in tpConfigs or raporGrades for this Fase/class
+    // Include any extra custom subject names saved in tpConfigs (for this Tingkat) or raporGrades (for this class)
     tpConfigs.forEach((cfg) => {
       if (
         cfg.academicYear === academicYear &&
         cfg.semester === semester &&
-        cfg.fase === activeFase
+        cfg.tingkat === activeTingkat
       ) {
         pushUnique(cfg.subjectName);
       }
@@ -223,7 +229,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     });
 
     return resolved;
-  }, [activeFase, academicYear, semester, effectiveClass, tpConfigs, raporGrades]);
+  }, [activeFase, activeTingkat, academicYear, semester, effectiveClass, tpConfigs, raporGrades]);
 
   useEffect(() => {
     if (subjectOptions.length > 0 && !subjectOptions.includes(selectedSubject)) {
@@ -240,10 +246,10 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       (cfg) =>
         cfg.academicYear === academicYear &&
         cfg.semester === semester &&
-        cfg.fase === activeFase &&
+        cfg.tingkat === activeTingkat &&
         cfg.subjectName === activeSubject
     );
-  }, [tpConfigs, academicYear, semester, activeFase, activeSubject]);
+  }, [tpConfigs, academicYear, semester, activeTingkat, activeSubject]);
 
   const subjectOrderMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -301,6 +307,18 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     return map;
   }, [kokurikulerRecords, academicYear, semester, effectiveClass]);
 
+  const classRankings = useMemo(
+    () =>
+      computeClassAcademicRankings({
+        students: classStudents,
+        grades: raporGrades,
+        academicYear,
+        semester,
+        className: effectiveClass,
+      }),
+    [classStudents, raporGrades, academicYear, semester, effectiveClass]
+  );
+
   const activeTeacher = teachersByClass[effectiveClass];
   const previewStudent = useMemo(
     () => classStudents.find((s) => s.id === previewStudentId) || null,
@@ -313,6 +331,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       const stuGrades = gradesByStudentForClass[stu.id] || [];
       const stuSup = supplementByStudentForClass[stu.id];
       const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
+      const academicRankLabel = classRankings[stu.id]?.label || '';
       const filename = await exportRaporStudentPdfA4({
         student: stu,
         className: effectiveClass,
@@ -326,6 +345,14 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
         permission: stuSup?.permission ?? 0,
         absent: stuSup?.absent ?? 0,
         homeroomNote: stuSup?.homeroomNote || '',
+        heightCm: stuSup?.heightCm || '',
+        weightKg: stuSup?.weightKg || '',
+        healthHearing: stuSup?.healthHearing || '',
+        healthVision: stuSup?.healthVision || '',
+        healthDental: stuSup?.healthDental || '',
+        achievementAcademic: stuSup?.achievementAcademic?.trim() || academicRankLabel,
+        achievementSports: stuSup?.achievementSports || '',
+        achievementArts: stuSup?.achievementArts || '',
         settings,
         teacher: activeTeacher,
         issueCity,
@@ -414,7 +441,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           academicYear={academicYear}
           semester={semester}
           tpConfigs={tpConfigs}
-          initialFase={activeFase}
+          initialTingkat={activeTingkat}
           uid={uid}
         />
       )}
@@ -472,6 +499,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           isClassLocked={isClassLocked}
           students={classStudents}
           supplements={raporSupplements}
+          raporGrades={raporGrades}
           allAttendanceRecords={allAttendanceRecords}
           uid={uid}
         />
@@ -515,6 +543,19 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
             homeroomNote={
               supplementByStudentForClass[previewStudent.id]?.homeroomNote || ''
             }
+            heightCm={supplementByStudentForClass[previewStudent.id]?.heightCm || ''}
+            weightKg={supplementByStudentForClass[previewStudent.id]?.weightKg || ''}
+            healthHearing={supplementByStudentForClass[previewStudent.id]?.healthHearing || ''}
+            healthVision={supplementByStudentForClass[previewStudent.id]?.healthVision || ''}
+            healthDental={supplementByStudentForClass[previewStudent.id]?.healthDental || ''}
+            achievementAcademic={
+              supplementByStudentForClass[previewStudent.id]?.achievementAcademic || ''
+            }
+            achievementSports={
+              supplementByStudentForClass[previewStudent.id]?.achievementSports || ''
+            }
+            achievementArts={supplementByStudentForClass[previewStudent.id]?.achievementArts || ''}
+            academicRankLabel={classRankings[previewStudent.id]?.label || ''}
             settings={settings}
             teacher={activeTeacher}
             issueCity={issueCity}

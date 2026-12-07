@@ -1,10 +1,13 @@
 import {
   buildAssistPrompt,
+  buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown,
+  type KokurikulerBatchNarrativeRequestBody,
   type KokurikulerNarrativeRequestBody,
   type ModulAssistRequestBody,
   type ModulRequestBody,
@@ -170,7 +173,8 @@ async function generateSingleText(
   systemInstruction: string,
   userPrompt: string,
   thinkingLevel: 'MINIMAL' | 'LOW',
-  timeoutMs?: number
+  timeoutMs?: number,
+  jsonSchema?: Record<string, unknown>
 ): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
@@ -206,6 +210,12 @@ async function generateSingleText(
           },
         ],
         generationConfig: {
+          ...(jsonSchema
+            ? {
+                responseMimeType: 'application/json',
+                responseSchema: jsonSchema,
+              }
+            : {}),
           thinkingConfig: {
             thinkingLevel,
           },
@@ -756,3 +766,138 @@ export async function handleKokurikulerNarrativeRequest(
     return jsonResponse({ error: message }, statusCode);
   }
 }
+
+export async function handleKokurikulerBatchNarrativeRequest(
+  request: Request,
+  env: CfGeminiEnv
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return createCorsPreflightResponse();
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Metode harus POST.' }, 405);
+  }
+
+  let body: KokurikulerBatchNarrativeRequestBody;
+  try {
+    body = (await request.json()) as KokurikulerBatchNarrativeRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Format data JSON tidak valid.' }, 400);
+  }
+
+  const promptData = buildKokurikulerBatchNarrativePrompt(body);
+  if (promptData.error) {
+    return jsonResponse({ error: promptData.error }, 400);
+  }
+
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          'Konfigurasi GEMINI_API_KEY di Cloudflare belum tersedia. Tambahkan secret GEMINI_API_KEY di Cloudflare Dashboard > Settings > Variables and Secrets.',
+      },
+      500
+    );
+  }
+
+  const jsonSchema = {
+    type: 'ARRAY',
+    items: {
+      type: 'OBJECT',
+      properties: {
+        studentId: { type: 'STRING' },
+        narrative: { type: 'STRING' },
+      },
+      required: ['studentId', 'narrative'],
+    },
+  };
+
+  try {
+    let rawText = '';
+    let modelUsed = KOKURIKULER_PRIMARY_MODEL;
+
+    if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
+      modelUsed = MODUL_PRIMARY_MODEL;
+      try {
+        rawText = await generateSingleText(
+          apiKey,
+          MODUL_PRIMARY_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'LOW',
+          undefined,
+          jsonSchema
+        );
+      } catch (fbErr) {
+        if (!shouldFallbackToLite(fbErr)) throw fbErr;
+        modelUsed = FALLBACK_MODEL;
+        rawText = await generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL',
+          undefined,
+          jsonSchema
+        );
+      }
+    } else {
+      try {
+        rawText = await generateSingleText(
+          apiKey,
+          KOKURIKULER_PRIMARY_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'LOW',
+          undefined,
+          jsonSchema
+        );
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+        modelUsed = MODUL_PRIMARY_MODEL;
+        try {
+          rawText = await generateSingleText(
+            apiKey,
+            MODUL_PRIMARY_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'LOW',
+            undefined,
+            jsonSchema
+          );
+        } catch (fbErr) {
+          if (!shouldFallbackToLite(fbErr)) throw fbErr;
+          modelUsed = FALLBACK_MODEL;
+          rawText = await generateSingleText(
+            apiKey,
+            FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'MINIMAL',
+            undefined,
+            jsonSchema
+          );
+        }
+      }
+    }
+
+    const allowedIds = new Set(promptData.validStudents.map((s) => s.studentId));
+    const items = sanitizeKokurikulerBatchOutput(rawText, allowedIds);
+    if (items.length === 0) {
+      return jsonResponse(
+        { error: 'Gemini tidak menghasilkan daftar narasi kokurikuler yang valid. Silakan coba lagi.' },
+        502
+      );
+    }
+
+    return jsonResponse({ items, modelUsed });
+  } catch (err) {
+    const { message, statusCode } = formatCfGeminiError(err);
+    return jsonResponse({ error: message }, statusCode);
+  }
+}
+

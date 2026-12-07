@@ -2,6 +2,7 @@ import {
   createCorsPreflightResponse,
   handleGenerateModulRequest,
   handleHealthRequest,
+  handleKokurikulerBatchNarrativeRequest,
   handleKokurikulerNarrativeRequest,
   handleModulAssistRequest,
   jsonResponse,
@@ -36,6 +37,9 @@ export default {
       }
       if (pathname === '/api/kokurikuler-narrative') {
         return handleKokurikulerNarrativeRequest(request, env);
+      }
+      if (pathname === '/api/kokurikuler-narrative-batch') {
+        return handleKokurikulerBatchNarrativeRequest(request, env);
       }
       return jsonResponse({ error: 'Endpoint API tidak ditemukan.' }, 404);
     }

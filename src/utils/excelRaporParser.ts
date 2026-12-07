@@ -758,3 +758,847 @@ export function parseRaporKelengkapanExcelBuffer(
     'Format kolom Kelengkapan Rapor tidak ditemukan pada file Excel/CSV. Gunakan tombol "Unduh Format Excel" agar kolom sesuai.'
   );
 }
+
+// ==================== FISIK (TINGGI & BERAT BADAN) ====================
+
+export interface RaporFisikImportRow {
+  name: string;
+  nis: string;
+  nisn: string;
+  heightCm: string | null;
+  weightKg: string | null;
+}
+
+function cleanMeasurementText(raw: string): string | null {
+  const trimmed = raw.replace(/\s+/g, ' ').trim();
+  if (!trimmed || /^[-—–]+$/.test(trimmed)) return null;
+  const cleaned = trimmed.replace(/\s*(cm|kg)\s*$/i, '').replace(/,/g, '.').trim();
+  return cleaned.slice(0, 20);
+}
+
+export function downloadRaporFisikTemplateExcel(params: {
+  schoolName: string;
+  className: string;
+  academicYear: string;
+  semester: string;
+  students: Student[];
+  draftsByStudent: Record<string, { heightCm: string; weightKg: string }>;
+}): string {
+  const { schoolName, className, academicYear, semester, students, draftsByStudent } = params;
+  const rows: Array<Array<string | number>> = [
+    ['FORMAT DATA TINGGI DAN BERAT BADAN SISWA'],
+    [`Sekolah: ${schoolName}`, '', `Kelas: ${className}`, '', `TA ${academicYear} (${semester})`],
+    [],
+    ['No', 'Nama Siswa', 'NISN', 'NIS', 'Tinggi Badan (cm)', 'Berat Badan (kg)'],
+  ];
+
+  students.forEach((stu, idx) => {
+    const d = draftsByStudent[stu.id];
+    rows.push([
+      idx + 1,
+      stu.name,
+      stu.nisn || '-',
+      stu.nis || '-',
+      d?.heightCm || '',
+      d?.weightKg || '',
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 30 },
+    { wch: 15 },
+    { wch: 13 },
+    { wch: 18 },
+    { wch: 18 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Tinggi & Berat Badan');
+  const safeClass = className.replace(/[^\w-]+/g, '_');
+  const filename = `Format_Tinggi_Berat_Badan_${safeClass}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  return filename;
+}
+
+export function parseRaporFisikExcelBuffer(
+  buffer: ArrayBuffer,
+  fileName: string
+): { rows: RaporFisikImportRow[]; sheetName: string } {
+  const workbook = readWorkbookWithCsvSupport(buffer, fileName);
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      raw: true,
+    });
+    if (matrix.length === 0) continue;
+
+    let headerRowIdx = -1;
+    let colName = -1;
+    let colNisn = -1;
+    let colNis = -1;
+    let colHeight = -1;
+    let colWeight = -1;
+
+    const maxScan = Math.min(matrix.length, 25);
+    for (let r = 0; r < maxScan; r++) {
+      const row = matrix[r] || [];
+      const normalizedCells = row.map((c) =>
+        cellToCleanString(c)
+          .toLowerCase()
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      );
+
+      let fName = -1;
+      let fNisn = -1;
+      let fNis = -1;
+      let fHeight = -1;
+      let fWeight = -1;
+
+      normalizedCells.forEach((h, idx) => {
+        if (!h) return;
+        if (
+          fName === -1 &&
+          (h === 'nama' || h === 'nama siswa' || h === 'nama peserta didik' || h.includes('nama siswa'))
+        ) {
+          fName = idx;
+          return;
+        }
+        if (fNisn === -1 && (h === 'nisn' || h.includes('nisn'))) {
+          fNisn = idx;
+          return;
+        }
+        if (fNis === -1 && (h === 'nis' || h === 'no induk' || h === 'nomor induk')) {
+          fNis = idx;
+          return;
+        }
+        if (fHeight === -1 && (h.includes('tinggi') || h === 'tb')) {
+          fHeight = idx;
+          return;
+        }
+        if (fWeight === -1 && (h.includes('berat') || h === 'bb')) {
+          fWeight = idx;
+        }
+      });
+
+      if (fName !== -1 && (fHeight !== -1 || fWeight !== -1)) {
+        headerRowIdx = r;
+        colName = fName;
+        colNisn = fNisn;
+        colNis = fNis;
+        colHeight = fHeight;
+        colWeight = fWeight;
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1 || colName === -1) continue;
+
+    const parsedRows: RaporFisikImportRow[] = [];
+    for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+      const row = matrix[r] || [];
+      const name = getFormattedOrRawCellString(sheet, r, colName, row[colName])
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      if (!name || isIgnorableFooterOrExample(name)) continue;
+
+      const nisn =
+        colNisn !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNisn, row[colNisn]).slice(0, 30)
+          : '';
+      const nis =
+        colNis !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNis, row[colNis]).slice(0, 30)
+          : '';
+      const heightCm =
+        colHeight !== -1
+          ? cleanMeasurementText(getFormattedOrRawCellString(sheet, r, colHeight, row[colHeight]))
+          : null;
+      const weightKg =
+        colWeight !== -1
+          ? cleanMeasurementText(getFormattedOrRawCellString(sheet, r, colWeight, row[colWeight]))
+          : null;
+
+      parsedRows.push({ name, nis, nisn, heightCm, weightKg });
+    }
+
+    if (parsedRows.length > 0) {
+      return { rows: parsedRows, sheetName };
+    }
+  }
+
+  throw new Error(
+    'Kolom Tinggi Badan / Berat Badan tidak ditemukan pada file Excel/CSV. Gunakan tombol "Unduh Format Excel".'
+  );
+}
+
+// ==================== KONDISI KESEHATAN ====================
+
+export interface RaporKesehatanImportRow {
+  name: string;
+  nis: string;
+  nisn: string;
+  healthHearing: string | null;
+  healthVision: string | null;
+  healthDental: string | null;
+}
+
+export function downloadRaporKesehatanTemplateExcel(params: {
+  schoolName: string;
+  className: string;
+  academicYear: string;
+  semester: string;
+  students: Student[];
+  draftsByStudent: Record<
+    string,
+    { healthHearing: string; healthVision: string; healthDental: string }
+  >;
+}): string {
+  const { schoolName, className, academicYear, semester, students, draftsByStudent } = params;
+  const rows: Array<Array<string | number>> = [
+    ['FORMAT DATA KONDISI KESEHATAN SISWA'],
+    [`Sekolah: ${schoolName}`, '', `Kelas: ${className}`, '', `TA ${academicYear} (${semester})`],
+    [],
+    ['No', 'Nama Siswa', 'NISN', 'NIS', 'Pendengaran', 'Penglihatan', 'Gigi'],
+  ];
+
+  students.forEach((stu, idx) => {
+    const d = draftsByStudent[stu.id];
+    rows.push([
+      idx + 1,
+      stu.name,
+      stu.nisn || '-',
+      stu.nis || '-',
+      d?.healthHearing || 'Baik',
+      d?.healthVision || 'Baik',
+      d?.healthDental || 'Baik',
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 30 },
+    { wch: 15 },
+    { wch: 13 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 22 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Kondisi Kesehatan');
+  const safeClass = className.replace(/[^\w-]+/g, '_');
+  const filename = `Format_Kondisi_Kesehatan_${safeClass}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  return filename;
+}
+
+export function parseRaporKesehatanExcelBuffer(
+  buffer: ArrayBuffer,
+  fileName: string
+): { rows: RaporKesehatanImportRow[]; sheetName: string } {
+  const workbook = readWorkbookWithCsvSupport(buffer, fileName);
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      raw: true,
+    });
+    if (matrix.length === 0) continue;
+
+    let headerRowIdx = -1;
+    let colName = -1;
+    let colNisn = -1;
+    let colNis = -1;
+    let colHearing = -1;
+    let colVision = -1;
+    let colDental = -1;
+
+    const maxScan = Math.min(matrix.length, 25);
+    for (let r = 0; r < maxScan; r++) {
+      const row = matrix[r] || [];
+      const normalizedCells = row.map((c) =>
+        cellToCleanString(c)
+          .toLowerCase()
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      );
+
+      let fName = -1;
+      let fNisn = -1;
+      let fNis = -1;
+      let fHearing = -1;
+      let fVision = -1;
+      let fDental = -1;
+
+      normalizedCells.forEach((h, idx) => {
+        if (!h) return;
+        if (
+          fName === -1 &&
+          (h === 'nama' || h === 'nama siswa' || h === 'nama peserta didik' || h.includes('nama siswa'))
+        ) {
+          fName = idx;
+          return;
+        }
+        if (fNisn === -1 && (h === 'nisn' || h.includes('nisn'))) {
+          fNisn = idx;
+          return;
+        }
+        if (fNis === -1 && (h === 'nis' || h === 'no induk' || h === 'nomor induk')) {
+          fNis = idx;
+          return;
+        }
+        if (fHearing === -1 && h.includes('pendengaran')) {
+          fHearing = idx;
+          return;
+        }
+        if (fVision === -1 && h.includes('penglihatan')) {
+          fVision = idx;
+          return;
+        }
+        if (fDental === -1 && h.includes('gigi')) {
+          fDental = idx;
+        }
+      });
+
+      if (fName !== -1 && (fHearing !== -1 || fVision !== -1 || fDental !== -1)) {
+        headerRowIdx = r;
+        colName = fName;
+        colNisn = fNisn;
+        colNis = fNis;
+        colHearing = fHearing;
+        colVision = fVision;
+        colDental = fDental;
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1 || colName === -1) continue;
+
+    const cleanCellText = (colIdx: number, rowIdx: number, raw: unknown): string | null => {
+      if (colIdx === -1) return null;
+      return getFormattedOrRawCellString(sheet, rowIdx, colIdx, raw)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80);
+    };
+
+    const parsedRows: RaporKesehatanImportRow[] = [];
+    for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+      const row = matrix[r] || [];
+      const name = getFormattedOrRawCellString(sheet, r, colName, row[colName])
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      if (!name || isIgnorableFooterOrExample(name)) continue;
+
+      const nisn =
+        colNisn !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNisn, row[colNisn]).slice(0, 30)
+          : '';
+      const nis =
+        colNis !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNis, row[colNis]).slice(0, 30)
+          : '';
+
+      parsedRows.push({
+        name,
+        nis,
+        nisn,
+        healthHearing: cleanCellText(colHearing, r, row[colHearing]),
+        healthVision: cleanCellText(colVision, r, row[colVision]),
+        healthDental: cleanCellText(colDental, r, row[colDental]),
+      });
+    }
+
+    if (parsedRows.length > 0) {
+      return { rows: parsedRows, sheetName };
+    }
+  }
+
+  throw new Error(
+    'Kolom Pendengaran / Penglihatan / Gigi tidak ditemukan pada file Excel/CSV. Gunakan tombol "Unduh Format Excel".'
+  );
+}
+
+// ==================== PRESTASI ====================
+
+export interface RaporPrestasiImportRow {
+  name: string;
+  nis: string;
+  nisn: string;
+  achievementAcademic: string | null;
+  achievementSports: string | null;
+  achievementArts: string | null;
+}
+
+export function downloadRaporPrestasiTemplateExcel(params: {
+  schoolName: string;
+  className: string;
+  academicYear: string;
+  semester: string;
+  students: Student[];
+  draftsByStudent: Record<
+    string,
+    { achievementAcademic: string; achievementSports: string; achievementArts: string }
+  >;
+}): string {
+  const { schoolName, className, academicYear, semester, students, draftsByStudent } = params;
+  const rows: Array<Array<string | number>> = [
+    ['FORMAT DATA PRESTASI SISWA'],
+    [`Sekolah: ${schoolName}`, '', `Kelas: ${className}`, '', `TA ${academicYear} (${semester})`],
+    [],
+    ['No', 'Nama Siswa', 'NISN', 'NIS', 'Akademis', 'Olahraga', 'Kesenian'],
+  ];
+
+  students.forEach((stu, idx) => {
+    const d = draftsByStudent[stu.id];
+    rows.push([
+      idx + 1,
+      stu.name,
+      stu.nisn || '-',
+      stu.nis || '-',
+      d?.achievementAcademic || '',
+      d?.achievementSports || '',
+      d?.achievementArts || '',
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 30 },
+    { wch: 15 },
+    { wch: 13 },
+    { wch: 30 },
+    { wch: 28 },
+    { wch: 28 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Prestasi Siswa');
+  const safeClass = className.replace(/[^\w-]+/g, '_');
+  const filename = `Format_Prestasi_${safeClass}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  return filename;
+}
+
+export function parseRaporPrestasiExcelBuffer(
+  buffer: ArrayBuffer,
+  fileName: string
+): { rows: RaporPrestasiImportRow[]; sheetName: string } {
+  const workbook = readWorkbookWithCsvSupport(buffer, fileName);
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      raw: true,
+    });
+    if (matrix.length === 0) continue;
+
+    let headerRowIdx = -1;
+    let colName = -1;
+    let colNisn = -1;
+    let colNis = -1;
+    let colAcad = -1;
+    let colSports = -1;
+    let colArts = -1;
+
+    const maxScan = Math.min(matrix.length, 25);
+    for (let r = 0; r < maxScan; r++) {
+      const row = matrix[r] || [];
+      const normalizedCells = row.map((c) =>
+        cellToCleanString(c)
+          .toLowerCase()
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      );
+
+      let fName = -1;
+      let fNisn = -1;
+      let fNis = -1;
+      let fAcad = -1;
+      let fSports = -1;
+      let fArts = -1;
+
+      normalizedCells.forEach((h, idx) => {
+        if (!h) return;
+        if (
+          fName === -1 &&
+          (h === 'nama' || h === 'nama siswa' || h === 'nama peserta didik' || h.includes('nama siswa'))
+        ) {
+          fName = idx;
+          return;
+        }
+        if (fNisn === -1 && (h === 'nisn' || h.includes('nisn'))) {
+          fNisn = idx;
+          return;
+        }
+        if (fNis === -1 && (h === 'nis' || h === 'no induk' || h === 'nomor induk')) {
+          fNis = idx;
+          return;
+        }
+        if (fAcad === -1 && (h.includes('akademis') || h.includes('akademik'))) {
+          fAcad = idx;
+          return;
+        }
+        if (fSports === -1 && (h.includes('olahraga') || h.includes('olahrga'))) {
+          fSports = idx;
+          return;
+        }
+        if (fArts === -1 && (h.includes('kesenian') || h.includes('seni'))) {
+          fArts = idx;
+        }
+      });
+
+      if (fName !== -1 && (fAcad !== -1 || fSports !== -1 || fArts !== -1)) {
+        headerRowIdx = r;
+        colName = fName;
+        colNisn = fNisn;
+        colNis = fNis;
+        colAcad = fAcad;
+        colSports = fSports;
+        colArts = fArts;
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1 || colName === -1) continue;
+
+    const cleanCellText = (colIdx: number, rowIdx: number, raw: unknown): string | null => {
+      if (colIdx === -1) return null;
+      return getFormattedOrRawCellString(sheet, rowIdx, colIdx, raw)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 160);
+    };
+
+    const parsedRows: RaporPrestasiImportRow[] = [];
+    for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+      const row = matrix[r] || [];
+      const name = getFormattedOrRawCellString(sheet, r, colName, row[colName])
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      if (!name || isIgnorableFooterOrExample(name)) continue;
+
+      const nisn =
+        colNisn !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNisn, row[colNisn]).slice(0, 30)
+          : '';
+      const nis =
+        colNis !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNis, row[colNis]).slice(0, 30)
+          : '';
+
+      parsedRows.push({
+        name,
+        nis,
+        nisn,
+        achievementAcademic: cleanCellText(colAcad, r, row[colAcad]),
+        achievementSports: cleanCellText(colSports, r, row[colSports]),
+        achievementArts: cleanCellText(colArts, r, row[colArts]),
+      });
+    }
+
+    if (parsedRows.length > 0) {
+      return { rows: parsedRows, sheetName };
+    }
+  }
+
+  throw new Error(
+    'Kolom Prestasi (Akademis / Olahraga / Kesenian) tidak ditemukan pada file Excel/CSV. Gunakan tombol "Unduh Format Excel".'
+  );
+}
+
+// ==================== REKAP NILAI MULTI-MAPEL ====================
+
+export interface RekapNilaiImportRow {
+  rowNumber: number;
+  name: string;
+  nis: string;
+  nisn: string;
+  scoresBySubject: Record<string, number | null>;
+  invalidSubjects: string[];
+}
+
+export function downloadRekapNilaiTemplateExcel(params: {
+  schoolName: string;
+  className: string;
+  academicYear: string;
+  semester: string;
+  subjectOptions: string[];
+  students: Student[];
+  scoresByStudentAndSubject: Record<string, Record<string, number | null>>;
+}): string {
+  const {
+    schoolName,
+    className,
+    academicYear,
+    semester,
+    subjectOptions,
+    students,
+    scoresByStudentAndSubject,
+  } = params;
+
+  const headers = [
+    'No',
+    'Nama Siswa',
+    'NISN',
+    'NIS',
+    ...subjectOptions,
+    'Jumlah Nilai',
+    'Rata-rata',
+  ];
+
+  const rows: Array<Array<string | number>> = [
+    ['REKAPITULASI NILAI RAPOR SISWA'],
+    [`Sekolah: ${schoolName}`, '', `Kelas: ${className}`, '', `TA ${academicYear} (${semester})`],
+    [],
+    headers,
+  ];
+
+  students.forEach((stu, idx) => {
+    const stuScores = scoresByStudentAndSubject[stu.id] || {};
+    let total = 0;
+    let count = 0;
+    const subjectCells = subjectOptions.map((subj) => {
+      const val = stuScores[subj];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        total += val;
+        count += 1;
+        return val;
+      }
+      return '';
+    });
+    const avg = count > 0 ? Math.round((total / count) * 100) / 100 : '';
+    rows.push([
+      idx + 1,
+      stu.name,
+      stu.nisn || '-',
+      stu.nis || '-',
+      ...subjectCells,
+      count > 0 ? Math.round(total * 100) / 100 : '',
+      avg,
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 5 },
+    { wch: 30 },
+    { wch: 15 },
+    { wch: 13 },
+    ...subjectOptions.map((subj) => ({ wch: Math.max(14, Math.min(26, subj.length + 2)) })),
+    { wch: 13 },
+    { wch: 11 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Rekap Nilai');
+  const safeClass = className.replace(/[^\w-]+/g, '_');
+  const filename = `Format_Rekap_Nilai_${safeClass}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  return filename;
+}
+
+function normalizeSubjectHeaderKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function parseRekapNilaiExcelBuffer(
+  buffer: ArrayBuffer,
+  fileName: string,
+  subjectOptions: string[]
+): {
+  rows: RekapNilaiImportRow[];
+  matchedSubjects: string[];
+  sheetName: string;
+} {
+  const workbook = readWorkbookWithCsvSupport(buffer, fileName);
+
+  const normalizedSubjects = subjectOptions.map((subj) => ({
+    original: subj,
+    key: normalizeSubjectHeaderKey(subj),
+  }));
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      raw: true,
+    });
+    if (matrix.length === 0) continue;
+
+    let headerRowIdx = -1;
+    let colName = -1;
+    let colNisn = -1;
+    let colNis = -1;
+    const subjectCols: Array<{ subject: string; colIdx: number }> = [];
+
+    const maxScan = Math.min(matrix.length, 25);
+    for (let r = 0; r < maxScan; r++) {
+      const row = matrix[r] || [];
+      const normalizedCells = row.map((c) =>
+        cellToCleanString(c)
+          .toLowerCase()
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      );
+
+      let fName = -1;
+      let fNisn = -1;
+      let fNis = -1;
+      const foundSubjectCols: Array<{ subject: string; colIdx: number }> = [];
+      const usedSubjects = new Set<string>();
+
+      normalizedCells.forEach((h, idx) => {
+        if (!h) return;
+        if (
+          fName === -1 &&
+          (h === 'nama' || h === 'nama siswa' || h === 'nama peserta didik' || h.includes('nama siswa'))
+        ) {
+          fName = idx;
+          return;
+        }
+        if (fNisn === -1 && (h === 'nisn' || h.includes('nisn'))) {
+          fNisn = idx;
+          return;
+        }
+        if (fNis === -1 && (h === 'nis' || h === 'no induk' || h === 'nomor induk')) {
+          fNis = idx;
+          return;
+        }
+        if (
+          h === 'jumlah' ||
+          h === 'jumlah nilai' ||
+          h === 'rata rata' ||
+          h === 'rata-rata' ||
+          h === 'peringkat' ||
+          h === 'ranking'
+        ) {
+          return;
+        }
+
+        const headerKey = normalizeSubjectHeaderKey(h);
+        const exact = normalizedSubjects.find(
+          (s) => !usedSubjects.has(s.original) && s.key === headerKey
+        );
+        if (exact) {
+          usedSubjects.add(exact.original);
+          foundSubjectCols.push({ subject: exact.original, colIdx: idx });
+          return;
+        }
+
+        // Fallback partial match for Seni branches (e.g., "Seni" matching "Seni Rupa" or vice versa)
+        const partial = normalizedSubjects.find(
+          (s) =>
+            !usedSubjects.has(s.original) &&
+            (headerKey.startsWith(`${s.key} `) ||
+              s.key.startsWith(`${headerKey} `) ||
+              (s.key.startsWith('seni') && headerKey.startsWith('seni')))
+        );
+        if (partial) {
+          usedSubjects.add(partial.original);
+          foundSubjectCols.push({ subject: partial.original, colIdx: idx });
+        }
+      });
+
+      if (fName !== -1 && foundSubjectCols.length > 0) {
+        headerRowIdx = r;
+        colName = fName;
+        colNisn = fNisn;
+        colNis = fNis;
+        subjectCols.push(...foundSubjectCols);
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1 || colName === -1 || subjectCols.length === 0) {
+      continue;
+    }
+
+    const parsedRows: RekapNilaiImportRow[] = [];
+    for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+      const row = matrix[r] || [];
+      const name = getFormattedOrRawCellString(sheet, r, colName, row[colName])
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      if (!name || isIgnorableFooterOrExample(name)) continue;
+
+      const nisn =
+        colNisn !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNisn, row[colNisn]).slice(0, 30)
+          : '';
+      const nis =
+        colNis !== -1
+          ? getFormattedOrRawCellString(sheet, r, colNis, row[colNis]).slice(0, 30)
+          : '';
+
+      const scoresBySubject: Record<string, number | null> = {};
+      const invalidSubjects: string[] = [];
+
+      subjectCols.forEach(({ subject, colIdx }) => {
+        const res = getNumericCellScore(sheet, r, colIdx, row[colIdx]);
+        if (res.invalid) {
+          invalidSubjects.push(`${subject} ("${res.rawText}")`);
+        } else if (res.score !== null) {
+          scoresBySubject[subject] = res.score;
+        } else {
+          scoresBySubject[subject] = null;
+        }
+      });
+
+      parsedRows.push({
+        rowNumber: r + 1,
+        name,
+        nis,
+        nisn,
+        scoresBySubject,
+        invalidSubjects,
+      });
+    }
+
+    if (parsedRows.length > 0) {
+      return {
+        rows: parsedRows,
+        matchedSubjects: subjectCols.map((s) => s.subject),
+        sheetName,
+      };
+    }
+  }
+
+  throw new Error(
+    'Kolom Mata Pelajaran atau Nama Siswa tidak ditemukan pada file Rekap Nilai Excel/CSV. Gunakan tombol "Unduh Format Excel".'
+  );
+}
+

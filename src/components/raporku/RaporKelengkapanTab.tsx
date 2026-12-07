@@ -3,28 +3,39 @@ import {
   Award,
   CalendarOff,
   Download,
+  HeartPulse,
   Lock,
   MessageSquareText,
   Plus,
   RefreshCw,
+  Ruler,
   Save,
   Trash2,
+  Trophy,
   Upload,
 } from 'lucide-react';
 import { saveRaporSupplementsBatchInFirestore } from '../../services/firestoreService';
 import {
+  computeClassAcademicRankings,
   EKSTRAKURIKULER_PREDIKAT_OPTIONS,
   type AttendanceRecord,
   type ClassName,
   type RaporEkskulItem,
+  type RaporGradeRecord,
   type RaporKelengkapanSubTab,
   type RaporStudentSupplement,
   type SchoolSettings,
   type Student,
 } from '../../types';
 import {
+  downloadRaporFisikTemplateExcel,
   downloadRaporKelengkapanTemplateExcel,
+  downloadRaporKesehatanTemplateExcel,
+  downloadRaporPrestasiTemplateExcel,
+  parseRaporFisikExcelBuffer,
   parseRaporKelengkapanExcelBuffer,
+  parseRaporKesehatanExcelBuffer,
+  parseRaporPrestasiExcelBuffer,
 } from '../../utils/excelRaporParser';
 import { useToast } from '../Toast';
 
@@ -38,6 +49,7 @@ interface RaporKelengkapanTabProps {
   isClassLocked: boolean;
   students: Student[];
   supplements: RaporStudentSupplement[];
+  raporGrades: RaporGradeRecord[];
   allAttendanceRecords: AttendanceRecord[];
   uid: string;
 }
@@ -48,15 +60,31 @@ interface SupplementDraft {
   absent: string;
   extracurriculars: RaporEkskulItem[];
   homeroomNote: string;
+  heightCm: string;
+  weightKg: string;
+  healthHearing: string;
+  healthVision: string;
+  healthDental: string;
+  achievementAcademic: string;
+  achievementSports: string;
+  achievementArts: string;
 }
 
-function makeDefaultDraft(): SupplementDraft {
+function makeDefaultDraft(defaultAcademicRankLabel = ''): SupplementDraft {
   return {
     sick: '0',
     permission: '0',
     absent: '0',
     extracurriculars: [],
     homeroomNote: '',
+    heightCm: '',
+    weightKg: '',
+    healthHearing: '',
+    healthVision: '',
+    healthDental: '',
+    achievementAcademic: defaultAcademicRankLabel,
+    achievementSports: '',
+    achievementArts: '',
   };
 }
 
@@ -70,6 +98,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
   isClassLocked,
   students,
   supplements,
+  raporGrades,
   allAttendanceRecords,
   uid,
 }) => {
@@ -104,6 +133,18 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     return map;
   }, [supplements, academicYear, semester, activeClass]);
 
+  const academicRankings = useMemo(
+    () =>
+      computeClassAcademicRankings({
+        students,
+        grades: raporGrades,
+        academicYear,
+        semester,
+        className: activeClass,
+      }),
+    [students, raporGrades, academicYear, semester, activeClass]
+  );
+
   useEffect(() => {
     const contextKey = `${academicYear}|${semester}|${activeClass}`;
     const isContextSwitch = hydratedContextRef.current !== contextKey;
@@ -120,6 +161,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           return;
         }
         const existing = savedByStudentId[stu.id];
+        const autoRankLabel = academicRankings[stu.id]?.label || '';
         if (existing) {
           next[stu.id] = {
             sick: String(existing.sick ?? 0),
@@ -127,26 +169,33 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             absent: String(existing.absent ?? 0),
             extracurriculars: (existing.extracurriculars || []).slice(0, 5),
             homeroomNote: existing.homeroomNote || '',
+            heightCm: existing.heightCm || '',
+            weightKg: existing.weightKg || '',
+            healthHearing: existing.healthHearing || '',
+            healthVision: existing.healthVision || '',
+            healthDental: existing.healthDental || '',
+            achievementAcademic: existing.achievementAcademic?.trim() || autoRankLabel,
+            achievementSports: existing.achievementSports || '',
+            achievementArts: existing.achievementArts || '',
           };
         } else {
-          next[stu.id] = makeDefaultDraft();
+          next[stu.id] = makeDefaultDraft(autoRankLabel);
         }
       });
       return next;
     });
-  }, [students, savedByStudentId, activeClass, academicYear, semester]);
+  }, [students, savedByStudentId, academicRankings, activeClass, academicYear, semester]);
 
   const updateDraft = (studentId: string, updater: (prev: SupplementDraft) => SupplementDraft) => {
     dirtyStudentIdsRef.current.add(studentId);
     setDrafts((prev) => ({
       ...prev,
-      [studentId]: updater(prev[studentId] || makeDefaultDraft()),
+      [studentId]: updater(prev[studentId] || makeDefaultDraft(academicRankings[studentId]?.label || '')),
     }));
   };
 
   const handleSyncFromDailyAttendance = () => {
     if (students.length === 0) return;
-    // Filter semester months if Ganjil (Jul-Dec) or Genap (Jan-Jun)
     const semesterMonths =
       semester === 'Ganjil'
         ? new Set(['07', '08', '09', '10', '11', '12'])
@@ -186,6 +235,60 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     showToast(
       `Rekap ketidakhadiran Semester ${semester} berhasil ditarik dari Absensi Harian. Periksa lalu klik Simpan Data.`,
       'info'
+    );
+  };
+
+  const handleFillDefaultHealthGood = () => {
+    if (students.length === 0) return;
+    students.forEach((stu) => dirtyStudentIdsRef.current.add(stu.id));
+    setDrafts((prev) => {
+      const next = { ...prev };
+      students.forEach((stu) => {
+        const cur = next[stu.id] || makeDefaultDraft();
+        next[stu.id] = {
+          ...cur,
+          healthHearing: cur.healthHearing.trim() || 'Baik',
+          healthVision: cur.healthVision.trim() || 'Baik',
+          healthDental: cur.healthDental.trim() || 'Baik',
+        };
+      });
+      return next;
+    });
+    showToast('Kondisi kesehatan kosong diisi "Baik" untuk seluruh siswa. Klik Simpan Data untuk menyimpan.', 'info');
+  };
+
+  const handleSyncAcademicRankings = () => {
+    if (students.length === 0) return;
+    let updatedCount = 0;
+    students.forEach((stu) => {
+      if (academicRankings[stu.id]?.label) {
+        dirtyStudentIdsRef.current.add(stu.id);
+        updatedCount++;
+      }
+    });
+    if (updatedCount === 0) {
+      showToast(
+        'Belum ada nilai akademik siswa pada semester ini untuk dihitung peringkatnya.',
+        'info'
+      );
+      return;
+    }
+    setDrafts((prev) => {
+      const next = { ...prev };
+      students.forEach((stu) => {
+        const info = academicRankings[stu.id];
+        if (!info?.label) return;
+        const cur = next[stu.id] || makeDefaultDraft();
+        next[stu.id] = {
+          ...cur,
+          achievementAcademic: info.label,
+        };
+      });
+      return next;
+    });
+    showToast(
+      `Peringkat akademis otomatis untuk ${updatedCount} siswa berhasil disinkronkan. Klik Simpan Data untuk menyimpan.`,
+      'success'
     );
   };
 
@@ -263,6 +366,46 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       showToast('Belum ada siswa pada kelas ini.', 'info');
       return;
     }
+
+    if (innerTab === 'fisik') {
+      const filename = downloadRaporFisikTemplateExcel({
+        schoolName: settings.schoolName,
+        className: activeClass,
+        academicYear,
+        semester,
+        students,
+        draftsByStudent: drafts,
+      });
+      showToast(`Format Excel Tinggi & Berat Badan diunduh: ${filename}`, 'success');
+      return;
+    }
+
+    if (innerTab === 'kesehatan') {
+      const filename = downloadRaporKesehatanTemplateExcel({
+        schoolName: settings.schoolName,
+        className: activeClass,
+        academicYear,
+        semester,
+        students,
+        draftsByStudent: drafts,
+      });
+      showToast(`Format Excel Kondisi Kesehatan diunduh: ${filename}`, 'success');
+      return;
+    }
+
+    if (innerTab === 'prestasi') {
+      const filename = downloadRaporPrestasiTemplateExcel({
+        schoolName: settings.schoolName,
+        className: activeClass,
+        academicYear,
+        semester,
+        students,
+        draftsByStudent: drafts,
+      });
+      showToast(`Format Excel Prestasi Siswa diunduh: ${filename}`, 'success');
+      return;
+    }
+
     const filename = downloadRaporKelengkapanTemplateExcel({
       schoolName: settings.schoolName,
       className: activeClass,
@@ -274,6 +417,39 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     showToast(`Format Excel Kelengkapan Rapor diunduh: ${filename}`, 'success');
   };
 
+  const buildStudentLookup = () => {
+    const byNisn = new Map<string, Student>();
+    const byNis = new Map<string, Student>();
+    const byName = new Map<string, Student>();
+    students.forEach((stu) => {
+      const cleanNisn = stu.nisn?.trim();
+      const cleanNis = stu.nis?.trim();
+      if (cleanNisn && cleanNisn !== '-' && !/^0+$/.test(cleanNisn)) {
+        byNisn.set(cleanNisn, stu);
+      }
+      if (cleanNis && cleanNis !== '-' && !/^0+$/.test(cleanNis)) {
+        byNis.set(cleanNis, stu);
+      }
+      if (stu.name) {
+        byName.set(stu.name.trim().toLowerCase().replace(/\s+/g, ' '), stu);
+      }
+    });
+    return (row: { nisn: string; nis: string; name: string }) => {
+      const cleanRowNisn = row.nisn.trim();
+      const cleanRowNis = row.nis.trim();
+      const cleanRowName = row.name.trim().toLowerCase().replace(/\s+/g, ' ');
+      return (
+        (cleanRowNisn && cleanRowNisn !== '-' && !/^0+$/.test(cleanRowNisn)
+          ? byNisn.get(cleanRowNisn)
+          : undefined) ||
+        (cleanRowNis && cleanRowNis !== '-' && !/^0+$/.test(cleanRowNis)
+          ? byNis.get(cleanRowNis)
+          : undefined) ||
+        byName.get(cleanRowName)
+      );
+    };
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -281,40 +457,121 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
 
     try {
       const buffer = await file.arrayBuffer();
+      const matchStudent = buildStudentLookup();
+
+      if (innerTab === 'fisik') {
+        const { rows } = parseRaporFisikExcelBuffer(buffer, file.name);
+        const patches: Record<string, (typeof rows)[number]> = {};
+        let matchedCount = 0;
+        rows.forEach((row) => {
+          const matched = matchStudent(row);
+          if (!matched) return;
+          matchedCount++;
+          patches[matched.id] = row;
+          dirtyStudentIdsRef.current.add(matched.id);
+        });
+        if (matchedCount === 0) {
+          showToast('Tidak ada data siswa pada file Excel yang cocok dengan kelas aktif.', 'error');
+          return;
+        }
+        setDrafts((prev) => {
+          const next = { ...prev };
+          Object.entries(patches).forEach(([studentId, row]) => {
+            const cur = next[studentId] || makeDefaultDraft();
+            next[studentId] = {
+              ...cur,
+              heightCm: row.heightCm !== null ? row.heightCm : cur.heightCm,
+              weightKg: row.weightKg !== null ? row.weightKg : cur.weightKg,
+            };
+          });
+          return next;
+        });
+        showToast(
+          `Data Tinggi & Berat Badan untuk ${matchedCount} siswa berhasil diimpor. Klik Simpan Data untuk menyimpan permanen.`,
+          'success'
+        );
+        return;
+      }
+
+      if (innerTab === 'kesehatan') {
+        const { rows } = parseRaporKesehatanExcelBuffer(buffer, file.name);
+        const patches: Record<string, (typeof rows)[number]> = {};
+        let matchedCount = 0;
+        rows.forEach((row) => {
+          const matched = matchStudent(row);
+          if (!matched) return;
+          matchedCount++;
+          patches[matched.id] = row;
+          dirtyStudentIdsRef.current.add(matched.id);
+        });
+        if (matchedCount === 0) {
+          showToast('Tidak ada data siswa pada file Excel yang cocok dengan kelas aktif.', 'error');
+          return;
+        }
+        setDrafts((prev) => {
+          const next = { ...prev };
+          Object.entries(patches).forEach(([studentId, row]) => {
+            const cur = next[studentId] || makeDefaultDraft();
+            next[studentId] = {
+              ...cur,
+              healthHearing: row.healthHearing !== null ? row.healthHearing : cur.healthHearing,
+              healthVision: row.healthVision !== null ? row.healthVision : cur.healthVision,
+              healthDental: row.healthDental !== null ? row.healthDental : cur.healthDental,
+            };
+          });
+          return next;
+        });
+        showToast(
+          `Data Kondisi Kesehatan untuk ${matchedCount} siswa berhasil diimpor. Klik Simpan Data untuk menyimpan permanen.`,
+          'success'
+        );
+        return;
+      }
+
+      if (innerTab === 'prestasi') {
+        const { rows } = parseRaporPrestasiExcelBuffer(buffer, file.name);
+        const patches: Record<string, (typeof rows)[number]> = {};
+        let matchedCount = 0;
+        rows.forEach((row) => {
+          const matched = matchStudent(row);
+          if (!matched) return;
+          matchedCount++;
+          patches[matched.id] = row;
+          dirtyStudentIdsRef.current.add(matched.id);
+        });
+        if (matchedCount === 0) {
+          showToast('Tidak ada data siswa pada file Excel yang cocok dengan kelas aktif.', 'error');
+          return;
+        }
+        setDrafts((prev) => {
+          const next = { ...prev };
+          Object.entries(patches).forEach(([studentId, row]) => {
+            const cur = next[studentId] || makeDefaultDraft();
+            next[studentId] = {
+              ...cur,
+              achievementAcademic:
+                row.achievementAcademic !== null ? row.achievementAcademic : cur.achievementAcademic,
+              achievementSports:
+                row.achievementSports !== null ? row.achievementSports : cur.achievementSports,
+              achievementArts:
+                row.achievementArts !== null ? row.achievementArts : cur.achievementArts,
+            };
+          });
+          return next;
+        });
+        showToast(
+          `Data Prestasi untuk ${matchedCount} siswa berhasil diimpor. Klik Simpan Data untuk menyimpan permanen.`,
+          'success'
+        );
+        return;
+      }
+
       const { rows } = parseRaporKelengkapanExcelBuffer(buffer, file.name);
-
-      const byNisn = new Map<string, Student>();
-      const byNis = new Map<string, Student>();
-      const byName = new Map<string, Student>();
-      students.forEach((stu) => {
-        const cleanNisn = stu.nisn?.trim();
-        const cleanNis = stu.nis?.trim();
-        if (cleanNisn && cleanNisn !== '-' && !/^0+$/.test(cleanNisn)) {
-          byNisn.set(cleanNisn, stu);
-        }
-        if (cleanNis && cleanNis !== '-' && !/^0+$/.test(cleanNis)) {
-          byNis.set(cleanNis, stu);
-        }
-        if (stu.name) {
-          byName.set(stu.name.trim().toLowerCase().replace(/\s+/g, ' '), stu);
-        }
-      });
-
-      const patchesByStudentId: Record<string, typeof rows[number]> = {};
+      const patchesByStudentId: Record<string, (typeof rows)[number]> = {};
       let matchedCount = 0;
 
       rows.forEach((row) => {
-        const cleanRowNisn = row.nisn.trim();
-        const cleanRowNis = row.nis.trim();
-        const cleanRowName = row.name.trim().toLowerCase().replace(/\s+/g, ' ');
-        const matched =
-          (cleanRowNisn && cleanRowNisn !== '-' && !/^0+$/.test(cleanRowNisn)
-            ? byNisn.get(cleanRowNisn)
-            : undefined) ||
-          (cleanRowNis && cleanRowNis !== '-' && !/^0+$/.test(cleanRowNis)
-            ? byNis.get(cleanRowNis)
-            : undefined) ||
-          byName.get(cleanRowName);
+        const matched = matchStudent(row);
         if (!matched) return;
         matchedCount++;
         patchesByStudentId[matched.id] = row;
@@ -327,6 +584,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           Object.entries(patchesByStudentId).forEach(([studentId, row]) => {
             const cur = next[studentId] || makeDefaultDraft();
             next[studentId] = {
+              ...cur,
               sick: row.sick !== null ? String(row.sick) : cur.sick,
               permission: row.permission !== null ? String(row.permission) : cur.permission,
               absent: row.absent !== null ? String(row.absent) : cur.absent,
@@ -365,7 +623,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     }
 
     const entries = students.map((stu) => {
-      const d = drafts[stu.id] || makeDefaultDraft();
+      const d = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
       const parseNonNeg = (raw: string) => {
         const n = Number(raw);
         if (!Number.isFinite(n)) return 0;
@@ -380,6 +638,15 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           .filter((item) => item.name.trim().length > 0)
           .slice(0, 5),
         homeroomNote: d.homeroomNote.trim(),
+        heightCm: d.heightCm.trim(),
+        weightKg: d.weightKg.trim(),
+        healthHearing: d.healthHearing.trim(),
+        healthVision: d.healthVision.trim(),
+        healthDental: d.healthDental.trim(),
+        achievementAcademic:
+          d.achievementAcademic.trim() || academicRankings[stu.id]?.label || '',
+        achievementSports: d.achievementSports.trim(),
+        achievementArts: d.achievementArts.trim(),
         existingRecord: savedByStudentId[stu.id],
       };
     });
@@ -413,7 +680,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           <div>
             <h3 className="text-base font-bold text-navy-900">Input Kelengkapan Rapor</h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Kelola data Kehadiran, Nilai Ekstrakurikuler (maks. 5), dan Catatan Wali Kelas secara manual atau via Excel.
+              Kelola data Kehadiran, Ekstrakurikuler, Tinggi &amp; Berat Badan, Kondisi Kesehatan, Prestasi, dan Catatan Wali Kelas secara manual atau via Excel.
             </p>
           </div>
 
@@ -456,7 +723,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-          <div className="w-full sm:w-64">
+          <div className="w-full sm:w-56">
             <label
               htmlFor="rapor-kelengkapan-kelas"
               className="mb-1.5 block text-xs font-semibold text-slate-700"
@@ -491,7 +758,10 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             {(
               [
                 { id: 'kehadiran', label: 'Kehadiran', Icon: CalendarOff },
-                { id: 'ekskul', label: 'Nilai Ekstrakurikuler', Icon: Award },
+                { id: 'ekskul', label: 'Ekstrakurikuler', Icon: Award },
+                { id: 'fisik', label: 'Tinggi & Berat Badan', Icon: Ruler },
+                { id: 'kesehatan', label: 'Kondisi Kesehatan', Icon: HeartPulse },
+                { id: 'prestasi', label: 'Prestasi', Icon: Trophy },
                 { id: 'catatan', label: 'Catatan Wali Kelas', Icon: MessageSquareText },
               ] as const
             ).map(({ id, label, Icon }) => {
@@ -501,7 +771,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                   key={id}
                   type="button"
                   onClick={() => setInnerTab(id)}
-                  className={`inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-navy-900 text-white'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
@@ -763,7 +1033,312 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         </div>
       )}
 
-      {/* Section 3: Catatan Wali Kelas */}
+      {/* Section 3: Tinggi dan Berat Badan */}
+      {innerTab === 'fisik' && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-3.5">
+            <p className="text-sm font-bold text-navy-900">
+              Tinggi dan Berat Badan — {activeClass}
+            </p>
+            <p className="text-xs text-slate-500">
+              Input data Tinggi Badan (cm) dan Berat Badan (kg) peserta didik untuk ditampilkan pada Blok D Cetak Rapor.
+            </p>
+          </div>
+
+          {students.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Belum ada siswa di kelas {activeClass}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="w-12 px-4 py-3 text-center">No</th>
+                    <th className="px-4 py-3 text-left">Nama</th>
+                    <th className="w-40 px-4 py-3 text-left">NISN / NIS</th>
+                    <th className="w-44 px-4 py-3 text-center">Tinggi Badan (cm)</th>
+                    <th className="w-44 px-4 py-3 text-center">Berat Badan (kg)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {students.map((stu, idx) => {
+                    const d = drafts[stu.id] || makeDefaultDraft();
+                    return (
+                      <tr key={stu.id} className="hover:bg-slate-50/60">
+                        <td className="px-4 py-2.5 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-2.5 font-semibold text-slate-900">{stu.name}</td>
+                        <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-slate-600">
+                          {stu.nisn || '-'} / {stu.nis || '-'}
+                        </td>
+                        <td className="px-4 py-2">
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={d.heightCm}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({ ...p, heightCm: e.target.value }))
+                            }
+                            placeholder="Contoh: 132"
+                            aria-label={`Tinggi Badan ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-center font-mono text-sm font-semibold text-slate-900 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-4 py-2">
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={d.weightKg}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({ ...p, weightKg: e.target.value }))
+                            }
+                            placeholder="Contoh: 28"
+                            aria-label={`Berat Badan ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-center font-mono text-sm font-semibold text-slate-900 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Section 4: Kondisi Kesehatan */}
+      {innerTab === 'kesehatan' && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+            <div>
+              <p className="text-sm font-bold text-navy-900">
+                Kondisi Kesehatan — {activeClass}
+              </p>
+              <p className="text-xs text-slate-500">
+                Catat pemeriksaan kesehatan Pendengaran, Penglihatan, dan Gigi siswa untuk Blok E Cetak Rapor.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleFillDefaultHealthGood}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+            >
+              <HeartPulse className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Isi &quot;Baik&quot; untuk Kolom Kosong</span>
+            </button>
+          </div>
+
+          {students.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Belum ada siswa di kelas {activeClass}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="w-12 px-4 py-3 text-center">No</th>
+                    <th className="px-4 py-3 text-left">Nama</th>
+                    <th className="w-36 px-4 py-3 text-left">NISN / NIS</th>
+                    <th className="w-44 px-4 py-3 text-left">Pendengaran</th>
+                    <th className="w-44 px-4 py-3 text-left">Penglihatan</th>
+                    <th className="w-44 px-4 py-3 text-left">Gigi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {students.map((stu, idx) => {
+                    const d = drafts[stu.id] || makeDefaultDraft();
+                    return (
+                      <tr key={stu.id} className="hover:bg-slate-50/60">
+                        <td className="px-4 py-2.5 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-2.5 font-semibold text-slate-900">{stu.name}</td>
+                        <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-slate-600">
+                          {stu.nisn || '-'} / {stu.nis || '-'}
+                        </td>
+                        <td className="px-4 py-2">
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={d.healthHearing}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({
+                                ...p,
+                                healthHearing: e.target.value,
+                              }))
+                            }
+                            placeholder="Baik"
+                            aria-label={`Pendengaran ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-4 py-2">
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={d.healthVision}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({
+                                ...p,
+                                healthVision: e.target.value,
+                              }))
+                            }
+                            placeholder="Baik"
+                            aria-label={`Penglihatan ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-4 py-2">
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={d.healthDental}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({
+                                ...p,
+                                healthDental: e.target.value,
+                              }))
+                            }
+                            placeholder="Baik"
+                            aria-label={`Gigi ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Section 5: Prestasi (Akademis Otomatis + Olahraga + Kesenian) */}
+      {innerTab === 'prestasi' && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+            <div>
+              <p className="text-sm font-bold text-navy-900">
+                Prestasi Siswa — {activeClass}
+              </p>
+              <p className="text-xs text-slate-500">
+                Kolom <strong>Akademis</strong> menghitung peringkat kelas otomatis dari nilai rapor tersimpan, sedangkan <strong>Olahraga</strong> &amp; <strong>Kesenian</strong> dapat diisi manual atau melalui Excel.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleSyncAcademicRankings}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Sinkronkan Peringkat Akademis</span>
+            </button>
+          </div>
+
+          {students.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Belum ada siswa di kelas {activeClass}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="w-12 px-4 py-3 text-center">No</th>
+                    <th className="w-52 px-4 py-3 text-left">Nama Siswa</th>
+                    <th className="w-64 px-4 py-3 text-left">Akademis (Otomatis / Edit)</th>
+                    <th className="px-4 py-3 text-left">Olahraga</th>
+                    <th className="px-4 py-3 text-left">Kesenian</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {students.map((stu, idx) => {
+                    const d = drafts[stu.id] || makeDefaultDraft();
+                    const rankInfo = academicRankings[stu.id];
+                    return (
+                      <tr key={stu.id} className="align-top hover:bg-slate-50/60">
+                        <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-slate-900">{stu.name}</p>
+                          <p className="font-mono text-[11px] tabular-nums text-slate-500">
+                            NISN: {stu.nisn || '-'}
+                          </p>
+                          {rankInfo?.label ? (
+                            <span className="mt-1 inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                              {rankInfo.label} (Rata-rata {rankInfo.averageScore})
+                            </span>
+                          ) : (
+                            <span className="mt-1 inline-block text-[11px] text-slate-400">
+                              Belum ada nilai rapor
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={d.achievementAcademic}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({
+                                ...p,
+                                achievementAcademic: e.target.value,
+                              }))
+                            }
+                            placeholder={rankInfo?.label || 'Contoh: Peringkat 1 / Juara Lomba Sains'}
+                            aria-label={`Prestasi Akademis ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={d.achievementSports}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({
+                                ...p,
+                                achievementSports: e.target.value,
+                              }))
+                            }
+                            placeholder="-"
+                            aria-label={`Prestasi Olahraga ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={d.achievementArts}
+                            onChange={(e) =>
+                              updateDraft(stu.id, (p) => ({
+                                ...p,
+                                achievementArts: e.target.value,
+                              }))
+                            }
+                            placeholder="-"
+                            aria-label={`Prestasi Kesenian ${stu.name}`}
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Section 6: Catatan Wali Kelas */}
       {innerTab === 'catatan' && (
         <div className="rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-5 py-3.5">

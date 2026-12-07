@@ -55,7 +55,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'rekap-nilai' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -752,8 +752,24 @@ export type RaporSubTab =
   | 'kelengkapan'
   | 'kokurikuler'
   | 'cetak-rapor';
-export type RaporKelengkapanSubTab = 'kehadiran' | 'ekskul' | 'catatan';
+export type RaporKelengkapanSubTab =
+  | 'kehadiran'
+  | 'ekskul'
+  | 'fisik'
+  | 'kesehatan'
+  | 'prestasi'
+  | 'catatan';
 export type KokurikulerSubTab = 'kegiatan' | 'deskripsi-murid';
+
+export const RAPOR_TINGKAT_LIST = [
+  'Kelas 1',
+  'Kelas 2',
+  'Kelas 3',
+  'Kelas 4',
+  'Kelas 5',
+  'Kelas 6',
+] as const;
+export type RaporTingkat = (typeof RAPOR_TINGKAT_LIST)[number];
 
 export const RAPOR_FASE_OPTIONS: Array<{
   value: RaporFase;
@@ -842,6 +858,7 @@ export interface RaporTpConfig {
   schoolId: string;
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
+  tingkat: string;
   fase: RaporFase;
   baseSubject: string;
   seniBranch: SeniBranch | '';
@@ -895,9 +912,27 @@ export interface RaporStudentSupplement {
   absent: number;
   extracurriculars: RaporEkskulItem[];
   homeroomNote: string;
+  heightCm: string;
+  weightKg: string;
+  healthHearing: string;
+  healthVision: string;
+  healthDental: string;
+  achievementAcademic: string;
+  achievementSports: string;
+  achievementArts: string;
   createdBy?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
+}
+
+export interface RaporStudentRankInfo {
+  studentId: string;
+  totalScore: number;
+  averageScore: number;
+  subjectCount: number;
+  rank: number | null;
+  rankedTotalStudents: number;
+  label: string;
 }
 
 export function getFaseFromClassName(className: string): RaporFase {
@@ -914,6 +949,10 @@ export function getFaseFromClassName(className: string): RaporFase {
   }
   if (upper.includes('III') || upper.includes('IV')) return 'Fase B';
   return 'Fase C';
+}
+
+export function getFaseFromTingkat(tingkat: string): RaporFase {
+  return getFaseFromClassName(tingkat);
 }
 
 export function getTingkatFromClassName(className: string, fallbackFase: RaporFase): string {
@@ -945,13 +984,92 @@ export function slugifyRaporPart(raw: string, fallback = 'item'): string {
 export function buildRaporTpConfigId(
   academicYear: string,
   semester: 'Ganjil' | 'Genap',
-  fase: RaporFase,
+  tingkatOrFase: string,
   subjectName: string
 ): string {
   return `rtp_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
-    fase,
-    'fase'
+    tingkatOrFase,
+    'kelas'
   )}_${slugifyRaporPart(subjectName, 'mapel')}`.slice(0, 120);
+}
+
+export function computeClassAcademicRankings(params: {
+  students: Student[];
+  grades: RaporGradeRecord[];
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+}): Record<string, RaporStudentRankInfo> {
+  const { students, grades, academicYear, semester, className } = params;
+  const scopedGrades = grades.filter(
+    (g) =>
+      g.academicYear === academicYear &&
+      g.semester === semester &&
+      g.className === className
+  );
+
+  const byStudent = new Map<string, { total: number; count: number }>();
+  scopedGrades.forEach((g) => {
+    const prev = byStudent.get(g.studentId) || { total: 0, count: 0 };
+    byStudent.set(g.studentId, {
+      total: Math.round((prev.total + (Number.isFinite(g.score) ? g.score : 0)) * 100) / 100,
+      count: prev.count + 1,
+    });
+  });
+
+  const rankedEntries = students
+    .map((stu) => {
+      const stats = byStudent.get(stu.id);
+      const count = stats?.count || 0;
+      const total = stats?.total || 0;
+      const average = count > 0 ? Math.round((total / count) * 100) / 100 : 0;
+      return {
+        studentId: stu.id,
+        totalScore: total,
+        averageScore: average,
+        subjectCount: count,
+      };
+    })
+    .filter((entry) => entry.subjectCount > 0)
+    .sort((a, b) => {
+      if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+      return b.averageScore - a.averageScore;
+    });
+
+  const rankedTotal = rankedEntries.length;
+  const result: Record<string, RaporStudentRankInfo> = {};
+  let currentRank = 1;
+
+  rankedEntries.forEach((entry, idx) => {
+    if (idx > 0) {
+      const prev = rankedEntries[idx - 1];
+      if (prev.totalScore !== entry.totalScore || prev.averageScore !== entry.averageScore) {
+        currentRank = idx + 1;
+      }
+    }
+    result[entry.studentId] = {
+      ...entry,
+      rank: currentRank,
+      rankedTotalStudents: rankedTotal,
+      label: `Peringkat ${currentRank} dari ${rankedTotal} siswa`,
+    };
+  });
+
+  students.forEach((stu) => {
+    if (!result[stu.id]) {
+      result[stu.id] = {
+        studentId: stu.id,
+        totalScore: 0,
+        averageScore: 0,
+        subjectCount: 0,
+        rank: null,
+        rankedTotalStudents: rankedTotal,
+        label: '',
+      };
+    }
+  });
+
+  return result;
 }
 
 export function buildRaporGradeDocId(

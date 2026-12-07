@@ -576,3 +576,139 @@ export function sanitizeKokurikulerNarrativeOutput(raw: string): string {
   }
   return cleaned;
 }
+
+export interface KokurikulerBatchStudentInput {
+  studentId: string;
+  studentName: string;
+  strengthenedDimensions?: string[];
+  needsStrengtheningDimensions?: string[];
+}
+
+export interface KokurikulerBatchNarrativeRequestBody {
+  className?: string;
+  semester?: string;
+  academicYear?: string;
+  activityName?: string;
+  students?: KokurikulerBatchStudentInput[];
+}
+
+export function buildKokurikulerBatchNarrativePrompt(
+  body: KokurikulerBatchNarrativeRequestBody
+): {
+  systemInstruction: string;
+  userPrompt: string;
+  validStudents: Array<{
+    studentId: string;
+    studentName: string;
+    strengthened: string[];
+    needsStrengthening: string[];
+  }>;
+  error?: string;
+} {
+  const activityName = typeof body.activityName === 'string' ? body.activityName.trim() : '';
+  const className = safeStr(body.className, 'SD');
+  const semester = safeStr(body.semester, 'Ganjil');
+  const academicYear = safeStr(body.academicYear, '2026/2027');
+
+  if (!activityName) {
+    return {
+      systemInstruction: '',
+      userPrompt: '',
+      validStudents: [],
+      error: 'Pilih Kegiatan Kokurikuler yang aktif terlebih dahulu.',
+    };
+  }
+
+  const rawStudents = Array.isArray(body.students) ? body.students : [];
+  const validStudents = rawStudents
+    .map((stu) => {
+      const studentId = typeof stu.studentId === 'string' ? stu.studentId.trim() : '';
+      const studentName = typeof stu.studentName === 'string' ? stu.studentName.trim() : '';
+      const strengthened = Array.isArray(stu.strengthenedDimensions)
+        ? stu.strengthenedDimensions.map((d) => String(d).trim()).filter(Boolean)
+        : [];
+      const needsStrengthening = Array.isArray(stu.needsStrengtheningDimensions)
+        ? stu.needsStrengtheningDimensions.map((d) => String(d).trim()).filter(Boolean)
+        : [];
+      return { studentId, studentName, strengthened, needsStrengthening };
+    })
+    .filter(
+      (s) =>
+        s.studentId.length > 0 &&
+        s.studentName.length > 0 &&
+        (s.strengthened.length > 0 || s.needsStrengthening.length > 0)
+    )
+    .slice(0, 25);
+
+  if (validStudents.length === 0) {
+    return {
+      systemInstruction: '',
+      userPrompt: '',
+      validStudents: [],
+      error: 'Belum ada murid yang dipilih minimal 1 dimensi Profil Lulusan.',
+    };
+  }
+
+  const systemInstruction = `Anda adalah Guru Kelas Sekolah Dasar (SD) dan Pakar Kurikulum Merdeka Kemendikbudristek RI yang ahli menyusun deskripsi capaian Kokurikuler berbasis 8 Dimensi Profil Lulusan untuk rapor peserta didik.
+TUGAS:
+Susun narasi deskripsi capaian Kokurikuler untuk setiap murid yang terdaftar, masing-masing 1 paragraf teks polos yang hangat, personal, objektif, motivatif, bervariasi kalimatnya antar murid, dan siap dicetak di rapor resmi SD.
+
+ATURAN KETAT:
+1. Kembalikan JSON array valid sesuai schema: [{ "studentId": "...", "narrative": "..." }] dengan urutan dan jumlah item PERSIS sama seperti daftar murid yang diberikan.
+2. Setiap "narrative" HANYA 1 paragraf teks polos (2–4 kalimat, sekitar 45–85 kata). DILARANG memakai heading, bullet point, markdown (** / *), atau tanda kutip pembungkus.
+3. Sebutkan nama murid secara natural, kegiatan kokurikuler yang diikuti, dimensi Profil Lulusan yang Sudah Diperkuat secara spesifik, dan (jika ada) dimensi yang Masih Perlu Penguatan dengan nada membimbing yang positif serta membangun.
+4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang ramah dibaca orang tua murid SD.`;
+
+  const studentsText = validStudents
+    .map(
+      (s, idx) =>
+        `${idx + 1}. studentId="${s.studentId}" | Nama="${s.studentName}" | Sudah Diperkuat: ${
+          s.strengthened.length > 0 ? s.strengthened.join(', ') : '(Tidak ada)'
+        } | Perlu Penguatan: ${
+          s.needsStrengthening.length > 0 ? s.needsStrengthening.join(', ') : '(Tidak ada)'
+        }`
+    )
+    .join('\n');
+
+  const userPrompt = `Susunlah narasi deskripsi Kokurikuler rapor SD untuk murid kelas berikut:
+- Kelas: ${className}
+- Semester / Tahun Ajaran: ${semester} / ${academicYear}
+- Kegiatan Kokurikuler: ${activityName}
+
+Daftar Murid:
+${studentsText}`;
+
+  return { systemInstruction, userPrompt, validStudents };
+}
+
+export function sanitizeKokurikulerBatchOutput(
+  raw: string,
+  allowedStudentIds: Set<string>
+): Array<{ studentId: string; narrative: string }> {
+  let cleaned = raw.trim();
+  cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/g, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned) as unknown;
+    const arr = Array.isArray(parsed)
+      ? parsed
+      : typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { items?: unknown }).items)
+      ? (parsed as { items: unknown[] }).items
+      : [];
+    const results: Array<{ studentId: string; narrative: string }> = [];
+    const seen = new Set<string>();
+    for (const item of arr) {
+      if (typeof item !== 'object' || item === null) continue;
+      const sid = String((item as { studentId?: unknown }).studentId || '').trim();
+      const rawNar = String((item as { narrative?: unknown }).narrative || '').trim();
+      if (!sid || !rawNar || !allowedStudentIds.has(sid) || seen.has(sid)) continue;
+      const nar = sanitizeKokurikulerNarrativeOutput(rawNar);
+      if (!nar) continue;
+      seen.add(sid);
+      results.push({ studentId: sid, narrative: nar });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+

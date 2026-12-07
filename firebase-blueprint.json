@@ -1876,6 +1876,11 @@
           "type": "string",
           "enum": ["Ganjil", "Genap"]
         },
+        "tingkat": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
         "fase": {
           "type": "string",
           "enum": ["Fase A", "Fase B", "Fase C"]
@@ -2111,6 +2116,38 @@
         "homeroomNote": {
           "type": "string",
           "maxLength": 1500
+        },
+        "heightCm": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "weightKg": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "healthHearing": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "healthVision": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "healthDental": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "achievementAcademic": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "achievementSports": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "achievementArts": {
+          "type": "string",
+          "maxLength": 160
         },
         "createdBy": {
           "type": "string",

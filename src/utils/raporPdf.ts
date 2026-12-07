@@ -48,6 +48,14 @@ export async function exportRaporStudentPdfA4(params: {
   permission: number;
   absent: number;
   homeroomNote: string;
+  heightCm?: string;
+  weightKg?: string;
+  healthHearing?: string;
+  healthVision?: string;
+  healthDental?: string;
+  achievementAcademic?: string;
+  achievementSports?: string;
+  achievementArts?: string;
   settings: SchoolSettings;
   teacher?: HomeroomTeacher;
   issueCity: string;
@@ -66,6 +74,14 @@ export async function exportRaporStudentPdfA4(params: {
     permission,
     absent,
     homeroomNote,
+    heightCm = '',
+    weightKg = '',
+    healthHearing = '',
+    healthVision = '',
+    healthDental = '',
+    achievementAcademic = '',
+    achievementSports = '',
+    achievementArts = '',
     settings,
     teacher,
     issueCity,
@@ -115,7 +131,7 @@ export async function exportRaporStudentPdfA4(params: {
   doc.setLineWidth(0.2);
   doc.line(marginX, headerBottomY + 1, A4_WIDTH_MM - marginX, headerBottomY + 1);
 
-  // Identitas Peserta Didik (2 kolom sesuai standar e-Rapor Kemendikdasmen)
+  // Identitas Peserta Didik
   let y = headerBottomY + 6.5;
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
@@ -217,7 +233,7 @@ export async function exportRaporStudentPdfA4(params: {
   y =
     ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y) + 6;
 
-  // Kokurikuler (Tepat di bawah A. Nilai Akademik dan sebelum B. Ekstrakurikuler)
+  // KOKURIKULER
   if (y + 30 > A4_HEIGHT_MM - 16) {
     doc.addPage('a4', 'portrait');
     y = 16;
@@ -322,21 +338,28 @@ export async function exportRaporStudentPdfA4(params: {
   y =
     ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y) + 6;
 
-  // C. Ketidakhadiran & D. Catatan Wali Kelas
-  if (y + 52 > A4_HEIGHT_MM - 16) {
+  // C. Ketidakhadiran (Left) & D. Tinggi dan Berat Badan (Right) Side-by-Side
+  if (y + 38 > A4_HEIGHT_MM - 16) {
     doc.addPage('a4', 'portrait');
     y = 16;
   }
+
+  const colGap = 6;
+  const halfWidth = (contentWidth - colGap) / 2; // 88mm each
+  const rightColX = marginX + halfWidth + colGap;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 41, 74);
   doc.text('C. KETIDAKHADIRAN', marginX, y);
+  doc.text('D. TINGGI DAN BERAT BADAN', rightColX, y);
   y += 2;
 
+  const cdStartY = y;
+
   autoTable(doc, {
-    startY: y,
-    margin: { left: marginX, right: marginX + contentWidth - 82, top: 14, bottom: 14 },
+    startY: cdStartY,
+    margin: { left: marginX, right: marginX + halfWidth + colGap, top: 14, bottom: 14 },
     theme: 'grid',
     styles: {
       font: 'helvetica',
@@ -347,8 +370,8 @@ export async function exportRaporStudentPdfA4(params: {
       lineWidth: 0.2,
     },
     columnStyles: {
-      0: { cellWidth: 52, fontStyle: 'normal' },
-      1: { cellWidth: 30, halign: 'center', fontStyle: 'bold' },
+      0: { cellWidth: 56, fontStyle: 'normal' },
+      1: { cellWidth: halfWidth - 56, halign: 'center', fontStyle: 'bold' },
     },
     body: [
       ['Sakit', `${sick} hari`],
@@ -357,10 +380,140 @@ export async function exportRaporStudentPdfA4(params: {
     ],
   });
 
+  const cFinalY =
+    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? cdStartY;
+
+  autoTable(doc, {
+    startY: cdStartY,
+    margin: { left: rightColX, right: marginX, top: 14, bottom: 14 },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8,
+      cellPadding: 1.9,
+      textColor: [15, 23, 42],
+      lineColor: [100, 116, 139],
+      lineWidth: 0.2,
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 41, 74],
+      fontStyle: 'bold',
+      fontSize: 7.8,
+      halign: 'center',
+    },
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 45, halign: 'left' },
+      2: { cellWidth: halfWidth - 54, halign: 'center', fontStyle: 'bold' },
+    },
+    head: [['No', 'Aspek yang Dinilai', 'Hasil']],
+    body: [
+      ['1', 'Tinggi Badan', heightCm.trim() ? `${heightCm.trim()} cm` : '-'],
+      ['2', 'Berat Badan', weightKg.trim() ? `${weightKg.trim()} kg` : '-'],
+    ],
+  });
+
+  const dFinalY =
+    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? cdStartY;
+
+  y = Math.max(cFinalY, dFinalY) + 6;
+
+  // E. Kondisi Kesehatan
+  if (y + 34 > A4_HEIGHT_MM - 16) {
+    doc.addPage('a4', 'portrait');
+    y = 16;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 41, 74);
+  doc.text('E. KONDISI KESEHATAN', marginX, y);
+  y += 2;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: 14, bottom: 14 },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8,
+      cellPadding: 2,
+      textColor: [15, 23, 42],
+      lineColor: [100, 116, 139],
+      lineWidth: 0.2,
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 41, 74],
+      fontStyle: 'bold',
+      fontSize: 8,
+      halign: 'center',
+    },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 56, halign: 'left' },
+      2: { cellWidth: contentWidth - 66, halign: 'left' },
+    },
+    head: [['No', 'Aspek Kesehatan', 'Keterangan']],
+    body: [
+      ['1', 'Pendengaran', healthHearing.trim() || '-'],
+      ['2', 'Penglihatan', healthVision.trim() || '-'],
+      ['3', 'Gigi', healthDental.trim() || '-'],
+    ],
+  });
+
   y =
     ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y) + 6;
 
-  // D. Catatan Wali Kelas
+  // F. Prestasi
+  if (y + 34 > A4_HEIGHT_MM - 16) {
+    doc.addPage('a4', 'portrait');
+    y = 16;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 41, 74);
+  doc.text('F. PRESTASI', marginX, y);
+  y += 2;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: 14, bottom: 14 },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8,
+      cellPadding: 2,
+      textColor: [15, 23, 42],
+      lineColor: [100, 116, 139],
+      lineWidth: 0.2,
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 41, 74],
+      fontStyle: 'bold',
+      fontSize: 8,
+      halign: 'center',
+    },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 56, halign: 'left' },
+      2: { cellWidth: contentWidth - 66, halign: 'left' },
+    },
+    head: [['No', 'Jenis Prestasi', 'Keterangan']],
+    body: [
+      ['1', 'Akademis', achievementAcademic.trim() || '-'],
+      ['2', 'Olahraga', achievementSports.trim() || '-'],
+      ['3', 'Kesenian', achievementArts.trim() || '-'],
+    ],
+  });
+
+  y =
+    ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y) + 6;
+
+  // G. Catatan Wali Kelas
   if (y + 32 > A4_HEIGHT_MM - 16) {
     doc.addPage('a4', 'portrait');
     y = 16;
@@ -369,7 +522,7 @@ export async function exportRaporStudentPdfA4(params: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 41, 74);
-  doc.text('D. CATATAN WALI KELAS', marginX, y);
+  doc.text('G. CATATAN WALI KELAS', marginX, y);
   y += 2;
 
   autoTable(doc, {

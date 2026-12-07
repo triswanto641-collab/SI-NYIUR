@@ -1,20 +1,24 @@
 import 'dotenv/config';
 import express from 'express';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 import {
   buildAssistPrompt,
+  buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown,
+  type KokurikulerBatchNarrativeRequestBody,
   type KokurikulerNarrativeRequestBody,
   type ModulAssistRequestBody,
   type ModulRequestBody,
@@ -314,6 +318,110 @@ async function createApp() {
     }
   });
 
+  app.post('/api/kokurikuler-narrative-batch', async (req, res) => {
+    const body = (req.body ?? {}) as KokurikulerBatchNarrativeRequestBody;
+    const promptData = buildKokurikulerBatchNarrativePrompt(body);
+    if (promptData.error) {
+      res.status(400).json({ error: promptData.error });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(500).json({
+        error: 'Konfigurasi API Gemini di server belum tersedia. Periksa pengaturan Secrets aplikasi.',
+      });
+      return;
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const responseSchema = {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          studentId: { type: Type.STRING },
+          narrative: { type: Type.STRING },
+        },
+        required: ['studentId', 'narrative'],
+      },
+    };
+
+    const runWithModel = async (model: string, thinkingLevel: ThinkingLevel) => {
+      const response = await ai.models.generateContent({
+        model,
+        contents: promptData.userPrompt,
+        config: {
+          systemInstruction: promptData.systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema,
+          thinkingConfig: {
+            thinkingLevel,
+          },
+        },
+      });
+      return response.text || '';
+    };
+
+    try {
+      let rawText = '';
+      let modelUsed = KOKURIKULER_PRIMARY_MODEL;
+
+      if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
+        modelUsed = MODUL_PRIMARY_MODEL;
+        try {
+          rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+        } catch (fbErr) {
+          if (!isFallbackEligibleError(fbErr)) throw fbErr;
+          modelUsed = FALLBACK_MODEL;
+          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        }
+      } else {
+        try {
+          rawText = await runWithModel(KOKURIKULER_PRIMARY_MODEL, ThinkingLevel.LOW);
+        } catch (err) {
+          if (!isFallbackEligibleError(err)) {
+            throw err;
+          }
+          if (isQuotaOrMissingModelError(err)) {
+            kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+          }
+          modelUsed = MODUL_PRIMARY_MODEL;
+          try {
+            rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+          } catch (fbErr) {
+            if (!isFallbackEligibleError(fbErr)) throw fbErr;
+            modelUsed = FALLBACK_MODEL;
+            rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          }
+        }
+      }
+
+      const allowedIds = new Set(promptData.validStudents.map((s) => s.studentId));
+      const items = sanitizeKokurikulerBatchOutput(rawText, allowedIds);
+      if (items.length === 0) {
+        res.status(502).json({
+          error: 'Gemini tidak menghasilkan daftar narasi kokurikuler yang valid. Silakan coba kembali.',
+        });
+        return;
+      }
+
+      res.json({ items, modelUsed });
+    } catch (err) {
+      console.error('[kokurikuler-narrative-batch] error:', err);
+      const { message, statusCode } = formatGeminiErrorMessage(err);
+      res.status(statusCode).json({ error: message });
+    }
+  });
+
   app.post('/api/generate-modul', async (req, res) => {
     req.setTimeout?.(0);
     res.socket?.setTimeout?.(0);
@@ -580,18 +688,67 @@ async function createApp() {
   const isDevScript =
     process.env.npm_lifecycle_event === 'dev' ||
     process.argv.some((arg) => arg.includes('tsx'));
-  const isProd =
-    process.env.NODE_ENV === 'production' ||
-    (!isDevScript && fs.existsSync(indexHtmlPath));
+  const isDev = process.env.NODE_ENV !== 'production' && isDevScript;
 
-  if (!isProd) {
+  let buildInProgress: Promise<void> | null = null;
+  const ensureProductionBuild = (): Promise<void> => {
+    if (fs.existsSync(indexHtmlPath)) {
+      return Promise.resolve();
+    }
+    if (buildInProgress) {
+      return buildInProgress;
+    }
+    buildInProgress = new Promise<void>((resolve) => {
+      const viteBin = path.resolve(__dirname, 'node_modules/vite/bin/vite.js');
+      if (!fs.existsSync(viteBin)) {
+        import('vite')
+          .then(({ build }) => build({ root: __dirname }))
+          .then(() => {
+            console.log('[server] Production build completed via Vite API.');
+            resolve();
+          })
+          .catch((err) => {
+            console.error('[server] Production build failed:', err);
+            resolve();
+          })
+          .finally(() => {
+            buildInProgress = null;
+          });
+        return;
+      }
+
+      console.log('[server] dist/index.html not found; running one-time production build...');
+      const child = spawn(process.execPath, [viteBin, 'build'], {
+        cwd: __dirname,
+        stdio: 'inherit',
+        env: { ...process.env, NODE_ENV: 'production' },
+      });
+      child.on('error', (err) => {
+        console.error('[server] Failed to spawn production build:', err);
+        buildInProgress = null;
+        resolve();
+      });
+      child.on('exit', (code) => {
+        if (code === 0) {
+          console.log('[server] Production build completed successfully.');
+        } else {
+          console.error(`[server] Production build exited with code ${code}`);
+        }
+        buildInProgress = null;
+        resolve();
+      });
+    });
+    return buildInProgress;
+  };
+
+  if (isDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else if (fs.existsSync(indexHtmlPath)) {
+  } else {
     const noCachePaths = new Set([
       '/index.html',
       '/sw.js',
@@ -615,18 +772,32 @@ async function createApp() {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      res.sendFile(indexHtmlPath);
-    });
-  } else {
-    console.warn(`[server] Production mode active, but build output not found at ${indexHtmlPath}`);
-    app.get('*', (_req, res) => {
-      res.status(503).send('Application build output is not available yet.');
+      if (fs.existsSync(indexHtmlPath)) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      void ensureProductionBuild();
+      res
+        .status(200)
+        .type('html')
+        .send(
+          '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="3"><title>SI-NYIUR</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f294a"><p>Menyiapkan aplikasi SI-NYIUR...</p></body></html>'
+        );
     });
   }
 
   const port = Number(process.env.PORT) || 3000;
   const server = app.listen(port, '0.0.0.0', () => {
     console.log(`SI-NYIUR server listening on http://0.0.0.0:${port}`);
+    if (!isDev && !fs.existsSync(indexHtmlPath)) {
+      void ensureProductionBuild();
+    }
+  });
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.on('error', (err) => {
+    console.error('[server] HTTP server error:', err);
+    process.exit(1);
   });
 
   const shutdown = (signal: string) => {
@@ -640,6 +811,10 @@ async function createApp() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] Unhandled rejection:', reason);
+});
 
 createApp().catch((err) => {
   console.error('Failed to start server:', err);

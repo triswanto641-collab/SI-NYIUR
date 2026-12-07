@@ -30,6 +30,15 @@ interface RaporSheetPreviewProps {
   permission: number;
   absent: number;
   homeroomNote: string;
+  heightCm?: string;
+  weightKg?: string;
+  healthHearing?: string;
+  healthVision?: string;
+  healthDental?: string;
+  achievementAcademic?: string;
+  achievementSports?: string;
+  achievementArts?: string;
+  academicRankLabel?: string;
   settings: SchoolSettings;
   teacher?: HomeroomTeacher;
   issueCity: string;
@@ -50,6 +59,15 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
   permission,
   absent,
   homeroomNote,
+  heightCm = '',
+  weightKg = '',
+  healthHearing = '',
+  healthVision = '',
+  healthDental = '',
+  achievementAcademic = '',
+  achievementSports = '',
+  achievementArts = '',
+  academicRankLabel = '',
   settings,
   teacher,
   issueCity,
@@ -62,6 +80,9 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
 
   const issueDateDisplay = formatIndonesianDate(issueDateIso);
   const validEkskul = extracurriculars.filter((e) => e.name.trim()).slice(0, 5);
+  const resolvedAcademicAchievement =
+    achievementAcademic.trim() || academicRankLabel.trim() || '-';
+
   const kokurikulerNarrative = kokurikulerRecord
     ? kokurikulerRecord.narrative?.trim() ||
       composeKokurikulerNarrative({
@@ -88,6 +109,14 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
         permission,
         absent,
         homeroomNote,
+        heightCm,
+        weightKg,
+        healthHearing,
+        healthVision,
+        healthDental,
+        achievementAcademic: resolvedAcademicAchievement === '-' ? '' : resolvedAcademicAchievement,
+        achievementSports,
+        achievementArts,
         settings,
         teacher,
         issueCity,
@@ -281,7 +310,7 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
           </div>
         </div>
 
-        {/* Kotak Khusus Kokurikuler (Di bawah A. Nilai Akademik, sebelum B. Ekstrakurikuler) */}
+        {/* Kotak Khusus Kokurikuler */}
         <div className="mt-5">
           <div className="print-table-wrap overflow-x-auto rounded-lg border border-slate-300 print:overflow-visible">
             <table className="print-table w-full border-collapse text-xs">
@@ -366,32 +395,130 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
           </div>
         </div>
 
-        {/* C. Ketidakhadiran */}
+        {/* C. Ketidakhadiran & D. Tinggi dan Berat Badan (Sejajar 2 Kolom 1 Baris) */}
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 print:grid-cols-2">
+          <div>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-navy-900">
+              C. Ketidakhadiran
+            </h3>
+            <div className="print-table-wrap overflow-hidden rounded-lg border border-slate-300">
+              <table className="print-table w-full border-collapse text-xs">
+                <tbody>
+                  <tr>
+                    <td className="border border-slate-300 px-3 py-1.5 text-slate-800">Sakit</td>
+                    <td className="w-24 border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
+                      {sick} hari
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-slate-300 px-3 py-1.5 text-slate-800">Izin</td>
+                    <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
+                      {permission} hari
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
+                      Tanpa Keterangan
+                    </td>
+                    <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
+                      {absent} hari
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-navy-900">
+              D. Tinggi dan Berat Badan
+            </h3>
+            <div className="print-table-wrap overflow-hidden rounded-lg border border-slate-300">
+              <table className="print-table w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 text-navy-900">
+                    <th className="w-9 border border-slate-300 px-2 py-1.5 text-center font-bold">
+                      No
+                    </th>
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-left font-bold">
+                      Aspek yang Dinilai
+                    </th>
+                    <th className="w-28 border border-slate-300 px-2.5 py-1.5 text-center font-bold">
+                      Hasil
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">1</td>
+                    <td className="border border-slate-300 px-2.5 py-1.5 text-slate-800">
+                      Tinggi Badan
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono font-semibold text-slate-900">
+                      {heightCm.trim() ? `${heightCm.trim()} cm` : '-'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">2</td>
+                    <td className="border border-slate-300 px-2.5 py-1.5 text-slate-800">
+                      Berat Badan
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono font-semibold text-slate-900">
+                      {weightKg.trim() ? `${weightKg.trim()} kg` : '-'}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* E. Kondisi Kesehatan */}
         <div className="mt-5">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-navy-900">
-            C. Ketidakhadiran
+            E. Kondisi Kesehatan
           </h3>
-          <div className="print-table-wrap max-w-xs overflow-hidden rounded-lg border border-slate-300">
+          <div className="print-table-wrap overflow-hidden rounded-lg border border-slate-300">
             <table className="print-table w-full border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-navy-900">
+                  <th className="w-[36px] border border-slate-300 px-2 py-1.5 text-center font-bold">
+                    No
+                  </th>
+                  <th className="w-[34%] border border-slate-300 px-2.5 py-1.5 text-left font-bold">
+                    Aspek Kesehatan
+                  </th>
+                  <th className="border border-slate-300 px-2.5 py-1.5 text-left font-bold">
+                    Keterangan
+                  </th>
+                </tr>
+              </thead>
               <tbody>
                 <tr>
-                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">Sakit</td>
-                  <td className="w-24 border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
-                    {sick} hari
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono">1</td>
+                  <td className="border border-slate-300 px-3 py-1.5 font-medium text-slate-900">
+                    Pendengaran
                   </td>
-                </tr>
-                <tr>
-                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">Izin</td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
-                    {permission} hari
-                  </td>
-                </tr>
-                <tr>
                   <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
-                    Tanpa Keterangan
+                    {healthHearing.trim() || '-'}
                   </td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-center font-mono font-semibold tabular-nums text-slate-900">
-                    {absent} hari
+                </tr>
+                <tr>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono">2</td>
+                  <td className="border border-slate-300 px-3 py-1.5 font-medium text-slate-900">
+                    Penglihatan
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
+                    {healthVision.trim() || '-'}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono">3</td>
+                  <td className="border border-slate-300 px-3 py-1.5 font-medium text-slate-900">
+                    Gigi
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
+                    {healthDental.trim() || '-'}
                   </td>
                 </tr>
               </tbody>
@@ -399,10 +526,63 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
           </div>
         </div>
 
-        {/* D. Catatan Wali Kelas */}
+        {/* F. Prestasi */}
         <div className="mt-5">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-navy-900">
-            D. Catatan Wali Kelas
+            F. Prestasi
+          </h3>
+          <div className="print-table-wrap overflow-hidden rounded-lg border border-slate-300">
+            <table className="print-table w-full border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-navy-900">
+                  <th className="w-[36px] border border-slate-300 px-2 py-1.5 text-center font-bold">
+                    No
+                  </th>
+                  <th className="w-[34%] border border-slate-300 px-2.5 py-1.5 text-left font-bold">
+                    Jenis Prestasi
+                  </th>
+                  <th className="border border-slate-300 px-2.5 py-1.5 text-left font-bold">
+                    Keterangan
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono">1</td>
+                  <td className="border border-slate-300 px-3 py-1.5 font-medium text-slate-900">
+                    Akademis
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
+                    {resolvedAcademicAchievement}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono">2</td>
+                  <td className="border border-slate-300 px-3 py-1.5 font-medium text-slate-900">
+                    Olahraga
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
+                    {achievementSports.trim() || '-'}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono">3</td>
+                  <td className="border border-slate-300 px-3 py-1.5 font-medium text-slate-900">
+                    Kesenian
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-800">
+                    {achievementArts.trim() || '-'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* G. Catatan Wali Kelas */}
+        <div className="mt-5">
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-navy-900">
+            G. Catatan Wali Kelas
           </h3>
           <div className="min-h-[54px] rounded-lg border border-slate-300 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800">
             {homeroomNote.trim() || '-'}

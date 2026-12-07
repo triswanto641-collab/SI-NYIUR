@@ -30,6 +30,7 @@ import {
   buildRaporSupplementDocId,
   buildRaporTpConfigId,
   buildKokurikulerRecordDocId,
+  getFaseFromTingkat,
   normalizeClassLabel,
   PROFIL_LULUSAN_DIMENSI,
   SARPRAS_SPECIAL_ROOMS,
@@ -3526,7 +3527,8 @@ function clampSafeIdToken(raw: string | undefined | null, fallback: string): str
 export async function saveRaporTpConfigInFirestore(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
-  fase: RaporFase;
+  tingkat: string;
+  fase?: RaporFase;
   baseSubject: string;
   seniBranch: SeniBranch | '';
   subjectName: string;
@@ -3537,7 +3539,10 @@ export async function saveRaporTpConfigInFirestore(params: {
 }): Promise<string> {
   const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
   const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
-  const safeFase = normalizeRaporFase(params.fase);
+  const safeTingkat = clampStr(params.tingkat, 30) || 'Kelas 1';
+  const safeFase = params.fase
+    ? normalizeRaporFase(params.fase)
+    : getFaseFromTingkat(safeTingkat);
   const safeBaseSubject = clampStr(params.baseSubject, 100) || 'Mata Pelajaran';
   const safeSeniBranch = normalizeSeniBranch(params.seniBranch);
   const safeSubjectName = clampStr(params.subjectName, 100) || safeBaseSubject;
@@ -3548,7 +3553,7 @@ export async function saveRaporTpConfigInFirestore(params: {
     .slice(0, 30)
     .map((item, idx) => ({
       id: clampSafeIdToken(item.id, `tp_${idx + 1}`),
-      tingkat: clampStr(item.tingkat, 30) || 'Kelas 1',
+      tingkat: safeTingkat,
       fase: safeFase,
       semester: item.semester === 'Genap' ? ('Genap' as const) : ('Ganjil' as const),
       description: clampStr(item.description, 500),
@@ -3556,13 +3561,20 @@ export async function saveRaporTpConfigInFirestore(params: {
 
   const configId =
     params.existingConfig?.id ||
-    buildRaporTpConfigId(safeYear, safeSemester, safeFase, safeSubjectName);
+    buildRaporTpConfigId(safeYear, safeSemester, safeTingkat, safeSubjectName);
   const path = `raporku_tp_configs/${configId}`;
   const ref = doc(db, 'raporku_tp_configs', configId);
 
   try {
-    if (params.existingConfig) {
+    let shouldUpdate = Boolean(params.existingConfig);
+    if (!shouldUpdate) {
+      const existingSnap = await getDoc(ref);
+      shouldUpdate = existingSnap.exists();
+    }
+
+    if (shouldUpdate) {
       await updateDoc(ref, {
+        tingkat: safeTingkat,
         baseSubject: safeBaseSubject,
         seniBranch: safeSeniBranch,
         kkm: safeKkm,
@@ -3575,6 +3587,7 @@ export async function saveRaporTpConfigInFirestore(params: {
         schoolId: SCHOOL_ID,
         academicYear: safeYear,
         semester: safeSemester,
+        tingkat: safeTingkat,
         fase: safeFase,
         baseSubject: safeBaseSubject,
         seniBranch: safeSeniBranch,
@@ -3591,6 +3604,25 @@ export async function saveRaporTpConfigInFirestore(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function deleteRaporTpConfigInFirestore(configId: string): Promise<void> {
+  const path = `raporku_tp_configs/${configId}`;
+  try {
+    await deleteDoc(doc(db, 'raporku_tp_configs', configId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteRaporTpConfigsBatchInFirestore(configIds: string[]): Promise<number> {
+  if (configIds.length === 0) return 0;
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = configIds.map((id) => {
+    const ref = doc(db, 'raporku_tp_configs', id);
+    return (batch) => batch.delete(ref);
+  });
+  await commitBatchedOperations(ops, 'raporku_tp_configs', 200);
+  return configIds.length;
 }
 
 export interface RaporGradeBatchInput {
@@ -3699,6 +3731,14 @@ export interface RaporSupplementBatchInput {
   absent: number;
   extracurriculars: RaporEkskulItem[];
   homeroomNote: string;
+  heightCm?: string;
+  weightKg?: string;
+  healthHearing?: string;
+  healthVision?: string;
+  healthDental?: string;
+  achievementAcademic?: string;
+  achievementSports?: string;
+  achievementArts?: string;
   existingRecord?: RaporStudentSupplement;
 }
 
@@ -3721,6 +3761,21 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
     if (!Number.isFinite(n)) return 0;
     return Math.max(0, Math.min(365, Math.round(n)));
   };
+
+  const existsMap = new Map<string, boolean>();
+  await Promise.all(
+    entries.map(async (entry) => {
+      const docId =
+        entry.existingRecord?.id ||
+        buildRaporSupplementDocId(safeYear, safeSemester, safeClass, entry.student.id);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      const snap = await getDoc(doc(db, 'raporku_kelengkapan', docId));
+      existsMap.set(docId, snap.exists());
+    })
+  );
 
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
     const docId =
@@ -3747,12 +3802,30 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
       absent: clampDays(entry.absent),
       extracurriculars: safeEkskul,
       homeroomNote: clampStr(entry.homeroomNote, 1500),
+      heightCm: clampStr(entry.heightCm ?? entry.existingRecord?.heightCm ?? '', 20),
+      weightKg: clampStr(entry.weightKg ?? entry.existingRecord?.weightKg ?? '', 20),
+      healthHearing: clampStr(entry.healthHearing ?? entry.existingRecord?.healthHearing ?? '', 80),
+      healthVision: clampStr(entry.healthVision ?? entry.existingRecord?.healthVision ?? '', 80),
+      healthDental: clampStr(entry.healthDental ?? entry.existingRecord?.healthDental ?? '', 80),
+      achievementAcademic: clampStr(
+        entry.achievementAcademic ?? entry.existingRecord?.achievementAcademic ?? '',
+        160
+      ),
+      achievementSports: clampStr(
+        entry.achievementSports ?? entry.existingRecord?.achievementSports ?? '',
+        160
+      ),
+      achievementArts: clampStr(
+        entry.achievementArts ?? entry.existingRecord?.achievementArts ?? '',
+        160
+      ),
       updatedBy: uid,
       updatedAt: serverTimestamp(),
     };
 
+    const isUpdate = Boolean(existsMap.get(docId));
     return (batch) => {
-      if (entry.existingRecord) {
+      if (isUpdate) {
         batch.update(ref, commonFields);
       } else {
         batch.set(ref, {
@@ -4020,6 +4093,96 @@ export async function deleteKokurikulerRecordInFirestore(recordId: string): Prom
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export interface KokurikulerRecordBatchInput {
+  student: Student;
+  activityId: string;
+  activityName: string;
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
+  narrative: string;
+  existingRecord?: KokurikulerStudentRecord;
+}
+
+export async function saveKokurikulerRecordsBatchInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  entries: KokurikulerRecordBatchInput[];
+  uid: string;
+}): Promise<number> {
+  const { academicYear, semester, className, entries, uid } = params;
+  if (entries.length === 0) return 0;
+
+  const safeYear = clampStr(academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClass = normalizeClassLabel(className) || 'Kelas 1 A';
+
+  const existsMap = new Map<string, boolean>();
+  await Promise.all(
+    entries.map(async (entry) => {
+      const docId =
+        entry.existingRecord?.id ||
+        buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      const snap = await getDoc(doc(db, 'kokurikuler_records', docId));
+      existsMap.set(docId, snap.exists());
+    })
+  );
+
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
+    const docId =
+      entry.existingRecord?.id ||
+      buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
+    const ref = doc(db, 'kokurikuler_records', docId);
+
+    const safeActivityName = clampStr(entry.activityName, 160) || 'Kegiatan Kokurikuler';
+    const safeActivityId = clampSafeIdToken(entry.activityId, 'kegiatan');
+    const safeStrengthened = sanitizeDimensionsList(entry.strengthenedDimensions);
+    const strongSet = new Set(safeStrengthened);
+    const safeNeedsStrengthening = sanitizeDimensionsList(
+      entry.needsStrengtheningDimensions
+    ).filter((d) => !strongSet.has(d));
+    const safeNarrative = clampStr(entry.narrative, 2500);
+
+    const commonFields = {
+      className: safeClass,
+      studentName: clampStr(entry.student.name, 120) || 'Siswa',
+      nis: clampStr(entry.student.nis, 30) || '-',
+      nisn: clampStr(entry.student.nisn, 30) || '-',
+      activityId: safeActivityId,
+      activityName: safeActivityName,
+      strengthenedDimensions: safeStrengthened,
+      needsStrengtheningDimensions: safeNeedsStrengthening,
+      narrative: safeNarrative,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    };
+
+    const isUpdate = Boolean(existsMap.get(docId));
+    return (batch) => {
+      if (isUpdate) {
+        batch.update(ref, commonFields);
+      } else {
+        batch.set(ref, {
+          schoolId: SCHOOL_ID,
+          academicYear: safeYear,
+          semester: safeSemester,
+          studentId: entry.student.id,
+          ...commonFields,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+    };
+  });
+
+  await commitBatchedOperations(ops, 'kokurikuler_records', 5);
+  return entries.length;
 }
 
 export type { HomeroomTeacher };
