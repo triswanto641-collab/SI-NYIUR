@@ -63,7 +63,7 @@ function formatGeminiErrorMessage(err) {
 
 const MODUL_PRIMARY_MODEL = 'gemini-3.8-flash';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
-const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-2.5-flash';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
 let modulPrimaryCooldownUntilMs = 0;
