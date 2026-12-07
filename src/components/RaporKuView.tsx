@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
   BookOpenCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -36,6 +37,7 @@ import { exportRaporStudentPdfA4 } from '../utils/raporPdf';
 import { KokurikulerSection } from './raporku/KokurikulerSection';
 import { RaporInputNilaiTab } from './raporku/RaporInputNilaiTab';
 import { RaporKelengkapanTab } from './raporku/RaporKelengkapanTab';
+import { RaporRekapNilaiTab } from './raporku/RaporRekapNilaiTab';
 import { RaporSavedGradesTab } from './raporku/RaporSavedGradesTab';
 import { RaporSheetPreview } from './raporku/RaporSheetPreview';
 import { RaporTpKkmTab } from './raporku/RaporTpKkmTab';
@@ -100,6 +102,12 @@ const RAPOR_SUB_TABS: Array<{
     label: '6. Cetak Rapor / Simpan PDF',
     shortLabel: 'Cetak Rapor',
     Icon: Printer,
+  },
+  {
+    id: 'rekap-nilai',
+    label: '7. Rekap Nilai',
+    shortLabel: 'Rekap Nilai',
+    Icon: BarChart3,
   },
 ];
 
@@ -377,7 +385,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
               RaporKu — Pengolahan Rapor Kurikulum Merdeka
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, Kokurikuler (8 Dimensi Profil Lulusan), hingga Cetak / Simpan PDF dalam satu tempat.
+              Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, Kokurikuler (8 Dimensi Profil Lulusan), Cetak / Simpan PDF, hingga Rekap Nilai dalam satu tempat.
             </p>
           </div>
 
@@ -404,7 +412,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           </div>
         </div>
 
-        {/* 5 Sub-menu Navigation */}
+        {/* 7 Sub-menu Navigation */}
         <nav
           className="mt-4 flex flex-wrap gap-2"
           aria-label="Sub-menu RaporKu"
@@ -769,6 +777,24 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
             </div>
           </div>
         ))}
+
+      {/* Sub-Menu 7: Rekap Nilai */}
+      {subTab === 'rekap-nilai' && (
+        <RaporRekapNilaiTab
+          settings={settings}
+          allStudents={allStudents}
+          availableClasses={availableClasses}
+          teachersByClass={teachersByClass}
+          tpConfigs={tpConfigs}
+          raporGrades={raporGrades}
+          activeClass={effectiveClass}
+          onClassChange={onClassChange}
+          teacherRestrictedClass={teacherRestrictedClass}
+          isAdmin={isAdmin}
+          uid={uid}
+          semester={semester}
+        />
+      )}
     </div>
   );
 };

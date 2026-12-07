@@ -49,6 +49,7 @@ interface RaporRekapNilaiTabProps {
   teacherRestrictedClass: ClassName | '';
   isAdmin: boolean;
   uid: string;
+  semester?: 'Ganjil' | 'Genap';
 }
 
 export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
@@ -63,18 +64,23 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
   teacherRestrictedClass,
   isAdmin,
   uid,
+  semester: controlledSemester,
 }) => {
   const { showToast } = useToast();
   const { printDocument } = usePrint();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(settings.semester || 'Ganjil');
+  const [localSemester, setLocalSemester] = useState<'Ganjil' | 'Genap'>(
+    controlledSemester || settings.semester || 'Ganjil'
+  );
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
 
   useEffect(() => {
-    setSemester(settings.semester || 'Ganjil');
-  }, [settings.semester]);
+    setLocalSemester(controlledSemester || settings.semester || 'Ganjil');
+  }, [controlledSemester, settings.semester]);
+
+  const semester = controlledSemester ?? localSemester;
 
   const isClassLocked = Boolean(!isAdmin && teacherRestrictedClass);
   const effectiveClass = isClassLocked ? teacherRestrictedClass : activeClass;
@@ -437,27 +443,29 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-navy-900">
-              TA {academicYear}
+          {!controlledSemester && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-navy-900">
+                TA {academicYear}
+              </div>
+              <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
+                {(['Ganjil', 'Genap'] as const).map((sem) => (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => setLocalSemester(sem)}
+                    className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
+                      semester === sem
+                        ? 'bg-navy-900 text-white'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                  >
+                    Sem. {sem}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
-              {(['Ganjil', 'Genap'] as const).map((sem) => (
-                <button
-                  key={sem}
-                  type="button"
-                  onClick={() => setSemester(sem)}
-                  className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
-                    semester === sem
-                      ? 'bg-navy-900 text-white'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                >
-                  Sem. {sem}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-3">

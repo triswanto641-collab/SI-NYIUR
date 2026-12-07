@@ -55,7 +55,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RaporKuView } from './components/RaporKuView';
-import { RaporRekapNilaiTab } from './components/raporku/RaporRekapNilaiTab';
 import { RecapView } from './components/RecapView';
 import { SarprasView } from './components/SarprasView';
 import { SettingsView } from './components/SettingsView';
@@ -1979,8 +1978,7 @@ export default function App() {
 
   const isAbsensiTabCurrent =
     activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
-  const isTeacherClassLockedTab =
-    isAbsensiTabCurrent || activeTab === 'raporku' || activeTab === 'rekap-nilai';
+  const isTeacherClassLockedTab = isAbsensiTabCurrent || activeTab === 'raporku';
 
   useEffect(() => {
     if (!isAdminUser && teacherRestrictedClass && isTeacherClassLockedTab) {
@@ -2457,8 +2455,7 @@ export default function App() {
                 activeTab === 'students' ||
                 activeTab === 'cases' ||
                 activeTab === 'modulku' ||
-                activeTab === 'raporku' ||
-                activeTab === 'rekap-nilai'
+                activeTab === 'raporku'
                   ? 'bg-white/10 text-white'
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
               }`}
@@ -2588,23 +2585,6 @@ export default function App() {
                 >
                   <Award className="h-4 w-4 shrink-0" />
                   <span className="truncate">RaporKu</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('rekap-nilai');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'rekap-nilai'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <FileSpreadsheet className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Rekap Nilai</span>
                 </button>
               </div>
             )}
@@ -2889,8 +2869,6 @@ export default function App() {
                   ? 'ModulKu'
                   : activeTab === 'raporku'
                   ? 'RaporKu'
-                  : activeTab === 'rekap-nilai'
-                  ? 'Rekap Nilai'
                   : activeTab === 'model8355'
                   ? 'Model 8355'
                   : activeTab === 'schedules'
@@ -2926,8 +2904,6 @@ export default function App() {
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
                   : activeTab === 'raporku'
                   ? `Pengolahan Rapor Kurikulum Merdeka & Kokurikuler · ${settings.schoolName}`
-                  : activeTab === 'rekap-nilai'
-                  ? `Rekapitulasi Nilai Rapor, Rata-rata & Peringkat Kelas · ${settings.schoolName}`
                   : activeTab === 'library-circulation'
                   ? `Sirkulasi Peminjaman & Pengembalian Buku · ${settings.schoolName}`
                   : activeTab === 'library-books'
@@ -3287,22 +3263,6 @@ export default function App() {
                 raporSupplements={raporSupplements}
                 kokurikulerActivities={kokurikulerActivities}
                 kokurikulerRecords={kokurikulerRecords}
-                activeClass={activeClass}
-                onClassChange={setActiveClass}
-                teacherRestrictedClass={teacherRestrictedClass}
-                isAdmin={isAdmin}
-                uid={uid}
-              />
-            )}
-
-            {activeTab === 'rekap-nilai' && (
-              <RaporRekapNilaiTab
-                settings={settings}
-                allStudents={allStudents}
-                availableClasses={availableClasses}
-                teachersByClass={syncedTeachersByClass}
-                tpConfigs={raporTpConfigs}
-                raporGrades={raporGrades}
                 activeClass={activeClass}
                 onClassChange={setActiveClass}
                 teacherRestrictedClass={teacherRestrictedClass}
