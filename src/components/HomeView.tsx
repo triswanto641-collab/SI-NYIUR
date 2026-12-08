@@ -12,6 +12,7 @@ import {
 import {
   CLASS_LIST,
   getShortClassLabel,
+  SCHOOL_LOGO_URL,
   SCHOOL_VISION_IMAGE_URL,
   type AnnouncementItem,
   type AppConfig,
@@ -21,7 +22,6 @@ import {
   type SchoolSettings,
   type Student,
 } from '../types';
-import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { DeveloperBanner } from './DeveloperBanner';
 
 interface HomeViewProps {
@@ -106,7 +106,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-center gap-4">
           <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
             <img
-              src={getSchoolLogoSrc(settings)}
+              src={SCHOOL_LOGO_URL}
               alt="Logo Resmi Sekolah"
               className="h-full w-full object-contain"
             />

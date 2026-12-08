@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import {
   CLASS_LIST,
   MONTH_NAMES,
+  SCHOOL_LOGO_URL,
   type AttendanceRecord,
   type AttendanceStatus,
   type ClassName,
@@ -14,7 +15,6 @@ import {
   type Student,
 } from '../types';
 import { getEffectiveSchoolDaysInMonth } from '../utils/holidays';
-import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { usePrint } from './PrintProvider';
 import { SignatureBlock } from './SignatureBlock';
 import { useToast } from './Toast';
@@ -492,7 +492,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
       <div className="print-card overflow-hidden rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="mb-5 flex flex-col items-center justify-center gap-3 border-b border-slate-200 pb-4 text-center sm:flex-row sm:gap-5">
           <img
-            src={getSchoolLogoSrc(settings)}
+            src={SCHOOL_LOGO_URL}
             alt="Logo Resmi Sekolah"
             className="h-16 w-16 shrink-0 object-contain"
           />

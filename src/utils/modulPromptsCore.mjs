@@ -422,66 +422,6 @@ export function sanitizeAssistOutput(raw) {
   return sanitizeModulMarkdown(cleaned).trim();
 }
 
-function normalizeActivityEntries(rawActivities, fallbackName, fallbackStrong, fallbackNeeds) {
-  const list = Array.isArray(rawActivities)
-    ? rawActivities
-        .map((act) => {
-          if (typeof act === 'string') {
-            const name = act.trim();
-            return name ? { activityName: name, strengthened: [], needsStrengthening: [] } : null;
-          }
-          if (!act || typeof act !== 'object') return null;
-          const name = typeof act.activityName === 'string' ? act.activityName.trim() : '';
-          if (!name) return null;
-          const strengthened = Array.isArray(act.strengthenedDimensions)
-            ? act.strengthenedDimensions.map((d) => String(d).trim()).filter(Boolean)
-            : [];
-          const needsStrengthening = Array.isArray(act.needsStrengtheningDimensions)
-            ? act.needsStrengtheningDimensions.map((d) => String(d).trim()).filter(Boolean)
-            : [];
-          return { activityName: name, strengthened, needsStrengthening };
-        })
-        .filter(Boolean)
-    : [];
-
-  if (list.length > 0) return list;
-
-  const cleanFallback = typeof fallbackName === 'string' ? fallbackName.trim() : '';
-  if (!cleanFallback) return [];
-  return [
-    {
-      activityName: cleanFallback,
-      strengthened: Array.isArray(fallbackStrong)
-        ? fallbackStrong.map((d) => String(d).trim()).filter(Boolean)
-        : [],
-      needsStrengthening: Array.isArray(fallbackNeeds)
-        ? fallbackNeeds.map((d) => String(d).trim()).filter(Boolean)
-        : [],
-    },
-  ];
-}
-
-export const KOKURIKULER_UNIFIED_SYSTEM_INSTRUCTION = `Anda adalah Guru Kelas Sekolah Dasar (SD) dan Pakar Kurikulum Merdeka Kemendikbudristek RI yang ahli menyusun deskripsi capaian Kokurikuler berbasis 8 Dimensi Profil Lulusan untuk rapor peserta didik.
-TUGAS:
-Susun HANYA SATU paragraf deskripsi rapor kokurikuler yang utuh, mengalir natural, hangat, personal, objektif, motivatif, dan padu bagi murid dengan menyintesis seluruh kegiatan kokurikuler aktif kelas yang diikuti beserta rekap dimensi Profil Lulusannya.
-
-ATURAN KETAT:
-1. DILARANG memecah narasi menjadi beberapa paragraf per kegiatan dan DILARANG membuat daftar poin/heading per kegiatan.
-2. Tulis HANYA 1 paragraf teks polos yang padu (3–5 kalimat, sekitar 55–110 kata).
-3. DILARANG memakai heading, bullet point, nomor daftar, markdown tebal/miring (** / *), tanda kutip pembungkus, atau kata pengantar seperti "Berikut narasinya:".
-4. Sebutkan nama murid secara natural, rangkum semua kegiatan kokurikuler yang diikuti kelas dalam satu alur kalimat yang menyatu, sebutkan dimensi Profil Lulusan yang Sudah Diperkuat secara spesifik, dan (jika ada) sampaikan dimensi yang Masih Perlu Penguatan dengan nada membimbing yang positif serta membangun.
-5. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang ramah dibaca orang tua murid SD.`;
-
-export const KOKURIKULER_BATCH_UNIFIED_SYSTEM_INSTRUCTION = `Anda adalah Guru Kelas Sekolah Dasar (SD) dan Pakar Kurikulum Merdeka Kemendikbudristek RI yang ahli menyusun deskripsi capaian Kokurikuler berbasis 8 Dimensi Profil Lulusan untuk rapor peserta didik.
-TUGAS:
-Susun narasi deskripsi capaian Kokurikuler untuk setiap murid yang terdaftar. Setiap murid WAJIB memperoleh HANYA SATU paragraf deskripsi rapor kokurikuler yang utuh, mengalir natural, personal, objektif, motivatif, bervariasi kalimatnya antar murid, dan siap dicetak di rapor resmi SD dengan menyintesis seluruh kegiatan kokurikuler yang diikuti kelas beserta capaian dimensinya.
-
-ATURAN KETAT:
-1. Kembalikan JSON array valid sesuai schema: [{ "studentId": "...", "narrative": "..." }] dengan urutan dan jumlah item PERSIS sama seperti daftar murid yang diberikan.
-2. Setiap "narrative" WAJIB HANYA 1 paragraf teks polos yang padu (3–5 kalimat, sekitar 55–105 kata). DILARANG memecah narasi menjadi beberapa paragraf per kegiatan, dan DILARANG memakai heading, bullet point, markdown (** / *), atau tanda kutip pembungkus.
-3. Rangkum dan sintesiskan semua kegiatan kokurikuler aktif kelas ke dalam satu paragraf yang mengalir natural bersama dimensi yang Sudah Diperkuat dan (jika ada) dimensi yang Masih Perlu Penguatan dengan nada membimbing yang positif.
-4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang ramah dibaca orang tua murid SD.`;
-
 export function buildKokurikulerNarrativePrompt(body) {
   const studentName = typeof body.studentName === 'string' ? body.studentName.trim() : '';
   const activityName = typeof body.activityName === 'string' ? body.activityName.trim() : '';
@@ -495,20 +435,6 @@ export function buildKokurikulerNarrativePrompt(body) {
     ? body.needsStrengtheningDimensions.map((d) => String(d).trim()).filter(Boolean)
     : [];
 
-  const activityEntries = normalizeActivityEntries(
-    body.activities,
-    activityName,
-    strengthened,
-    needsStrengthening
-  );
-
-  const hasAnyDimension =
-    strengthened.length > 0 ||
-    needsStrengthening.length > 0 ||
-    activityEntries.some(
-      (a) => a.strengthened.length > 0 || a.needsStrengthening.length > 0
-    );
-
   if (!studentName) {
     return {
       systemInstruction: '',
@@ -516,14 +442,14 @@ export function buildKokurikulerNarrativePrompt(body) {
       error: 'Pilih nama murid terlebih dahulu sebelum membuat narasi otomatis.',
     };
   }
-  if (activityEntries.length === 0) {
+  if (!activityName) {
     return {
       systemInstruction: '',
       userPrompt: '',
-      error: 'Pilih minimal satu Kegiatan Kokurikuler aktif untuk kelas ini terlebih dahulu.',
+      error: 'Pilih Kegiatan Kokurikuler yang aktif terlebih dahulu.',
     };
   }
-  if (!hasAnyDimension) {
+  if (strengthened.length === 0 && needsStrengthening.length === 0) {
     return {
       systemInstruction: '',
       userPrompt: '',
@@ -531,47 +457,31 @@ export function buildKokurikulerNarrativePrompt(body) {
     };
   }
 
-  const activitySummaryLines = activityEntries
-    .map((act, idx) => {
-      const strongText =
-        act.strengthened.length > 0 ? act.strengthened.join(', ') : '(Tidak ada)';
-      const needsText =
-        act.needsStrengthening.length > 0
-          ? act.needsStrengthening.join(', ')
-          : '(Tidak ada)';
-      return `  ${idx + 1}. ${act.activityName} -> Sudah Diperkuat: ${strongText} | Perlu Penguatan: ${needsText}`;
-    })
-    .join('\n');
+  const systemInstruction = `Anda adalah Guru Kelas Sekolah Dasar (SD) dan Pakar Kurikulum Merdeka Kemendikbudristek RI yang ahli menyusun deskripsi capaian Kokurikuler berbasis 8 Dimensi Profil Lulusan untuk rapor peserta didik.
+TUGAS:
+Susun 1 paragraf narasi deskripsi capaian Kokurikuler yang hangat, personal, objektif, motivatif, dan siap dicetak di rapor resmi SD.
 
-  const combinedStrong = Array.from(
-    new Set([
-      ...strengthened,
-      ...activityEntries.flatMap((a) => a.strengthened),
-    ])
-  );
-  const combinedNeeds = Array.from(
-    new Set([
-      ...needsStrengthening,
-      ...activityEntries.flatMap((a) => a.needsStrengthening),
-    ])
-  );
+ATURAN KETAT:
+1. Tulis HANYA 1 paragraf teks polos yang rapi (2–4 kalimat, sekitar 45–95 kata).
+2. DILARANG memakai heading, bullet point, nomor daftar, markdown tebal/miring (** / *), tanda kutip pembungkus, atau kata pengantar seperti "Berikut narasinya:".
+3. Sebutkan nama lengkap murid secara natural, kegiatan kokurikuler yang diikuti, dimensi Profil Lulusan yang sudah diperkuat secara spesifik, dan (jika ada) dimensi yang masih perlu penguatan dengan nada membimbing yang positif serta membangun.
+4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang ramah dibaca orang tua murid SD.`;
 
-  const userPrompt = `Susunlah SATU PARAGRAF narasi deskripsi Kokurikuler rapor SD yang menyintesis seluruh kegiatan di bawah ini:
+  const userPrompt = `Susunlah narasi deskripsi Kokurikuler rapor SD berdasarkan data berikut:
 - Nama Murid: ${studentName}
 - Kelas: ${className}
 - Semester / Tahun Ajaran: ${semester} / ${academicYear}
-- Rujukan Kegiatan Kokurikuler Aktif Kelas (${activityEntries.length} kegiatan):
-${activitySummaryLines}
-- Rekap Keseluruhan Dimensi Sudah Diperkuat: ${
-    combinedStrong.length > 0 ? combinedStrong.join(', ') : '(Tidak ada yang dipilih)'
+- Kegiatan Kokurikuler: ${activityName}
+- Dimensi Profil Lulusan yang Sudah Diperkuat: ${
+    strengthened.length > 0 ? strengthened.join(', ') : '(Tidak ada yang dipilih)'
   }
-- Rekap Keseluruhan Dimensi Masih Perlu Penguatan: ${
-    combinedNeeds.length > 0
-      ? combinedNeeds.join(', ')
+- Dimensi Profil Lulusan yang Masih Perlu Penguatan: ${
+    needsStrengthening.length > 0
+      ? needsStrengthening.join(', ')
       : '(Tidak ada — seluruh dimensi teramati baik)'
   }`;
 
-  return { systemInstruction: KOKURIKULER_UNIFIED_SYSTEM_INSTRUCTION, userPrompt };
+  return { systemInstruction, userPrompt };
 }
 
 export function sanitizeKokurikulerNarrativeOutput(raw) {
@@ -597,28 +507,16 @@ export function sanitizeKokurikulerNarrativeOutput(raw) {
 
 export function buildKokurikulerBatchNarrativePrompt(body) {
   const activityName = typeof body.activityName === 'string' ? body.activityName.trim() : '';
-  const classActivities = Array.isArray(body.activities)
-    ? body.activities
-        .map((a) => (typeof a === 'string' ? a.trim() : String(a?.activityName || '').trim()))
-        .filter(Boolean)
-    : [];
-  const uniqueClassActivities =
-    classActivities.length > 0
-      ? Array.from(new Set(classActivities))
-      : activityName
-      ? [activityName]
-      : [];
-
   const className = safeStr(body.className, 'SD');
   const semester = safeStr(body.semester, 'Ganjil');
   const academicYear = safeStr(body.academicYear, '2026/2027');
 
-  if (uniqueClassActivities.length === 0) {
+  if (!activityName) {
     return {
       systemInstruction: '',
       userPrompt: '',
       validStudents: [],
-      error: 'Pilih minimal satu Kegiatan Kokurikuler aktif untuk kelas ini terlebih dahulu.',
+      error: 'Pilih Kegiatan Kokurikuler yang aktif terlebih dahulu.',
     };
   }
 
@@ -633,25 +531,7 @@ export function buildKokurikulerBatchNarrativePrompt(body) {
       const needsStrengthening = Array.isArray(stu.needsStrengtheningDimensions)
         ? stu.needsStrengtheningDimensions.map((d) => String(d).trim()).filter(Boolean)
         : [];
-      const activityAssessments = normalizeActivityEntries(
-        stu.activityAssessments,
-        uniqueClassActivities[0],
-        strengthened,
-        needsStrengthening
-      );
-      const combinedStrong = Array.from(
-        new Set([...strengthened, ...activityAssessments.flatMap((a) => a.strengthened)])
-      );
-      const combinedNeeds = Array.from(
-        new Set([...needsStrengthening, ...activityAssessments.flatMap((a) => a.needsStrengthening)])
-      );
-      return {
-        studentId,
-        studentName,
-        strengthened: combinedStrong,
-        needsStrengthening: combinedNeeds,
-        activityAssessments,
-      };
+      return { studentId, studentName, strengthened, needsStrengthening };
     })
     .filter(
       (s) =>
@@ -659,7 +539,7 @@ export function buildKokurikulerBatchNarrativePrompt(body) {
         s.studentName.length > 0 &&
         (s.strengthened.length > 0 || s.needsStrengthening.length > 0)
     )
-    .slice(0, 40);
+    .slice(0, 25);
 
   if (validStudents.length === 0) {
     return {
@@ -670,40 +550,36 @@ export function buildKokurikulerBatchNarrativePrompt(body) {
     };
   }
 
+  const systemInstruction = `Anda adalah Guru Kelas Sekolah Dasar (SD) dan Pakar Kurikulum Merdeka Kemendikbudristek RI yang ahli menyusun deskripsi capaian Kokurikuler berbasis 8 Dimensi Profil Lulusan untuk rapor peserta didik.
+TUGAS:
+Susun narasi deskripsi capaian Kokurikuler untuk setiap murid yang terdaftar, masing-masing 1 paragraf teks polos yang hangat, personal, objektif, motivatif, bervariasi kalimatnya antar murid, dan siap dicetak di rapor resmi SD.
+
+ATURAN KETAT:
+1. Kembalikan JSON array valid sesuai schema: [{ "studentId": "...", "narrative": "..." }] dengan urutan dan jumlah item PERSIS sama seperti daftar murid yang diberikan.
+2. Setiap "narrative" HANYA 1 paragraf teks polos (2–4 kalimat, sekitar 45–85 kata). DILARANG memakai heading, bullet point, markdown (** / *), atau tanda kutip pembungkus.
+3. Sebutkan nama murid secara natural, kegiatan kokurikuler yang diikuti, dimensi Profil Lulusan yang Sudah Diperkuat secara spesifik, dan (jika ada) dimensi yang Masih Perlu Penguatan dengan nada membimbing yang positif serta membangun.
+4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang ramah dibaca orang tua murid SD.`;
+
   const studentsText = validStudents
-    .map((s, idx) => {
-      const perActivityDetails = s.activityAssessments
-        .filter((a) => a.strengthened.length > 0 || a.needsStrengthening.length > 0)
-        .map(
-          (a) =>
-            `[${a.activityName} => Baik: ${
-              a.strengthened.length > 0 ? a.strengthened.join(', ') : '-'
-            }; Perlu Penguatan: ${
-              a.needsStrengthening.length > 0 ? a.needsStrengthening.join(', ') : '-'
-            }]`
-        )
-        .join(' ');
-      return `${idx + 1}. studentId="${s.studentId}" | Nama="${s.studentName}" | Rekap: Sudah Diperkuat (${
-        s.strengthened.length > 0 ? s.strengthened.join(', ') : '-'
-      }), Perlu Penguatan (${
-        s.needsStrengthening.length > 0 ? s.needsStrengthening.join(', ') : '-'
-      })${perActivityDetails ? ` | Detail Per Kegiatan: ${perActivityDetails}` : ''}`;
-    })
+    .map(
+      (s, idx) =>
+        `${idx + 1}. studentId="${s.studentId}" | Nama="${s.studentName}" | Sudah Diperkuat: ${
+          s.strengthened.length > 0 ? s.strengthened.join(', ') : '(Tidak ada)'
+        } | Perlu Penguatan: ${
+          s.needsStrengthening.length > 0 ? s.needsStrengthening.join(', ') : '(Tidak ada)'
+        }`
+    )
     .join('\n');
 
-  const userPrompt = `Susunlah SATU PARAGRAF narasi deskripsi Kokurikuler rapor SD yang terpadu untuk setiap murid pada kelas berikut:
+  const userPrompt = `Susunlah narasi deskripsi Kokurikuler rapor SD untuk murid kelas berikut:
 - Kelas: ${className}
 - Semester / Tahun Ajaran: ${semester} / ${academicYear}
-- Daftar Kegiatan Kokurikuler Aktif Kelas (${uniqueClassActivities.length} kegiatan): ${uniqueClassActivities.join('; ')}
+- Kegiatan Kokurikuler: ${activityName}
 
 Daftar Murid:
 ${studentsText}`;
 
-  return {
-    systemInstruction: KOKURIKULER_BATCH_UNIFIED_SYSTEM_INSTRUCTION,
-    userPrompt,
-    validStudents,
-  };
+  return { systemInstruction, userPrompt, validStudents };
 }
 
 export function sanitizeKokurikulerBatchOutput(raw, allowedStudentIds) {
@@ -733,187 +609,3 @@ export function sanitizeKokurikulerBatchOutput(raw, allowedStudentIds) {
     return [];
   }
 }
-
-export const CATATAN_WALI_KELAS_SYSTEM_INSTRUCTION = `Anda adalah Wali Kelas Sekolah Dasar (SD) yang berpengalaman, hangat, objektif, dan berpedoman pada Kurikulum Merdeka (Kemendikbudristek RI).
-TUGAS:
-Susun HANYA SATU paragraf Catatan Wali Kelas untuk rapor peserta didik SD berdasarkan data nilai mata pelajaran (KKM/KKTP), catatan ketidakhadiran, dan prestasi/peringkat yang diberikan.
-
-ATURAN KETAT:
-1. Tulis HANYA 1 paragraf teks polos yang padu, hangat, personal, objektif, dan memotivasi (3–4 kalimat, sekitar 45–95 kata).
-2. Sebutkan nama siswa secara natural, apresiasi capaian akademik/keunggulan atau beri arahan spesifik jika ada mata pelajaran di bawah KKM, singgung kedisiplinan/kehadiran secara konstruktif, serta sertakan apresiasi prestasi (jika ada) dan motivasi untuk semester berikutnya.
-3. DILARANG memakai heading, bullet point, nomor daftar, markdown tebal/miring (** / *), tanda kutip pembungkus, atau kata pengantar seperti "Berikut catatannya:".
-4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang santun dan ramah dibaca orang tua wali murid SD.`;
-
-export const CATATAN_WALI_KELAS_BATCH_SYSTEM_INSTRUCTION = `Anda adalah Wali Kelas Sekolah Dasar (SD) yang berpengalaman, hangat, objektif, dan berpedoman pada Kurikulum Merdeka (Kemendikbudristek RI).
-TUGAS:
-Susun Catatan Wali Kelas untuk setiap murid yang terdaftar berdasarkan rekap nilai mata pelajaran (KKM/KKTP), kehadiran, dan prestasi masing-masing. Variasikan gaya kalimat antar murid agar terasa personal dan alami.
-
-ATURAN KETAT:
-1. Kembalikan JSON array valid sesuai schema: [{ "studentId": "...", "note": "..." }] dengan urutan dan jumlah item PERSIS sama seperti daftar murid yang diberikan.
-2. Setiap "note" WAJIB HANYA 1 paragraf teks polos yang padu, hangat, personal, objektif, dan memotivasi (3–4 kalimat, sekitar 45–90 kata). DILARANG memakai heading, bullet point, markdown (** / *), atau tanda kutip pembungkus.
-3. Rangkum capaian nilai (termasuk mapel unggul atau yang perlu pendampingan jika di bawah KKM), kedisiplinan kehadiran, dan apresiasi prestasi (jika ada) serta motivasi penutup.
-4. Gunakan bahasa Indonesia baku sesuai EYD/PUEBI yang santun dan ramah dibaca orang tua murid SD.`;
-
-function summarizeCatatanStudentData(rawStu) {
-  const nilaiList = Array.isArray(rawStu.nilaiMapel)
-    ? rawStu.nilaiMapel
-        .map((m) => ({
-          nama: typeof m?.nama === 'string' ? m.nama.trim() : '',
-          nilai: Number(m?.nilai),
-        }))
-        .filter((m) => m.nama.length > 0 && Number.isFinite(m.nilai))
-    : [];
-  const kktp =
-    Number.isFinite(Number(rawStu.kktp)) && Number(rawStu.kktp) > 0
-      ? Math.round(Number(rawStu.kktp))
-      : 75;
-  const sakit = Math.max(0, Math.round(Number(rawStu.sakit) || 0));
-  const izin = Math.max(0, Math.round(Number(rawStu.izin) || 0));
-  const alpha = Math.max(0, Math.round(Number(rawStu.alpha) || 0));
-  const totalHariEfektif =
-    Number.isFinite(Number(rawStu.totalHariEfektif)) && Number(rawStu.totalHariEfektif) > 0
-      ? Math.round(Number(rawStu.totalHariEfektif))
-      : 110;
-  const totalAbsen = sakit + izin + alpha;
-  const persenHadir = Math.max(
-    0,
-    Math.min(100, Math.round(((totalHariEfektif - totalAbsen) / totalHariEfektif) * 100))
-  );
-  const prestasi = Array.isArray(rawStu.prestasi)
-    ? rawStu.prestasi
-        .map((p) => String(p || '').trim())
-        .filter((p) => p.length > 0 && p !== '-')
-    : [];
-
-  let nilaiSummary = 'Belum ada nilai rapor tersimpan pada semester ini.';
-  if (nilaiList.length > 0) {
-    const sorted = [...nilaiList].sort((a, b) => b.nilai - a.nilai);
-    const avg = (nilaiList.reduce((acc, m) => acc + m.nilai, 0) / nilaiList.length).toFixed(1);
-    const top = sorted[0];
-    const remedial = sorted.filter((m) => m.nilai < kktp);
-    nilaiSummary = `Rata-rata ${avg} (${nilaiList.length} mapel, KKM ${kktp}); tertinggi ${top.nama} (${top.nilai})${
-      remedial.length > 0
-        ? `; perlu pendampingan di bawah KKM: ${remedial.map((r) => `${r.nama} (${r.nilai})`).join(', ')}`
-        : '; seluruh mapel tuntas di atas KKM'
-    }`;
-  }
-
-  const kehadiranSummary = `Kehadiran ${persenHadir}% dari ${totalHariEfektif} hari efektif (Sakit: ${sakit}, Izin: ${izin}, Alpa: ${alpha})`;
-  const prestasiSummary = prestasi.length > 0 ? prestasi.join('; ') : 'Tidak ada catatan khusus';
-
-  return { nilaiSummary, kehadiranSummary, prestasiSummary, kktp };
-}
-
-export function buildCatatanWaliKelasPrompt(body) {
-  const studentName = typeof body.studentName === 'string' ? body.studentName.trim() : '';
-  const className = safeStr(body.className, 'SD');
-  const semester = safeStr(body.semester, 'Ganjil');
-  const academicYear = safeStr(body.academicYear, '2026/2027');
-
-  if (!studentName) {
-    return {
-      systemInstruction: '',
-      userPrompt: '',
-      error: 'Nama siswa diperlukan untuk membuat Catatan Wali Kelas otomatis.',
-    };
-  }
-
-  const summary = summarizeCatatanStudentData(body);
-  const userPrompt = `Susunlah SATU PARAGRAF Catatan Wali Kelas untuk rapor SD berdasarkan data berikut:
-- Nama Siswa: ${studentName}
-- Kelas: ${className}
-- Semester / Tahun Ajaran: ${semester} / ${academicYear}
-- Rekap Akademik: ${summary.nilaiSummary}
-- Rekap Kehadiran: ${summary.kehadiranSummary}
-- Prestasi & Apresiasi: ${summary.prestasiSummary}`;
-
-  return {
-    systemInstruction: CATATAN_WALI_KELAS_SYSTEM_INSTRUCTION,
-    userPrompt,
-  };
-}
-
-export function sanitizeCatatanWaliKelasOutput(raw) {
-  let cleaned = sanitizeKokurikulerNarrativeOutput(raw);
-  cleaned = cleaned.replace(/^(?:Catatan(?:\s+Wali\s+Kelas)?)\s*:\s*/i, '').trim();
-  return cleaned;
-}
-
-export function buildCatatanWaliKelasBatchPrompt(body) {
-  const className = safeStr(body.className, 'SD');
-  const semester = safeStr(body.semester, 'Ganjil');
-  const academicYear = safeStr(body.academicYear, '2026/2027');
-  const rawStudents = Array.isArray(body.students) ? body.students : [];
-
-  const validStudents = rawStudents
-    .map((stu) => {
-      const studentId = typeof stu.studentId === 'string' ? stu.studentId.trim() : '';
-      const studentName = typeof stu.studentName === 'string' ? stu.studentName.trim() : '';
-      if (!studentId || !studentName) return null;
-      return {
-        studentId,
-        studentName,
-        ...summarizeCatatanStudentData({ ...stu, kktp: stu.kktp ?? body.kktp, totalHariEfektif: stu.totalHariEfektif ?? body.totalHariEfektif }),
-      };
-    })
-    .filter(Boolean)
-    .slice(0, 40);
-
-  if (validStudents.length === 0) {
-    return {
-      systemInstruction: '',
-      userPrompt: '',
-      validStudents: [],
-      error: 'Belum ada data siswa pada kelas aktif untuk dibuatkan Catatan Wali Kelas.',
-    };
-  }
-
-  const studentsText = validStudents
-    .map(
-      (s, idx) =>
-        `${idx + 1}. studentId="${s.studentId}" | Nama="${s.studentName}" | Akademik: ${s.nilaiSummary} | Kehadiran: ${s.kehadiranSummary} | Prestasi: ${s.prestasiSummary}`
-    )
-    .join('\n');
-
-  const userPrompt = `Susunlah SATU PARAGRAF Catatan Wali Kelas rapor SD untuk setiap siswa pada kelas berikut:
-- Kelas: ${className}
-- Semester / Tahun Ajaran: ${semester} / ${academicYear}
-
-Daftar Siswa:
-${studentsText}`;
-
-  return {
-    systemInstruction: CATATAN_WALI_KELAS_BATCH_SYSTEM_INSTRUCTION,
-    userPrompt,
-    validStudents,
-  };
-}
-
-export function sanitizeCatatanWaliKelasBatchOutput(raw, allowedStudentIds) {
-  let cleaned = raw.trim();
-  cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/g, '').trim();
-  try {
-    const parsed = JSON.parse(cleaned);
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : typeof parsed === 'object' && parsed !== null && Array.isArray(parsed.items)
-      ? parsed.items
-      : [];
-    const results = [];
-    const seen = new Set();
-    for (const item of arr) {
-      if (typeof item !== 'object' || item === null) continue;
-      const sid = String(item.studentId || '').trim();
-      const rawNote = String(item.note || item.narrative || '').trim();
-      if (!sid || !rawNote || !allowedStudentIds.has(sid) || seen.has(sid)) continue;
-      const note = sanitizeCatatanWaliKelasOutput(rawNote);
-      if (!note) continue;
-      seen.add(sid);
-      results.push({ studentId: sid, note });
-    }
-    return results;
-  } catch {
-    return [];
-  }
-}
-

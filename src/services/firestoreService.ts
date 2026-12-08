@@ -3,7 +3,6 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
   getDocs,
   query,
   runTransaction,
@@ -30,7 +29,6 @@ import {
   buildRaporGradeDocId,
   buildRaporSupplementDocId,
   buildRaporTpConfigId,
-  buildKokurikulerClassConfigDocId,
   buildKokurikulerRecordDocId,
   getFaseFromTingkat,
   normalizeClassLabel,
@@ -49,9 +47,6 @@ import {
   type DocumentationFileItem,
   type HomeroomTeacher,
   type KokurikulerActivity,
-  type KokurikulerActivityAssessment,
-  type KokurikulerClassActivityRef,
-  type KokurikulerClassConfig,
   type KokurikulerStudentRecord,
   type LessonScheduleItem,
   type LetterType,
@@ -85,72 +80,6 @@ import type {
 
 function clampStr(value: string | undefined | null, max: number): string {
   return String(value ?? '').trim().slice(0, max);
-}
-
-function isOfflineOrUnavailableError(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return (
-    msg.includes('offline') ||
-    msg.includes('unavailable') ||
-    msg.includes('failed to get document because the client is offline')
-  );
-}
-
-function isNotFoundFirestoreError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code || '';
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return (
-    code === 'not-found' ||
-    msg.includes('no document to update') ||
-    msg.includes('not_found') ||
-    msg.includes('not-found')
-  );
-}
-
-async function checkDocExistsOnServer(ref: ReturnType<typeof doc>): Promise<boolean> {
-  try {
-    const snap = await getDocFromServer(ref);
-    return snap.exists();
-  } catch (error) {
-    if (isOfflineOrUnavailableError(error)) {
-      const cachedSnap = await getDoc(ref);
-      return cachedSnap.exists();
-    }
-    throw error;
-  }
-}
-
-function isOfflineOrUnavailableError(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return (
-    msg.includes('offline') ||
-    msg.includes('unavailable') ||
-    msg.includes('failed to get document because the client is offline')
-  );
-}
-
-function isNotFoundFirestoreError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code || '';
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return (
-    code === 'not-found' ||
-    msg.includes('no document to update') ||
-    msg.includes('not_found') ||
-    msg.includes('not-found')
-  );
-}
-
-async function checkDocExistsOnServer(ref: ReturnType<typeof doc>): Promise<boolean> {
-  try {
-    const snap = await getDocFromServer(ref);
-    return snap.exists();
-  } catch (error) {
-    if (isOfflineOrUnavailableError(error)) {
-      const cachedSnap = await getDoc(ref);
-      return cachedSnap.exists();
-    }
-    throw error;
-  }
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
@@ -216,28 +145,6 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   }
 }
 
-function sanitizeSchoolMediaDataUrl(val: string | undefined | null): string {
-  const clean = String(val ?? '').trim();
-  if (!clean) return '';
-  if (clean.length > 450000) return '';
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(clean)) {
-    return clean;
-  }
-  return '';
-}
-
-function clampScaleNumber(val: number | undefined | null, fallback = 1): number {
-  const num = Number(val ?? fallback);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.min(2, Math.max(0.5, Math.round(num * 100) / 100));
-}
-
-function clampOffsetNumber(val: number | undefined | null, fallback = 0): number {
-  const num = Number(val ?? fallback);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.min(30, Math.max(-30, Math.round(num)));
-}
-
 export async function saveSchoolSettingsAndTeachers(params: {
   settings: SchoolSettings;
   hasExistingSettings: boolean;
@@ -258,10 +165,6 @@ export async function saveSchoolSettingsAndTeachers(params: {
     semester: settings.semester === 'Genap' ? 'Genap' : 'Ganjil',
     principalName: clampStr(settings.principalName, 120),
     principalNip: clampStr(settings.principalNip, 40),
-    logoSekolah: sanitizeSchoolMediaDataUrl(settings.logoSekolah),
-    ttdKepsek: sanitizeSchoolMediaDataUrl(settings.ttdKepsek),
-    ttdKepsekScale: clampScaleNumber(settings.ttdKepsekScale, 1),
-    ttdKepsekOffsetY: clampOffsetNumber(settings.ttdKepsekOffsetY, 0),
     updatedBy: uid,
     updatedAt: serverTimestamp(),
   };
@@ -320,10 +223,6 @@ export async function saveSchoolSettingsOnly(params: {
     semester: settings.semester === 'Genap' ? 'Genap' : 'Ganjil',
     principalName: clampStr(settings.principalName, 120),
     principalNip: clampStr(settings.principalNip, 40),
-    logoSekolah: sanitizeSchoolMediaDataUrl(settings.logoSekolah),
-    ttdKepsek: sanitizeSchoolMediaDataUrl(settings.ttdKepsek),
-    ttdKepsekScale: clampScaleNumber(settings.ttdKepsekScale, 1),
-    ttdKepsekOffsetY: clampOffsetNumber(settings.ttdKepsekOffsetY, 0),
     updatedBy: uid,
     updatedAt: serverTimestamp(),
   };
@@ -3667,45 +3566,39 @@ export async function saveRaporTpConfigInFirestore(params: {
   const ref = doc(db, 'raporku_tp_configs', configId);
 
   try {
-    const shouldUpdate = await checkDocExistsOnServer(ref);
-    const updatePayload = {
-      tingkat: safeTingkat,
-      baseSubject: safeBaseSubject,
-      seniBranch: safeSeniBranch,
-      kkm: safeKkm,
-      tpItems: safeTpItems,
-      updatedBy: params.uid,
-      updatedAt: serverTimestamp(),
-    };
-    const createPayload = {
-      schoolId: SCHOOL_ID,
-      academicYear: safeYear,
-      semester: safeSemester,
-      tingkat: safeTingkat,
-      fase: safeFase,
-      baseSubject: safeBaseSubject,
-      seniBranch: safeSeniBranch,
-      subjectName: safeSubjectName,
-      kkm: safeKkm,
-      tpItems: safeTpItems,
-      createdBy: params.uid,
-      createdAt: serverTimestamp(),
-      updatedBy: params.uid,
-      updatedAt: serverTimestamp(),
-    };
+    let shouldUpdate = Boolean(params.existingConfig);
+    if (!shouldUpdate) {
+      const existingSnap = await getDoc(ref);
+      shouldUpdate = existingSnap.exists();
+    }
 
     if (shouldUpdate) {
-      try {
-        await updateDoc(ref, updatePayload);
-      } catch (updateErr) {
-        if (isNotFoundFirestoreError(updateErr)) {
-          await setDoc(ref, createPayload);
-        } else {
-          throw updateErr;
-        }
-      }
+      await updateDoc(ref, {
+        tingkat: safeTingkat,
+        baseSubject: safeBaseSubject,
+        seniBranch: safeSeniBranch,
+        kkm: safeKkm,
+        tpItems: safeTpItems,
+        updatedBy: params.uid,
+        updatedAt: serverTimestamp(),
+      });
     } else {
-      await setDoc(ref, createPayload);
+      await setDoc(ref, {
+        schoolId: SCHOOL_ID,
+        academicYear: safeYear,
+        semester: safeSemester,
+        tingkat: safeTingkat,
+        fase: safeFase,
+        baseSubject: safeBaseSubject,
+        seniBranch: safeSeniBranch,
+        subjectName: safeSubjectName,
+        kkm: safeKkm,
+        tpItems: safeTpItems,
+        createdBy: params.uid,
+        createdAt: serverTimestamp(),
+        updatedBy: params.uid,
+        updatedAt: serverTimestamp(),
+      });
     }
     return configId;
   } catch (error) {
@@ -3759,17 +3652,6 @@ export async function saveRaporGradesBatchInFirestore(params: {
   const safeFase = normalizeRaporFase(fase);
   const safeSubject = clampStr(subjectName, 100) || 'Mata Pelajaran';
 
-  const existsMap = new Map<string, boolean>();
-  await Promise.all(
-    entries.map(async (entry) => {
-      const docId =
-        entry.existingRecord?.id ||
-        buildRaporGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
-      const exists = await checkDocExistsOnServer(doc(db, 'raporku_grades', docId));
-      existsMap.set(docId, exists);
-    })
-  );
-
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
     const docId =
       entry.existingRecord?.id ||
@@ -3800,9 +3682,8 @@ export async function saveRaporGradesBatchInFirestore(params: {
       updatedAt: serverTimestamp(),
     };
 
-    const isUpdate = Boolean(existsMap.get(docId));
     return (batch) => {
-      if (isUpdate) {
+      if (entry.existingRecord) {
         batch.update(ref, commonFields);
       } else {
         batch.set(ref, {
@@ -3887,8 +3768,12 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
       const docId =
         entry.existingRecord?.id ||
         buildRaporSupplementDocId(safeYear, safeSemester, safeClass, entry.student.id);
-      const exists = await checkDocExistsOnServer(doc(db, 'raporku_kelengkapan', docId));
-      existsMap.set(docId, exists);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      const snap = await getDoc(doc(db, 'raporku_kelengkapan', docId));
+      existsMap.set(docId, snap.exists());
     })
   );
 
@@ -4130,112 +4015,6 @@ export async function deleteKokurikulerActivityInFirestore(activityId: string): 
   }
 }
 
-function sanitizeClassActivitiesList(
-  raw: KokurikulerClassActivityRef[] | undefined
-): KokurikulerClassActivityRef[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const result: KokurikulerClassActivityRef[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const activityId = clampSafeIdToken(item.activityId, 'kegiatan');
-    const activityName = clampStr(item.activityName, 160);
-    if (!activityName || seen.has(activityId)) continue;
-    seen.add(activityId);
-    result.push({ activityId, activityName });
-    if (result.length >= 30) break;
-  }
-  return result;
-}
-
-function sanitizeActivityAssessmentsList(
-  raw: KokurikulerActivityAssessment[] | undefined
-): KokurikulerActivityAssessment[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const result: KokurikulerActivityAssessment[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const activityId = clampSafeIdToken(item.activityId, 'kegiatan');
-    const activityName = clampStr(item.activityName, 160);
-    if (!activityName || seen.has(activityId)) continue;
-    seen.add(activityId);
-    const strengthenedDimensions = sanitizeDimensionsList(item.strengthenedDimensions);
-    const strongSet = new Set(strengthenedDimensions);
-    const needsStrengtheningDimensions = sanitizeDimensionsList(
-      item.needsStrengtheningDimensions
-    ).filter((d) => !strongSet.has(d));
-    result.push({
-      activityId,
-      activityName,
-      strengthenedDimensions,
-      needsStrengtheningDimensions,
-    });
-    if (result.length >= 30) break;
-  }
-  return result;
-}
-
-export async function saveKokurikulerClassConfigInFirestore(params: {
-  academicYear: string;
-  semester: 'Ganjil' | 'Genap';
-  className: ClassName;
-  kegiatanAktifKelas: KokurikulerClassActivityRef[];
-  existingConfig?: KokurikulerClassConfig;
-  uid: string;
-}): Promise<string> {
-  if (!params.uid) {
-    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
-  }
-  const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
-  const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
-  const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
-  const safeActivities = sanitizeClassActivitiesList(params.kegiatanAktifKelas);
-
-  const docId =
-    params.existingConfig?.id ||
-    buildKokurikulerClassConfigDocId(safeYear, safeSemester, safeClass);
-  const path = `kokurikuler_class_configs/${docId}`;
-  const ref = doc(db, 'kokurikuler_class_configs', docId);
-
-  const updatePayload = {
-    kegiatanAktifKelas: safeActivities,
-    updatedBy: params.uid,
-    updatedAt: serverTimestamp(),
-  };
-  const createPayload = {
-    schoolId: SCHOOL_ID,
-    academicYear: safeYear,
-    semester: safeSemester,
-    className: safeClass,
-    kegiatanAktifKelas: safeActivities,
-    createdBy: params.uid,
-    createdAt: serverTimestamp(),
-    updatedBy: params.uid,
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
-    const shouldUpdate = await checkDocExistsOnServer(ref);
-    if (shouldUpdate) {
-      try {
-        await updateDoc(ref, updatePayload);
-      } catch (updateErr) {
-        if (isNotFoundFirestoreError(updateErr)) {
-          await setDoc(ref, createPayload);
-        } else {
-          throw updateErr;
-        }
-      }
-    } else {
-      await setDoc(ref, createPayload);
-    }
-    return docId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
 export async function saveKokurikulerRecordInFirestore(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
@@ -4245,16 +4024,10 @@ export async function saveKokurikulerRecordInFirestore(params: {
   activityName: string;
   strengthenedDimensions: string[];
   needsStrengtheningDimensions: string[];
-  selectedActivities?: KokurikulerClassActivityRef[];
-  activityAssessments?: KokurikulerActivityAssessment[];
-  deskripsiRaporKokurikuler?: string;
   narrative: string;
   existingRecord?: KokurikulerStudentRecord;
   uid: string;
 }): Promise<string> {
-  if (!params.uid) {
-    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
-  }
   const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
   const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
   const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
@@ -4265,10 +4038,7 @@ export async function saveKokurikulerRecordInFirestore(params: {
   const safeNeedsStrengthening = sanitizeDimensionsList(params.needsStrengtheningDimensions).filter(
     (d) => !strongSet.has(d)
   );
-  const safeSelectedActivities = sanitizeClassActivitiesList(params.selectedActivities);
-  const safeAssessments = sanitizeActivityAssessmentsList(params.activityAssessments);
-  const safeNarrative = clampStr(params.narrative || params.deskripsiRaporKokurikuler, 2500);
-  const safeUnifiedDesc = clampStr(params.deskripsiRaporKokurikuler || params.narrative, 2500);
+  const safeNarrative = clampStr(params.narrative, 2500);
 
   const docId =
     params.existingRecord?.id ||
@@ -4285,37 +4055,30 @@ export async function saveKokurikulerRecordInFirestore(params: {
     activityName: safeActivityName,
     strengthenedDimensions: safeStrengthened,
     needsStrengtheningDimensions: safeNeedsStrengthening,
-    selectedActivities: safeSelectedActivities,
-    activityAssessments: safeAssessments,
-    deskripsiRaporKokurikuler: safeUnifiedDesc,
     narrative: safeNarrative,
     updatedBy: params.uid,
     updatedAt: serverTimestamp(),
   };
-  const createPayload = {
-    schoolId: SCHOOL_ID,
-    academicYear: safeYear,
-    semester: safeSemester,
-    studentId: params.student.id,
-    ...commonFields,
-    createdBy: params.uid,
-    createdAt: serverTimestamp(),
-  };
 
   try {
-    const shouldUpdate = await checkDocExistsOnServer(ref);
+    let shouldUpdate = Boolean(params.existingRecord);
+    if (!shouldUpdate) {
+      const snap = await getDoc(ref);
+      shouldUpdate = snap.exists();
+    }
+
     if (shouldUpdate) {
-      try {
-        await updateDoc(ref, commonFields);
-      } catch (updateErr) {
-        if (isNotFoundFirestoreError(updateErr)) {
-          await setDoc(ref, createPayload);
-        } else {
-          throw updateErr;
-        }
-      }
+      await updateDoc(ref, commonFields);
     } else {
-      await setDoc(ref, createPayload);
+      await setDoc(ref, {
+        schoolId: SCHOOL_ID,
+        academicYear: safeYear,
+        semester: safeSemester,
+        studentId: params.student.id,
+        ...commonFields,
+        createdBy: params.uid,
+        createdAt: serverTimestamp(),
+      });
     }
     return docId;
   } catch (error) {
@@ -4338,9 +4101,6 @@ export interface KokurikulerRecordBatchInput {
   activityName: string;
   strengthenedDimensions: string[];
   needsStrengtheningDimensions: string[];
-  selectedActivities?: KokurikulerClassActivityRef[];
-  activityAssessments?: KokurikulerActivityAssessment[];
-  deskripsiRaporKokurikuler?: string;
   narrative: string;
   existingRecord?: KokurikulerStudentRecord;
 }
@@ -4354,28 +4114,25 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
 }): Promise<number> {
   const { academicYear, semester, className, entries, uid } = params;
   if (entries.length === 0) return 0;
-  if (!uid) {
-    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
-  }
 
   const safeYear = clampStr(academicYear, 30) || '2026/2027';
   const safeSemester: 'Ganjil' | 'Genap' = semester === 'Genap' ? 'Genap' : 'Ganjil';
   const safeClass = normalizeClassLabel(className) || 'Kelas 1 A';
 
   const existsMap = new Map<string, boolean>();
-  try {
-    await Promise.all(
-      entries.map(async (entry) => {
-        const docId =
-          entry.existingRecord?.id ||
-          buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
-        const exists = await checkDocExistsOnServer(doc(db, 'kokurikuler_records', docId));
-        existsMap.set(docId, exists);
-      })
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, 'kokurikuler_records');
-  }
+  await Promise.all(
+    entries.map(async (entry) => {
+      const docId =
+        entry.existingRecord?.id ||
+        buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      const snap = await getDoc(doc(db, 'kokurikuler_records', docId));
+      existsMap.set(docId, snap.exists());
+    })
+  );
 
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
     const docId =
@@ -4390,10 +4147,7 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
     const safeNeedsStrengthening = sanitizeDimensionsList(
       entry.needsStrengtheningDimensions
     ).filter((d) => !strongSet.has(d));
-    const safeSelectedActivities = sanitizeClassActivitiesList(entry.selectedActivities);
-    const safeAssessments = sanitizeActivityAssessmentsList(entry.activityAssessments);
-    const safeNarrative = clampStr(entry.narrative || entry.deskripsiRaporKokurikuler, 2500);
-    const safeUnifiedDesc = clampStr(entry.deskripsiRaporKokurikuler || entry.narrative, 2500);
+    const safeNarrative = clampStr(entry.narrative, 2500);
 
     const commonFields = {
       className: safeClass,
@@ -4404,9 +4158,6 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
       activityName: safeActivityName,
       strengthenedDimensions: safeStrengthened,
       needsStrengtheningDimensions: safeNeedsStrengthening,
-      selectedActivities: safeSelectedActivities,
-      activityAssessments: safeAssessments,
-      deskripsiRaporKokurikuler: safeUnifiedDesc,
       narrative: safeNarrative,
       updatedBy: uid,
       updatedAt: serverTimestamp(),
@@ -4430,49 +4181,8 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
     };
   });
 
-  try {
-    await commitBatchedOperations(ops, 'kokurikuler_records', 5);
-    return entries.length;
-  } catch (batchErr) {
-    // Recover gracefully if one student was deleted or a single doc raced between check and write
-    let savedIndividually = 0;
-    let firstFatalErr: unknown = null;
-
-    for (const entry of entries) {
-      try {
-        const studentExists = await checkDocExistsOnServer(
-          doc(db, 'students', entry.student.id)
-        );
-        if (!studentExists) {
-          continue;
-        }
-        await saveKokurikulerRecordInFirestore({
-          academicYear: safeYear,
-          semester: safeSemester,
-          className: safeClass,
-          student: entry.student,
-          activityId: entry.activityId,
-          activityName: entry.activityName,
-          strengthenedDimensions: entry.strengthenedDimensions,
-          needsStrengtheningDimensions: entry.needsStrengtheningDimensions,
-          selectedActivities: entry.selectedActivities,
-          activityAssessments: entry.activityAssessments,
-          deskripsiRaporKokurikuler: entry.deskripsiRaporKokurikuler,
-          narrative: entry.narrative,
-          existingRecord: entry.existingRecord,
-          uid,
-        });
-        savedIndividually += 1;
-      } catch (singleErr) {
-        if (!firstFatalErr) firstFatalErr = singleErr;
-      }
-    }
-
-    if (savedIndividually > 0 && !firstFatalErr) {
-      return savedIndividually;
-    }
-    throw firstFatalErr || batchErr;
-  }
+  await commitBatchedOperations(ops, 'kokurikuler_records', 5);
+  return entries.length;
 }
 
 export type { HomeroomTeacher };

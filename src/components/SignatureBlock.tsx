@@ -1,6 +1,5 @@
 import React from 'react';
 import type { ClassName, HomeroomTeacher, SchoolSettings } from '../types';
-import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 
 interface SignatureBlockProps {
   settings: SchoolSettings;
@@ -31,7 +30,7 @@ export const SignatureBlock: React.FC<SignatureBlockProps> = ({
         <div className="text-sm text-slate-800">
           <p>Mengetahui,</p>
           <p className="font-medium">Kepala Sekolah</p>
-          <PrincipalSignatureImage settings={settings} align="left" />
+          <div className="h-16" />
           <p className="font-bold underline decoration-slate-400 underline-offset-4">
             {settings.principalName || '........................................'}
           </p>

@@ -3,20 +3,34 @@ import autoTable, { type RowInput } from 'jspdf-autotable';
 import {
   CLASS_LIST,
   SCHEDULE_DAYS,
+  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type LessonScheduleItem,
   type SchoolSettings,
 } from '../types';
 import { buildMatrixTimelineRows } from './scheduleTimeline';
-import {
-  drawImageDataUrlInPdf,
-  drawPrincipalSignatureInPdf,
-  loadSchoolLogoDataUrl,
-} from './schoolMedia';
 
 const F4_WIDTH_MM = 330;
 const F4_HEIGHT_MM = 215;
+
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const absUrl = new URL(SCHOOL_LOGO_URL, window.location.origin).href;
+    const res = await fetch(absUrl);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
 
 function drawSchoolHeader(
   doc: jsPDF,
@@ -28,7 +42,13 @@ function drawSchoolHeader(
   const marginX = 12;
   const centerX = F4_WIDTH_MM / 2;
 
-  drawImageDataUrlInPdf(doc, logoDataUrl, marginX + 10, 9, 16, 16);
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'PNG', marginX + 10, 9, 16, 16);
+    } catch {
+      // Ignore logo render errors
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
@@ -78,7 +98,7 @@ export async function exportClassSchedulePdfF4(params: {
     format: [F4_WIDTH_MM, F4_HEIGHT_MM],
   });
 
-  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
+  const logoDataUrl = await loadLogoDataUrl();
   const subtitle = `Tahun Pelajaran ${settings.academicYear} · Semester ${activeSemester}${
     teacher?.name ? ` · Wali Kelas: ${teacher.name}` : ''
   } (Kertas F4)`;
@@ -202,11 +222,6 @@ export async function exportClassSchedulePdfF4(params: {
   doc.setTextColor(15, 23, 42);
   doc.text('Mengetahui,', leftSigX, sigY);
   doc.text('Kepala Sekolah,', leftSigX, sigY + 4.5);
-  drawPrincipalSignatureInPdf(doc, settings, leftSigX, sigY + 6, {
-    align: 'left',
-    widthMm: 32,
-    heightMm: 15,
-  });
   doc.setFont('helvetica', 'bold');
   doc.text(settings.principalName || '.........................', leftSigX, sigY + 23);
   doc.setFont('helvetica', 'normal');
@@ -247,7 +262,7 @@ export async function exportAllSchedulesSummaryPdfF4(params: {
     format: [F4_WIDTH_MM, F4_HEIGHT_MM],
   });
 
-  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
+  const logoDataUrl = await loadLogoDataUrl();
   const startY = drawSchoolHeader(
     doc,
     logoDataUrl,

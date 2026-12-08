@@ -32,6 +32,7 @@ import {
   getLocalDateISO,
   getShortClassLabel,
   SCHEDULE_DAYS,
+  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type LessonScheduleItem,
@@ -39,8 +40,6 @@ import {
   type SchoolSettings,
   type TeacherItem,
 } from '../types';
-import { getSchoolLogoSrc } from '../utils/schoolMedia';
-import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import {
   exportAllSchedulesSummaryPdfF4,
   exportClassSchedulePdfF4,
@@ -1029,7 +1028,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
         <div className="mb-5 border-b-2 border-slate-900 pb-4">
           <div className="flex items-center gap-4">
             <img
-              src={getSchoolLogoSrc(settings)}
+              src={SCHOOL_LOGO_URL}
               alt="Logo Resmi Sekolah"
               className="h-14 w-14 shrink-0 object-contain"
             />
@@ -1409,7 +1408,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                 {settings.city || 'Tempat'}, {todayDisplay}
               </p>
               <p className="mt-0.5 font-semibold">Kepala Sekolah,</p>
-              <PrincipalSignatureImage settings={settings} align="center" />
+              <div className="h-16" />
               <p className="font-bold underline">
                 {settings.principalName || '_________________________'}
               </p>

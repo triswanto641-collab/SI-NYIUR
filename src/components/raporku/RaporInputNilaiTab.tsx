@@ -25,7 +25,6 @@ import {
   downloadRaporGradesTemplateExcel,
   parseRaporGradesExcelBuffer,
 } from '../../utils/excelRaporParser';
-import { formatAppErrorMessage } from '../../utils/errorFormatter';
 import { useToast } from '../Toast';
 
 interface RaporInputNilaiTabProps {
@@ -440,7 +439,8 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         );
       }
     } catch (err) {
-      showToast(formatAppErrorMessage(err, 'Gagal membaca file Excel.'), 'error');
+      const msg = err instanceof Error ? err.message : 'Gagal membaca file Excel.';
+      showToast(msg, 'error');
     }
   };
 
@@ -521,10 +521,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
       );
     } catch (err) {
       console.error('Save RaporKu grades error:', err);
-      showToast(
-        formatAppErrorMessage(err, 'Gagal menyimpan nilai rapor. Silakan coba lagi.'),
-        'error'
-      );
+      showToast('Gagal menyimpan nilai rapor. Silakan coba lagi.', 'error');
     } finally {
       setIsSaving(false);
     }

@@ -16,6 +16,7 @@ import {
   getFaseFromClassName,
   getLocalDateISO,
   getTingkatFromClassName,
+  SCHOOL_LOGO_URL,
   SENI_BRANCH_OPTIONS,
   type ClassName,
   type HomeroomTeacher,
@@ -33,9 +34,6 @@ import {
   exportRekapNilaiPdfA4Landscape,
   getShortSubjectHeader,
 } from '../../utils/rekapNilaiPdf';
-import { getSchoolLogoSrc } from '../../utils/schoolMedia';
-import { formatAppErrorMessage } from '../../utils/errorFormatter';
-import { PrincipalSignatureImage } from '../PrincipalSignatureImage';
 import { usePrint } from '../PrintProvider';
 import { useToast } from '../Toast';
 
@@ -252,10 +250,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
       showToast(`PDF Rekap Nilai A4 Landscape diunduh: ${filename}`, 'success');
     } catch (err) {
       console.error('Export Rekap Nilai PDF error:', err);
-      showToast(
-        formatAppErrorMessage(err, 'Gagal membuat PDF Rekap Nilai. Silakan coba lagi.'),
-        'error'
-      );
+      showToast('Gagal membuat PDF Rekap Nilai. Silakan coba lagi.', 'error');
     } finally {
       setIsExportingPdf(false);
     }
@@ -427,10 +422,8 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
         );
       }
     } catch (err) {
-      showToast(
-        formatAppErrorMessage(err, 'Gagal membaca atau menyimpan file Excel Rekap Nilai.'),
-        'error'
-      );
+      const msg = err instanceof Error ? err.message : 'Gagal membaca file Excel Rekap Nilai.';
+      showToast(msg, 'error');
     } finally {
       setIsImporting(false);
     }
@@ -569,7 +562,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
         {/* Print Kop Header */}
         <div className="mb-4 hidden items-center gap-4 border-b-2 border-navy-900 pb-3 print:flex">
           <img
-            src={getSchoolLogoSrc(settings)}
+            src={SCHOOL_LOGO_URL}
             alt="Logo Sekolah"
             className="h-12 w-12 shrink-0 object-contain"
           />
@@ -706,7 +699,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
           <div>
             <p>Mengetahui,</p>
             <p>Kepala Sekolah,</p>
-            <PrincipalSignatureImage settings={settings} align="left" heightClass="h-14" />
+            <div className="h-14" />
             <p className="font-bold">
               {settings.principalName || '........................................'}
             </p>

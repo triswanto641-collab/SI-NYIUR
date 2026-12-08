@@ -3,6 +3,7 @@ import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import {
   composeKokurikulerNarrative,
   formatIndonesianDate,
+  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type KokurikulerStudentRecord,
@@ -13,9 +14,6 @@ import {
   type Student,
 } from '../../types';
 import { exportRaporStudentPdfA4 } from '../../utils/raporPdf';
-import { getSchoolLogoSrc } from '../../utils/schoolMedia';
-import { formatAppErrorMessage } from '../../utils/errorFormatter';
-import { PrincipalSignatureImage } from '../PrincipalSignatureImage';
 import { usePrint } from '../PrintProvider';
 import { useToast } from '../Toast';
 
@@ -86,12 +84,10 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
     achievementAcademic.trim() || academicRankLabel.trim() || '-';
 
   const kokurikulerNarrative = kokurikulerRecord
-    ? kokurikulerRecord.deskripsiRaporKokurikuler?.trim() ||
-      kokurikulerRecord.narrative?.trim() ||
+    ? kokurikulerRecord.narrative?.trim() ||
       composeKokurikulerNarrative({
         studentName: student.name,
         activityName: kokurikulerRecord.activityName,
-        activities: kokurikulerRecord.activityAssessments,
         strengthenedDimensions: kokurikulerRecord.strengthenedDimensions,
         needsStrengtheningDimensions: kokurikulerRecord.needsStrengtheningDimensions,
       })
@@ -129,10 +125,7 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
       showToast(`PDF Rapor berhasil diunduh: ${filename}`, 'success');
     } catch (err) {
       console.error('Export PDF Rapor error:', err);
-      showToast(
-        formatAppErrorMessage(err, 'Gagal membuat PDF Rapor. Silakan coba lagi.'),
-        'error'
-      );
+      showToast('Gagal membuat PDF Rapor. Silakan coba lagi.', 'error');
     } finally {
       setExportingPdf(false);
     }
@@ -192,7 +185,7 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
         {/* Kop Sekolah */}
         <div className="flex items-center gap-4 border-b-2 border-navy-900 pb-3">
           <img
-            src={getSchoolLogoSrc(settings)}
+            src={SCHOOL_LOGO_URL}
             alt="Logo Sekolah"
             className="h-14 w-14 shrink-0 object-contain"
           />
@@ -624,7 +617,7 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
           <div className="mt-6 text-center">
             <p>Mengetahui,</p>
             <p>Kepala Sekolah,</p>
-            <PrincipalSignatureImage settings={settings} align="center" />
+            <div className="h-16" />
             <p className="font-bold">
               {settings.principalName || '........................................'}
             </p>

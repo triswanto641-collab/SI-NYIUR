@@ -18,6 +18,7 @@ import {
   CLASS_LIST,
   formatIndonesianDate,
   getLocalDateISO,
+  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type Model8355Entry,
@@ -28,8 +29,6 @@ import {
   exportModel8355ClassPdfF4,
   exportModel8355SummaryPdfF4,
 } from '../utils/model8355Pdf';
-import { getSchoolLogoSrc } from '../utils/schoolMedia';
-import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { SignatureBlock } from './SignatureBlock';
 import { useToast } from './Toast';
@@ -609,7 +608,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
         {/* Kop Resmi Model 8355 */}
         <div className="mb-5 flex flex-col items-center justify-center gap-3 border-b border-slate-200 pb-4 text-center sm:flex-row sm:gap-5">
           <img
-            src={getSchoolLogoSrc(settings)}
+            src={SCHOOL_LOGO_URL}
             alt="Logo Resmi Sekolah"
             className="h-16 w-16 shrink-0 object-contain"
           />
@@ -863,7 +862,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
                   {settings.city}, {todayDisplay}
                 </p>
                 <p className="mt-0.5 font-semibold">Kepala Sekolah,</p>
-                <PrincipalSignatureImage settings={settings} align="center" />
+                <div className="h-16" />
                 <p className="font-bold underline">
                   {settings.principalName || '_________________________'}
                 </p>

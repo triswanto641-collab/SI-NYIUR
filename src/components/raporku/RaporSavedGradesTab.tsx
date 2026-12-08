@@ -11,7 +11,6 @@ import type {
   RaporTpConfig,
   Student,
 } from '../../types';
-import { formatAppErrorMessage } from '../../utils/errorFormatter';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
@@ -112,7 +111,7 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
               showToast(`Nilai ${grade.studentName} berhasil dihapus.`, 'success');
             } catch (err) {
               console.error('Delete grade error:', err);
-              showToast(formatAppErrorMessage(err, 'Gagal menghapus nilai siswa.'), 'error');
+              showToast('Gagal menghapus nilai siswa.', 'error');
             }
           },
         },
@@ -152,10 +151,7 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
               );
             } catch (err) {
               console.error('Delete batch grades error:', err);
-              showToast(
-                formatAppErrorMessage(err, 'Gagal menghapus seluruh nilai mapel.'),
-                'error'
-              );
+              showToast('Gagal menghapus seluruh nilai mapel.', 'error');
             }
           },
         },

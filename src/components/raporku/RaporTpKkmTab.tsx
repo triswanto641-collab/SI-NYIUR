@@ -14,7 +14,6 @@ import {
   type RaporTpItem,
   type SeniBranch,
 } from '../../types';
-import { formatAppErrorMessage } from '../../utils/errorFormatter';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
@@ -228,10 +227,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
       );
     } catch (err) {
       console.error('Save RaporKu TP & KKM error:', err);
-      showToast(
-        formatAppErrorMessage(err, 'Gagal menyimpan data TP & KKM. Silakan coba lagi.'),
-        'error'
-      );
+      showToast('Gagal menyimpan data TP & KKM. Silakan coba lagi.', 'error');
     } finally {
       setIsSaving(false);
     }
@@ -272,7 +268,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
               );
             } catch (err) {
               console.error('Delete TP config error:', err);
-              showToast(formatAppErrorMessage(err, 'Gagal menghapus data TP.'), 'error');
+              showToast('Gagal menghapus data TP.', 'error');
             }
           },
         },
@@ -310,10 +306,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
               showToast(`${count} data TP lama berhasil dibersihkan.`, 'success');
             } catch (err) {
               console.error('Cleanup legacy TP error:', err);
-              showToast(
-                formatAppErrorMessage(err, 'Gagal membersihkan data TP lama.'),
-                'error'
-              );
+              showToast('Gagal membersihkan data TP lama.', 'error');
             }
           },
         },

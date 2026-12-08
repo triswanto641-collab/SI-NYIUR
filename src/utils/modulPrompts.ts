@@ -35,19 +35,12 @@ export interface ModulAssistRequestBody {
   semester?: string;
 }
 
-export interface KokurikulerPromptActivityInput {
-  activityName: string;
-  strengthenedDimensions?: string[];
-  needsStrengtheningDimensions?: string[];
-}
-
 export interface KokurikulerNarrativeRequestBody {
   studentName?: string;
   className?: string;
   semester?: string;
   academicYear?: string;
   activityName?: string;
-  activities?: Array<KokurikulerPromptActivityInput | string>;
   strengthenedDimensions?: string[];
   needsStrengtheningDimensions?: string[];
 }
@@ -57,7 +50,6 @@ export interface KokurikulerBatchStudentInput {
   studentName: string;
   strengthenedDimensions?: string[];
   needsStrengtheningDimensions?: string[];
-  activityAssessments?: KokurikulerPromptActivityInput[];
 }
 
 export interface KokurikulerBatchNarrativeRequestBody {
@@ -65,61 +57,16 @@ export interface KokurikulerBatchNarrativeRequestBody {
   semester?: string;
   academicYear?: string;
   activityName?: string;
-  activities?: Array<KokurikulerPromptActivityInput | string>;
   students?: KokurikulerBatchStudentInput[];
-}
-
-export interface CatatanNilaiMapelInput {
-  nama: string;
-  nilai: number;
-}
-
-export interface CatatanWaliKelasRequestBody {
-  studentName?: string;
-  className?: string;
-  semester?: string;
-  academicYear?: string;
-  nilaiMapel?: CatatanNilaiMapelInput[];
-  kktp?: number;
-  sakit?: number;
-  izin?: number;
-  alpha?: number;
-  totalHariEfektif?: number;
-  prestasi?: string[];
-}
-
-export interface CatatanBatchStudentInput {
-  studentId: string;
-  studentName: string;
-  nilaiMapel?: CatatanNilaiMapelInput[];
-  kktp?: number;
-  sakit?: number;
-  izin?: number;
-  alpha?: number;
-  totalHariEfektif?: number;
-  prestasi?: string[];
-}
-
-export interface CatatanWaliKelasBatchRequestBody {
-  className?: string;
-  semester?: string;
-  academicYear?: string;
-  kktp?: number;
-  totalHariEfektif?: number;
-  students?: CatatanBatchStudentInput[];
 }
 
 import {
   buildAssistPrompt as _buildAssistPrompt,
-  buildCatatanWaliKelasBatchPrompt as _buildCatatanWaliKelasBatchPrompt,
-  buildCatatanWaliKelasPrompt as _buildCatatanWaliKelasPrompt,
   buildKokurikulerBatchNarrativePrompt as _buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt as _buildKokurikulerNarrativePrompt,
   buildModulPrompt as _buildModulPrompt,
   getFaseGuidance as _getFaseGuidance,
   sanitizeAssistOutput as _sanitizeAssistOutput,
-  sanitizeCatatanWaliKelasBatchOutput as _sanitizeCatatanWaliKelasBatchOutput,
-  sanitizeCatatanWaliKelasOutput as _sanitizeCatatanWaliKelasOutput,
   sanitizeKokurikulerBatchOutput as _sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput as _sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown as _sanitizeModulMarkdown,
@@ -186,38 +133,3 @@ export function sanitizeKokurikulerBatchOutput(
 ): Array<{ studentId: string; narrative: string }> {
   return _sanitizeKokurikulerBatchOutput(raw, allowedStudentIds);
 }
-
-export function buildCatatanWaliKelasPrompt(body: CatatanWaliKelasRequestBody): {
-  systemInstruction: string;
-  userPrompt: string;
-  error?: string;
-} {
-  return _buildCatatanWaliKelasPrompt(body);
-}
-
-export function sanitizeCatatanWaliKelasOutput(raw: string): string {
-  return _sanitizeCatatanWaliKelasOutput(raw);
-}
-
-export function buildCatatanWaliKelasBatchPrompt(body: CatatanWaliKelasBatchRequestBody): {
-  systemInstruction: string;
-  userPrompt: string;
-  validStudents: Array<{
-    studentId: string;
-    studentName: string;
-    nilaiSummary: string;
-    kehadiranSummary: string;
-    prestasiSummary: string;
-  }>;
-  error?: string;
-} {
-  return _buildCatatanWaliKelasBatchPrompt(body);
-}
-
-export function sanitizeCatatanWaliKelasBatchOutput(
-  raw: string,
-  allowedStudentIds: Set<string>
-): Array<{ studentId: string; note: string }> {
-  return _sanitizeCatatanWaliKelasBatchOutput(raw, allowedStudentIds);
-}
-

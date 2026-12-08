@@ -108,20 +108,6 @@
           "type": "string",
           "maxLength": 40
         },
-        "logoSekolah": {
-          "type": "string",
-          "maxLength": 450000
-        },
-        "ttdKepsek": {
-          "type": "string",
-          "maxLength": 450000
-        },
-        "ttdKepsekScale": {
-          "type": "number"
-        },
-        "ttdKepsekOffsetY": {
-          "type": "number"
-        },
         "classList": {
           "type": "array",
           "description": "Ordered list of school class/rombel names (up to 40 entries)."
@@ -2358,18 +2344,6 @@
           "type": "array",
           "description": "Up to 8 Dimensi Profil Lulusan that still need strengthening."
         },
-        "selectedActivities": {
-          "type": "array",
-          "description": "List of active class Kokurikuler activities applied to the student record."
-        },
-        "activityAssessments": {
-          "type": "array",
-          "description": "Per-activity 8 Dimensi Profil Lulusan assessment records for the student."
-        },
-        "deskripsiRaporKokurikuler": {
-          "type": "string",
-          "maxLength": 2500
-        },
         "narrative": {
           "type": "string",
           "maxLength": 2500
@@ -2409,66 +2383,6 @@
         "strengthenedDimensions",
         "needsStrengtheningDimensions",
         "narrative",
-        "createdBy",
-        "createdAt",
-        "updatedBy",
-        "updatedAt"
-      ]
-    },
-    "KokurikulerClassConfig": {
-      "title": "KokurikulerClassConfig",
-      "description": "Per-class multi-selected active Kokurikuler activities for a given academic year and semester.",
-      "type": "object",
-      "properties": {
-        "schoolId": {
-          "type": "string",
-          "enum": ["sd_utama"]
-        },
-        "academicYear": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 30
-        },
-        "semester": {
-          "type": "string",
-          "enum": ["Ganjil", "Genap"]
-        },
-        "className": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "kegiatanAktifKelas": {
-          "type": "array",
-          "description": "Ordered list of active Kokurikuler activities selected for this class."
-        },
-        "createdBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "schoolId",
-        "academicYear",
-        "semester",
-        "className",
-        "kegiatanAktifKelas",
         "createdBy",
         "createdAt",
         "updatedBy",
@@ -2600,10 +2514,6 @@
     "/kokurikuler_records/{recordId}": {
       "schema": { "$ref": "#/entities/KokurikulerRecord" },
       "description": "Per-student Kokurikuler 8 Dimensi Profil Lulusan assessments and narrative descriptions."
-    },
-    "/kokurikuler_class_configs/{configId}": {
-      "schema": { "$ref": "#/entities/KokurikulerClassConfig" },
-      "description": "Per-class multi-selected active Kokurikuler activities."
     }
   }
 }

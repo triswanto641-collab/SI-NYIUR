@@ -105,9 +105,6 @@ import {
   type HolidayItem,
   type HomeroomTeacher,
   type KokurikulerActivity,
-  type KokurikulerActivityAssessment,
-  type KokurikulerClassActivityRef,
-  type KokurikulerClassConfig,
   type KokurikulerStudentRecord,
   type LessonScheduleItem,
   type LetterType,
@@ -225,7 +222,6 @@ export default function App() {
   const [raporSupplements, setRaporSupplements] = useState<RaporStudentSupplement[]>([]);
   const [kokurikulerActivities, setKokurikulerActivities] = useState<KokurikulerActivity[]>([]);
   const [kokurikulerRecords, setKokurikulerRecords] = useState<KokurikulerStudentRecord[]>([]);
-  const [kokurikulerClassConfigs, setKokurikulerClassConfigs] = useState<KokurikulerClassConfig[]>([]);
 
   const syncedStaffRolesFingerprintRef = useRef<string>('');
   const initialAppConfigLoadedRef = useRef(false);
@@ -276,9 +272,6 @@ export default function App() {
         setRaporTpConfigs([]);
         setRaporGrades([]);
         setRaporSupplements([]);
-        setKokurikulerActivities([]);
-        setKokurikulerRecords([]);
-        setKokurikulerClassConfigs([]);
         initialAppConfigLoadedRef.current = false;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
@@ -455,10 +448,6 @@ export default function App() {
             semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
             principalName: d.principalName ?? '',
             principalNip: d.principalNip ?? '',
-            logoSekolah: typeof d.logoSekolah === 'string' ? d.logoSekolah : '',
-            ttdKepsek: typeof d.ttdKepsek === 'string' ? d.ttdKepsek : '',
-            ttdKepsekScale: typeof d.ttdKepsekScale === 'number' ? d.ttdKepsekScale : 1,
-            ttdKepsekOffsetY: typeof d.ttdKepsekOffsetY === 'number' ? d.ttdKepsekOffsetY : 0,
             classList:
               parsedClassList && parsedClassList.length > 0 ? parsedClassList : undefined,
           });
@@ -1478,45 +1467,6 @@ export default function App() {
                   .map((dim: unknown) => String(dim || ''))
                   .filter(Boolean)
               : [],
-            selectedActivities: Array.isArray(d.selectedActivities)
-              ? (d.selectedActivities as unknown[])
-                  .map((item): KokurikulerClassActivityRef | null => {
-                    if (!item || typeof item !== 'object') return null;
-                    const row = item as Record<string, unknown>;
-                    const activityId = String(row.activityId || '').trim();
-                    const activityName = String(row.activityName || '').trim();
-                    if (!activityId || !activityName) return null;
-                    return { activityId, activityName };
-                  })
-                  .filter((x): x is KokurikulerClassActivityRef => Boolean(x))
-              : undefined,
-            activityAssessments: Array.isArray(d.activityAssessments)
-              ? (d.activityAssessments as unknown[])
-                  .map((item): KokurikulerActivityAssessment | null => {
-                    if (!item || typeof item !== 'object') return null;
-                    const row = item as Record<string, unknown>;
-                    const activityId = String(row.activityId || '').trim();
-                    const activityName = String(row.activityName || '').trim();
-                    if (!activityId || !activityName) return null;
-                    return {
-                      activityId,
-                      activityName,
-                      strengthenedDimensions: Array.isArray(row.strengthenedDimensions)
-                        ? row.strengthenedDimensions.map((dim) => String(dim || '')).filter(Boolean)
-                        : [],
-                      needsStrengtheningDimensions: Array.isArray(row.needsStrengtheningDimensions)
-                        ? row.needsStrengtheningDimensions
-                            .map((dim) => String(dim || ''))
-                            .filter(Boolean)
-                        : [],
-                    };
-                  })
-                  .filter((x): x is KokurikulerActivityAssessment => Boolean(x))
-              : undefined,
-            deskripsiRaporKokurikuler:
-              typeof d.deskripsiRaporKokurikuler === 'string'
-                ? d.deskripsiRaporKokurikuler
-                : String(d.narrative || ''),
             narrative: String(d.narrative || ''),
             createdBy: d.createdBy,
             createdAtMs,
@@ -1530,51 +1480,6 @@ export default function App() {
           handleFirestoreError(error, OperationType.LIST, 'kokurikuler_records');
         } catch (wrapped) {
           console.warn('Gagal memuat deskripsi kokurikuler murid:', wrapped);
-        }
-      }
-    );
-
-    const unsubKokurikulerClassConfigs = onSnapshot(
-      query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID)),
-      (snap) => {
-        const list: KokurikulerClassConfig[] = [];
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          const createdAtMs =
-            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
-          const updatedAtMs =
-            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
-          const kegiatanAktifKelas = Array.isArray(d.kegiatanAktifKelas)
-            ? (d.kegiatanAktifKelas as unknown[])
-                .map((item): KokurikulerClassActivityRef | null => {
-                  if (!item || typeof item !== 'object') return null;
-                  const row = item as Record<string, unknown>;
-                  const activityId = String(row.activityId || '').trim();
-                  const activityName = String(row.activityName || '').trim();
-                  if (!activityId || !activityName) return null;
-                  return { activityId, activityName };
-                })
-                .filter((x): x is KokurikulerClassActivityRef => Boolean(x))
-            : [];
-          list.push({
-            id: docSnap.id,
-            schoolId: d.schoolId || SCHOOL_ID,
-            academicYear: String(d.academicYear || ''),
-            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
-            className: normalizeClassLabel(String(d.className || '')),
-            kegiatanAktifKelas,
-            createdBy: d.createdBy,
-            createdAtMs,
-            updatedAtMs,
-          });
-        });
-        setKokurikulerClassConfigs(list);
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'kokurikuler_class_configs');
-        } catch (wrapped) {
-          console.warn('Gagal memuat konfigurasi kokurikuler kelas:', wrapped);
         }
       }
     );
@@ -1600,7 +1505,6 @@ export default function App() {
       unsubRaporSupplements();
       unsubKokurikulerActivities();
       unsubKokurikulerRecords();
-      unsubKokurikulerClassConfigs();
     };
   }, [authReady, firebaseUser, showToast]);
 
@@ -3354,13 +3258,11 @@ export default function App() {
                 availableClasses={availableClasses}
                 teachersByClass={syncedTeachersByClass}
                 allAttendanceRecords={allAttendanceRecords}
-                customHolidays={customHolidays}
                 tpConfigs={raporTpConfigs}
                 raporGrades={raporGrades}
                 raporSupplements={raporSupplements}
                 kokurikulerActivities={kokurikulerActivities}
                 kokurikulerRecords={kokurikulerRecords}
-                kokurikulerClassConfigs={kokurikulerClassConfigs}
                 activeClass={activeClass}
                 onClassChange={setActiveClass}
                 teacherRestrictedClass={teacherRestrictedClass}

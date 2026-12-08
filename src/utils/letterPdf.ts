@@ -1,14 +1,28 @@
 import jsPDF from 'jspdf';
 import {
   formatIndonesianDate,
+  SCHOOL_LOGO_URL,
   type LetterType,
   type SchoolSettings,
 } from '../types';
-import {
-  drawImageDataUrlInPdf,
-  drawPrincipalSignatureInPdf,
-  loadSchoolLogoDataUrl,
-} from './schoolMedia';
+
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const absUrl = new URL(SCHOOL_LOGO_URL, window.location.origin).href;
+    const res = await fetch(absUrl);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
 
 export async function buildLetterArchivePdfBlob(params: {
   settings: SchoolSettings;
@@ -44,8 +58,15 @@ export async function buildLetterArchivePdfBlob(params: {
   const pageW = 215;
   const marginX = 20;
   const contentW = pageW - marginX * 2;
-  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
-  drawImageDataUrlInPdf(doc, logoDataUrl, marginX, 14, 18, 18);
+  const logoDataUrl = await loadLogoDataUrl();
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'PNG', marginX, 14, 18, 18);
+    } catch {
+      // Ignore logo load error
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
@@ -149,11 +170,6 @@ export async function buildLetterArchivePdfBlob(params: {
   y += 5;
   doc.setFont('helvetica', 'bold');
   doc.text('Kepala Sekolah,', sigX, y);
-  drawPrincipalSignatureInPdf(doc, settings, sigX, y + 2, {
-    align: 'left',
-    widthMm: 32,
-    heightMm: 14,
-  });
   y += 20;
   doc.text(settings.principalName || '_________________________', sigX, y);
   y += 4.8;

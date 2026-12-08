@@ -46,6 +46,7 @@ import {
   getLocalDateISO,
   LIBRARY_BOOK_CATEGORIES,
   LIBRARY_CONDITION_OPTIONS,
+  SCHOOL_LOGO_URL,
   type ClassName,
   type LibraryAssetItem,
   type LibraryBookItem,
@@ -56,7 +57,6 @@ import {
   type Student,
   type TeacherItem,
 } from '../types';
-import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
 import { usePrint } from './PrintProvider';
 import { useToast } from './Toast';
@@ -1304,7 +1304,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             {/* Print Header */}
             <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
-              <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+              <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
               <div>
                 <h2 className="text-base font-bold uppercase text-slate-900">
                   LAPORAN SIRKULASI PEMINJAMAN &amp; PENGEMBALIAN BUKU PERPUSTAKAAN
@@ -1468,7 +1468,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           {/* Print Header */}
           <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
-            <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+            <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
             <div>
               <h2 className="text-base font-bold uppercase text-slate-900">
                 DATA KOLEKSI &amp; ASET BUKU PERPUSTAKAAN
@@ -1657,7 +1657,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           {/* Print Header */}
           <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
-            <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+            <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
             <div>
               <h2 className="text-base font-bold uppercase text-slate-900">
                 INVENTARIS ASET NON-BUKU RUANG PERPUSTAKAAN

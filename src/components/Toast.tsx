@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
-import { sanitizeToastMessage } from '../utils/errorFormatter';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -26,12 +25,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
-    const cleanMessage = type === 'error' || type === 'info' ? sanitizeToastMessage(message) : message;
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { id, message: cleanMessage, type }]);
+    setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+    }, 3400);
   }, []);
 
   return (

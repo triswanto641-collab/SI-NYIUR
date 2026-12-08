@@ -100,15 +100,6 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidSchoolMediaDataUrl(val) {
-      return val is string
-        && val.size() <= 450000
-        && (
-          val == ''
-          || val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
-        );
-    }
-
     function isValidSchoolSettings(data) {
       return data.keys().hasAll([
           'schoolId', 'schoolName', 'schoolAddress', 'city',
@@ -118,7 +109,6 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'schoolId', 'schoolName', 'schoolAddress', 'city',
           'academicYear', 'semester', 'principalName', 'principalNip',
-          'logoSekolah', 'ttdKepsek', 'ttdKepsekScale', 'ttdKepsekOffsetY',
           'classList', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -129,10 +119,6 @@ service cloud.firestore {
         && data.semester is string && data.semester in ['Ganjil', 'Genap']
         && data.principalName is string && data.principalName.size() <= 120
         && data.principalNip is string && data.principalNip.size() <= 40
-        && (!('logoSekolah' in data) || isValidSchoolMediaDataUrl(data.logoSekolah))
-        && (!('ttdKepsek' in data) || isValidSchoolMediaDataUrl(data.ttdKepsek))
-        && (!('ttdKepsekScale' in data) || (data.ttdKepsekScale is number && data.ttdKepsekScale >= 0.5 && data.ttdKepsekScale <= 2))
-        && (!('ttdKepsekOffsetY' in data) || (data.ttdKepsekOffsetY is number && data.ttdKepsekOffsetY >= -30 && data.ttdKepsekOffsetY <= 30))
         && (!('classList' in data) || (
           data.classList is list
           && data.classList.size() >= 1
@@ -871,59 +857,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidKokurikulerActivityRef(item) {
-      return item is map
-        && item.keys().hasAll(['activityId', 'activityName'])
-        && item.keys().hasOnly(['activityId', 'activityName'])
-        && isValidId(item.activityId)
-        && item.activityName is string
-        && item.activityName.size() >= 1
-        && item.activityName.size() <= 160;
-    }
-
-    function isValidKokurikulerActivityAssessment(item) {
-      return item is map
-        && item.keys().hasAll([
-          'activityId', 'activityName',
-          'strengthenedDimensions', 'needsStrengtheningDimensions'
-        ])
-        && item.keys().hasOnly([
-          'activityId', 'activityName',
-          'strengthenedDimensions', 'needsStrengtheningDimensions'
-        ])
-        && isValidId(item.activityId)
-        && item.activityName is string
-        && item.activityName.size() >= 1
-        && item.activityName.size() <= 160
-        && item.strengthenedDimensions is list
-        && item.strengthenedDimensions.size() <= 8
-        && (item.strengthenedDimensions.size() == 0 || isValidKokurikulerDimension(item.strengthenedDimensions[0]))
-        && item.needsStrengtheningDimensions is list
-        && item.needsStrengtheningDimensions.size() <= 8
-        && (item.needsStrengtheningDimensions.size() == 0 || isValidKokurikulerDimension(item.needsStrengtheningDimensions[0]));
-    }
-
-    function isValidKokurikulerClassConfig(data) {
-      return data.keys().hasAll([
-          'schoolId', 'academicYear', 'semester', 'className',
-          'kegiatanAktifKelas', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'schoolId', 'academicYear', 'semester', 'className',
-          'kegiatanAktifKelas', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
-        ])
-        && isValidSchoolId(data.schoolId)
-        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
-        && data.semester is string && data.semester in ['Ganjil', 'Genap']
-        && isValidClassName(data.className)
-        && data.kegiatanAktifKelas is list && data.kegiatanAktifKelas.size() <= 30
-        && (data.kegiatanAktifKelas.size() == 0 || isValidKokurikulerActivityRef(data.kegiatanAktifKelas[0]))
-        && isValidId(data.createdBy)
-        && data.createdAt is timestamp
-        && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
-    }
-
     function isValidKokurikulerRecord(data) {
       return data.keys().hasAll([
           'schoolId', 'academicYear', 'semester', 'className',
@@ -936,9 +869,7 @@ service cloud.firestore {
           'schoolId', 'academicYear', 'semester', 'className',
           'studentId', 'studentName', 'nis', 'nisn',
           'activityId', 'activityName',
-          'strengthenedDimensions', 'needsStrengtheningDimensions',
-          'selectedActivities', 'activityAssessments', 'deskripsiRaporKokurikuler',
-          'narrative',
+          'strengthenedDimensions', 'needsStrengtheningDimensions', 'narrative',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -955,17 +886,6 @@ service cloud.firestore {
         && (data.strengthenedDimensions.size() == 0 || isValidKokurikulerDimension(data.strengthenedDimensions[0]))
         && data.needsStrengtheningDimensions is list && data.needsStrengtheningDimensions.size() <= 8
         && (data.needsStrengtheningDimensions.size() == 0 || isValidKokurikulerDimension(data.needsStrengtheningDimensions[0]))
-        && (!('selectedActivities' in data) || (
-          data.selectedActivities is list
-          && data.selectedActivities.size() <= 30
-          && (data.selectedActivities.size() == 0 || isValidKokurikulerActivityRef(data.selectedActivities[0]))
-        ))
-        && (!('activityAssessments' in data) || (
-          data.activityAssessments is list
-          && data.activityAssessments.size() <= 30
-          && (data.activityAssessments.size() == 0 || isValidKokurikulerActivityAssessment(data.activityAssessments[0]))
-        ))
-        && (!('deskripsiRaporKokurikuler' in data) || (data.deskripsiRaporKokurikuler is string && data.deskripsiRaporKokurikuler.size() <= 2500))
         && data.narrative is string && data.narrative.size() <= 2500
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
@@ -1882,49 +1802,13 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'className', 'studentName', 'nis', 'nisn',
             'activityId', 'activityName',
-            'strengthenedDimensions', 'needsStrengtheningDimensions',
-            'selectedActivities', 'activityAssessments', 'deskripsiRaporKokurikuler',
-            'narrative',
+            'strengthenedDimensions', 'needsStrengtheningDimensions', 'narrative',
             'updatedBy', 'updatedAt'
           ])
         )
         && exists(/databases/$(database)/documents/students/$(incoming().studentId));
 
       allow delete: if isValidId(recordId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
-    }
-
-    // 31. Kokurikuler Per-Class Active Activities Configuration
-    match /kokurikuler_class_configs/{configId} {
-      allow get: if isValidId(configId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
-      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
-
-      allow create: if isValidId(configId)
-        && isVerified()
-        && isValidKokurikulerClassConfig(incoming())
-        && incoming().createdBy == request.auth.uid
-        && incoming().updatedBy == request.auth.uid
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-
-      allow update: if isValidId(configId)
-        && isVerified()
-        && isValidKokurikulerClassConfig(incoming())
-        && incoming().schoolId == existing().schoolId
-        && incoming().academicYear == existing().academicYear
-        && incoming().semester == existing().semester
-        && incoming().className == existing().className
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'kegiatanAktifKelas', 'updatedBy', 'updatedAt'
-          ])
-        );
-
-      allow delete: if isValidId(configId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
     }
   }
 }

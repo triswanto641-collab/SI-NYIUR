@@ -10,14 +10,10 @@ const __dirname = path.dirname(__filename);
 
 import {
   buildAssistPrompt,
-  buildCatatanWaliKelasBatchPrompt,
-  buildCatatanWaliKelasPrompt,
   buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
-  sanitizeCatatanWaliKelasBatchOutput,
-  sanitizeCatatanWaliKelasOutput,
   sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown,
@@ -43,7 +39,7 @@ function formatGeminiErrorMessage(err) {
   }
   if (lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')) {
     return {
-      message: 'Kuota layanan Gemini AI sedang penuh sementara. Silakan coba kembali beberapa saat lagi atau gunakan narasi otomatis bawaan.',
+      message: 'Kuota layanan penyusunan modul sedang penuh sementara. Silakan coba kembali beberapa saat lagi.',
       statusCode: 429,
     };
   }
@@ -60,22 +56,19 @@ function formatGeminiErrorMessage(err) {
     };
   }
   return {
-    message: 'Terjadi kendala saat memproses permintaan AI. Silakan periksa koneksi dan coba kembali.',
+    message: 'Terjadi kendala saat menyusun Modul Ajar. Silakan periksa koneksi dan coba kembali.',
     statusCode: 502,
   };
 }
 
 const MODUL_PRIMARY_MODEL = 'gemini-3.8-flash';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
-const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.8-flash';
-const CATATAN_PRIMARY_MODEL = 'gemini-3.8-flash';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-2.5-flash';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
-const SHORT_TASK_TIMEOUT_MS = 15000;
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
-let catatanPrimaryCooldownUntilMs = 0;
 
 function isQuotaOrMissingModelError(err) {
   const raw = err instanceof Error ? err.message : String(err);
@@ -151,8 +144,6 @@ async function createApp() {
       hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
       modulModel: MODUL_PRIMARY_MODEL,
       assistModel: ASSIST_PRIMARY_MODEL,
-      kokurikulerModel: KOKURIKULER_PRIMARY_MODEL,
-      catatanModel: CATATAN_PRIMARY_MODEL,
       fallbackModel: FALLBACK_MODEL,
     });
   });
@@ -261,38 +252,18 @@ async function createApp() {
       },
     });
 
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
-      const controller = new AbortController();
-      let timedOut = false;
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              timedOut = true;
-              controller.abort();
-            }, timeoutMs)
-          : undefined;
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: promptData.userPrompt,
-          config: {
-            systemInstruction: promptData.systemInstruction,
-            abortSignal: controller.signal,
-            thinkingConfig,
+    const runWithModel = async (model, thinkingLevel) => {
+      const response = await ai.models.generateContent({
+        model,
+        contents: promptData.userPrompt,
+        config: {
+          systemInstruction: promptData.systemInstruction,
+          thinkingConfig: {
+            thinkingLevel,
           },
-        });
-        return response.text || '';
-      } catch (err) {
-        if (timedOut) {
-          throw new Error('primary_first_chunk_timeout');
-        }
-        throw err;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+        },
+      });
+      return response.text || '';
     };
 
     try {
@@ -300,15 +271,17 @@ async function createApp() {
       let modelUsed = KOKURIKULER_PRIMARY_MODEL;
 
       if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        modelUsed = MODUL_PRIMARY_MODEL;
+        try {
+          rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+        } catch (fbErr) {
+          if (!isFallbackEligibleError(fbErr)) throw fbErr;
+          modelUsed = FALLBACK_MODEL;
+          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        }
       } else {
         try {
-          rawText = await runWithModel(
-            KOKURIKULER_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
-          );
+          rawText = await runWithModel(KOKURIKULER_PRIMARY_MODEL, ThinkingLevel.LOW);
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
             throw err;
@@ -316,8 +289,14 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          modelUsed = MODUL_PRIMARY_MODEL;
+          try {
+            rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+          } catch (fbErr) {
+            if (!isFallbackEligibleError(fbErr)) throw fbErr;
+            modelUsed = FALLBACK_MODEL;
+            rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          }
         }
       }
 
@@ -375,40 +354,20 @@ async function createApp() {
       },
     };
 
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
-      const controller = new AbortController();
-      let timedOut = false;
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              timedOut = true;
-              controller.abort();
-            }, timeoutMs)
-          : undefined;
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: promptData.userPrompt,
-          config: {
-            systemInstruction: promptData.systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema,
-            abortSignal: controller.signal,
-            thinkingConfig,
+    const runWithModel = async (model, thinkingLevel) => {
+      const response = await ai.models.generateContent({
+        model,
+        contents: promptData.userPrompt,
+        config: {
+          systemInstruction: promptData.systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema,
+          thinkingConfig: {
+            thinkingLevel,
           },
-        });
-        return response.text || '';
-      } catch (err) {
-        if (timedOut) {
-          throw new Error('primary_first_chunk_timeout');
-        }
-        throw err;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+        },
+      });
+      return response.text || '';
     };
 
     try {
@@ -416,15 +375,17 @@ async function createApp() {
       let modelUsed = KOKURIKULER_PRIMARY_MODEL;
 
       if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        modelUsed = MODUL_PRIMARY_MODEL;
+        try {
+          rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+        } catch (fbErr) {
+          if (!isFallbackEligibleError(fbErr)) throw fbErr;
+          modelUsed = FALLBACK_MODEL;
+          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        }
       } else {
         try {
-          rawText = await runWithModel(
-            KOKURIKULER_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
-          );
+          rawText = await runWithModel(KOKURIKULER_PRIMARY_MODEL, ThinkingLevel.LOW);
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
             throw err;
@@ -432,8 +393,14 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          modelUsed = MODUL_PRIMARY_MODEL;
+          try {
+            rawText = await runWithModel(MODUL_PRIMARY_MODEL, ThinkingLevel.LOW);
+          } catch (fbErr) {
+            if (!isFallbackEligibleError(fbErr)) throw fbErr;
+            modelUsed = FALLBACK_MODEL;
+            rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          }
         }
       }
 
@@ -449,225 +416,6 @@ async function createApp() {
       res.json({ items, modelUsed });
     } catch (err) {
       console.error('[kokurikuler-narrative-batch] error:', err);
-      const { message, statusCode } = formatGeminiErrorMessage(err);
-      res.status(statusCode).json({ error: message });
-    }
-  });
-
-  app.post('/api/catatan-wali-kelas', async (req, res) => {
-    const body = req.body ?? {};
-    const promptData = buildCatatanWaliKelasPrompt(body);
-    if (promptData.error) {
-      res.status(400).json({ error: promptData.error });
-      return;
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
-      res.status(500).json({
-        error: 'Konfigurasi API Gemini di server belum tersedia. Periksa pengaturan Secrets aplikasi.',
-      });
-      return;
-    }
-
-    const { GoogleGenAI, ThinkingLevel } = await loadGenAiModule();
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
-      const controller = new AbortController();
-      let timedOut = false;
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              timedOut = true;
-              controller.abort();
-            }, timeoutMs)
-          : undefined;
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: promptData.userPrompt,
-          config: {
-            systemInstruction: promptData.systemInstruction,
-            abortSignal: controller.signal,
-            thinkingConfig,
-          },
-        });
-        return response.text || '';
-      } catch (err) {
-        if (timedOut) {
-          throw new Error('primary_first_chunk_timeout');
-        }
-        throw err;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    };
-
-    try {
-      let rawText = '';
-      let modelUsed = CATATAN_PRIMARY_MODEL;
-
-      if (Date.now() < catatanPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
-      } else {
-        try {
-          rawText = await runWithModel(
-            CATATAN_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
-          );
-        } catch (err) {
-          if (!isFallbackEligibleError(err)) {
-            throw err;
-          }
-          if (isQuotaOrMissingModelError(err)) {
-            catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
-          }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
-        }
-      }
-
-      const note = sanitizeCatatanWaliKelasOutput(rawText);
-      if (!note) {
-        res.status(502).json({
-          error: 'Gemini tidak menghasilkan teks Catatan Wali Kelas. Silakan coba kembali.',
-        });
-        return;
-      }
-
-      res.json({ note, modelUsed });
-    } catch (err) {
-      console.error('[catatan-wali-kelas] error:', err);
-      const { message, statusCode } = formatGeminiErrorMessage(err);
-      res.status(statusCode).json({ error: message });
-    }
-  });
-
-  app.post('/api/catatan-wali-kelas-batch', async (req, res) => {
-    const body = req.body ?? {};
-    const promptData = buildCatatanWaliKelasBatchPrompt(body);
-    if (promptData.error) {
-      res.status(400).json({ error: promptData.error });
-      return;
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
-      res.status(500).json({
-        error: 'Konfigurasi API Gemini di server belum tersedia. Periksa pengaturan Secrets aplikasi.',
-      });
-      return;
-    }
-
-    const { GoogleGenAI, ThinkingLevel, Type } = await loadGenAiModule();
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const responseSchema = {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          studentId: { type: Type.STRING },
-          note: { type: Type.STRING },
-        },
-        required: ['studentId', 'note'],
-      },
-    };
-
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
-      const controller = new AbortController();
-      let timedOut = false;
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              timedOut = true;
-              controller.abort();
-            }, timeoutMs)
-          : undefined;
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: promptData.userPrompt,
-          config: {
-            systemInstruction: promptData.systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema,
-            abortSignal: controller.signal,
-            thinkingConfig,
-          },
-        });
-        return response.text || '';
-      } catch (err) {
-        if (timedOut) {
-          throw new Error('primary_first_chunk_timeout');
-        }
-        throw err;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    };
-
-    try {
-      let rawText = '';
-      let modelUsed = CATATAN_PRIMARY_MODEL;
-
-      if (Date.now() < catatanPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
-      } else {
-        try {
-          rawText = await runWithModel(
-            CATATAN_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
-          );
-        } catch (err) {
-          if (!isFallbackEligibleError(err)) {
-            throw err;
-          }
-          if (isQuotaOrMissingModelError(err)) {
-            catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
-          }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
-        }
-      }
-
-      const allowedIds = new Set(promptData.validStudents.map((s) => s.studentId));
-      const items = sanitizeCatatanWaliKelasBatchOutput(rawText, allowedIds);
-      if (items.length === 0) {
-        res.status(502).json({
-          error: 'Gemini tidak menghasilkan daftar Catatan Wali Kelas yang valid. Silakan coba kembali.',
-        });
-        return;
-      }
-
-      res.json({ items, modelUsed });
-    } catch (err) {
-      console.error('[catatan-wali-kelas-batch] error:', err);
       const { message, statusCode } = formatGeminiErrorMessage(err);
       res.status(statusCode).json({ error: message });
     }

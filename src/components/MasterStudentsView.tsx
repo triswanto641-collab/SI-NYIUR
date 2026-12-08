@@ -35,6 +35,7 @@ import {
   formatIndonesianDate,
   getLocalDateISO,
   getNextClassDefault,
+  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type Model8355Entry,
@@ -43,9 +44,7 @@ import {
   type Student,
 } from '../types';
 import { parseStudentExcelBuffer } from '../utils/excelStudentParser';
-import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
-import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { PromotionRecapSection } from './PromotionRecapSection';
 import { SignatureBlock } from './SignatureBlock';
@@ -1040,7 +1039,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
       >
         {/* Print Header */}
         <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
-          <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+          <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
           <div>
             <h2 className="text-base font-bold uppercase text-slate-900">
               BUKU INDUK PESERTA DIDIK
@@ -1228,7 +1227,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
                   {settings.city || 'Tempat'}, {formatIndonesianDate(todayIso)}
                 </p>
                 <p className="font-medium">Kepala Sekolah</p>
-                <PrincipalSignatureImage settings={settings} align="left" />
+                <div className="h-16" />
                 <p className="font-bold underline decoration-slate-400 underline-offset-4">
                   {settings.principalName || '........................................'}
                 </p>
@@ -1508,7 +1507,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
 
             <div id="student-induk-sheet-print" className="p-6">
               <div className="mb-5 flex items-center gap-4 border-b-2 border-slate-800 pb-3">
-                <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+                <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
                     LEMBAR BUKU INDUK PESERTA DIDIK
