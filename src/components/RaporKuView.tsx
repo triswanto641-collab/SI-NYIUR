@@ -22,8 +22,10 @@ import {
   SENI_BRANCH_OPTIONS,
   type AttendanceRecord,
   type ClassName,
+  type HolidayItem,
   type HomeroomTeacher,
   type KokurikulerActivity,
+  type KokurikulerClassConfig,
   type KokurikulerStudentRecord,
   type RaporGradeRecord,
   type RaporStudentSupplement,
@@ -49,10 +51,12 @@ interface RaporKuViewProps {
   availableClasses: ClassName[];
   teachersByClass: Partial<Record<ClassName, HomeroomTeacher>>;
   allAttendanceRecords: AttendanceRecord[];
+  customHolidays: HolidayItem[];
   tpConfigs: RaporTpConfig[];
   raporGrades: RaporGradeRecord[];
   raporSupplements: RaporStudentSupplement[];
   kokurikulerActivities: KokurikulerActivity[];
+  kokurikulerClassConfigs: KokurikulerClassConfig[];
   kokurikulerRecords: KokurikulerStudentRecord[];
   activeClass: ClassName;
   onClassChange: (cls: ClassName) => void;
@@ -117,10 +121,12 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   availableClasses,
   teachersByClass,
   allAttendanceRecords,
+  customHolidays,
   tpConfigs,
   raporGrades,
   raporSupplements,
   kokurikulerActivities,
+  kokurikulerClassConfigs,
   kokurikulerRecords,
   activeClass,
   onClassChange,
@@ -508,6 +514,8 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           students={classStudents}
           supplements={raporSupplements}
           raporGrades={raporGrades}
+          tpConfigs={tpConfigs}
+          customHolidays={customHolidays}
           allAttendanceRecords={allAttendanceRecords}
           uid={uid}
         />
@@ -526,6 +534,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           onClassChange={onClassChange}
           isClassLocked={isClassLocked}
           activities={kokurikulerActivities}
+          classConfigs={kokurikulerClassConfigs}
           records={kokurikulerRecords}
           uid={uid}
         />
@@ -720,12 +729,16 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                             <td className="px-4 py-3 text-center">
                               <span
                                 className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold ${
+                                  stuKokurikuler?.deskripsiRaporKokurikuler?.trim() ||
                                   stuKokurikuler?.narrative?.trim()
                                     ? 'bg-emerald-50 text-emerald-700'
                                     : 'bg-slate-100 text-slate-600'
                                 }`}
                               >
-                                {stuKokurikuler?.narrative?.trim() ? 'Terisi' : 'Belum Diisi'}
+                                {stuKokurikuler?.deskripsiRaporKokurikuler?.trim() ||
+                                stuKokurikuler?.narrative?.trim()
+                                  ? 'Terisi'
+                                  : 'Belum Diisi'}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">

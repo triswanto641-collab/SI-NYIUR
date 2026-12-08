@@ -22,7 +22,6 @@ import {
 import {
   formatIndonesianDate,
   getLocalDateISO,
-  SCHOOL_LOGO_URL,
   STATUS_META,
   type AttendanceRecord,
   type AttendanceStatus,
@@ -33,6 +32,7 @@ import {
   type SchoolSettings,
   type Student,
 } from '../types';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { formatIndonesianDateWithDay, getDayHolidayInfo } from '../utils/holidays';
 import { usePrint } from './PrintProvider';
 import { SignatureBlock } from './SignatureBlock';
@@ -316,7 +316,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
       <div className="print-only mb-4 border-b-2 border-slate-900 pb-3">
         <div className="flex items-center justify-center gap-4 text-center">
           <img
-            src={SCHOOL_LOGO_URL}
+            src={getSchoolLogoSrc(settings)}
             alt="Logo Resmi Sekolah"
             className="h-14 w-14 shrink-0 object-contain"
           />

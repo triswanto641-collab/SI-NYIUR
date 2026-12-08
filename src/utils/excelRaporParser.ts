@@ -1508,7 +1508,22 @@ export function parseRekapNilaiExcelBuffer(
           return;
         }
 
-        const headerKey = normalizeSubjectHeaderKey(h);
+        const rawHeaderKey = normalizeSubjectHeaderKey(h);
+        const SUBJECT_HEADER_ALIASES: Record<string, string> = {
+          pabp: 'pendidikan agama dan budi pekerti',
+          'pend agama': 'pendidikan agama dan budi pekerti',
+          pancasila: 'pendidikan pancasila',
+          ppkn: 'pendidikan pancasila',
+          'b indo': 'bahasa indonesia',
+          'bhs indo': 'bahasa indonesia',
+          'bhs indonesia': 'bahasa indonesia',
+          mtk: 'matematika',
+          'b inggris': 'bahasa inggris',
+          'bhs inggris': 'bahasa inggris',
+          inggris: 'bahasa inggris',
+          mulok: 'muatan lokal',
+        };
+        const headerKey = SUBJECT_HEADER_ALIASES[rawHeaderKey] || rawHeaderKey;
         const exact = normalizedSubjects.find(
           (s) => !usedSubjects.has(s.original) && s.key === headerKey
         );

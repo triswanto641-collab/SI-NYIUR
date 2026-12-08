@@ -1,6 +1,7 @@
 import React from 'react';
 import { signOut } from 'firebase/auth';
 import { auth, firebaseConfig, FIRESTORE_DATABASE_ID } from '../firebase';
+import { formatAppErrorMessage } from '../utils/errorFormatter';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -25,16 +26,9 @@ export class ErrorBoundary extends React.Component<
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     const raw = error?.message || 'Terjadi kesalahan pada aplikasi.';
-    let readable = raw;
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.error === 'string') {
-        readable = `${parsed.error} (${parsed.operationType || 'operasi'} pada ${parsed.path || 'database'})`;
-      }
-    } catch {
-      // Keep plain error message
-    }
-    const isQuotaError = readable.includes('Quota exceeded');
+    const readable = formatAppErrorMessage(error, 'Terjadi kesalahan pada aplikasi.');
+    const isQuotaError =
+      raw.includes('Quota exceeded') || raw.toLowerCase().includes('resource-exhausted');
     return {
       hasError: true,
       message: readable,

@@ -30,11 +30,12 @@ import {
   formatIndonesianDate,
   getLocalDateISO,
   LETTER_TYPES,
-  SCHOOL_LOGO_URL,
   type LetterType,
   type SchoolLetter,
   type SchoolSettings,
 } from '../types';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
+import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import {
   buildAutoLetterNumber,
   buildNextAgendaNumber,
@@ -944,7 +945,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       <div className="print-card overflow-hidden rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="mb-5 flex flex-col items-center justify-center gap-3 border-b border-slate-200 pb-4 text-center sm:flex-row sm:gap-5">
           <img
-            src={SCHOOL_LOGO_URL}
+            src={getSchoolLogoSrc(settings)}
             alt="Logo Resmi Sekolah"
             className="h-16 w-16 shrink-0 object-contain"
           />
@@ -1125,7 +1126,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
               {settings.city}, {todayDisplay}
             </p>
             <p className="mt-0.5 font-semibold">Kepala Sekolah,</p>
-            <div className="h-16" />
+            <PrincipalSignatureImage settings={settings} align="center" />
             <p className="font-bold underline">
               {settings.principalName || '_________________________'}
             </p>
@@ -1578,7 +1579,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                   <div className="mx-auto max-w-2xl rounded-lg border border-slate-300 bg-white p-6 text-slate-900 shadow-sm">
                     <div className="flex items-center gap-4 border-b-2 border-slate-900 pb-3">
                       <img
-                        src={SCHOOL_LOGO_URL}
+                        src={getSchoolLogoSrc(settings)}
                         alt="Logo Sekolah"
                         className="h-14 w-14 shrink-0 object-contain"
                       />

@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Ruler,
   Save,
+  Sparkles,
   Trash2,
   Trophy,
   Upload,
@@ -18,12 +19,17 @@ import { saveRaporSupplementsBatchInFirestore } from '../../services/firestoreSe
 import {
   computeClassAcademicRankings,
   EKSTRAKURIKULER_PREDIKAT_OPTIONS,
+  generateCatatanWaliKelas,
+  getFaseFromClassName,
+  getTingkatFromClassName,
   type AttendanceRecord,
   type ClassName,
+  type HolidayItem,
   type RaporEkskulItem,
   type RaporGradeRecord,
   type RaporKelengkapanSubTab,
   type RaporStudentSupplement,
+  type RaporTpConfig,
   type SchoolSettings,
   type Student,
 } from '../../types';
@@ -37,6 +43,7 @@ import {
   parseRaporKesehatanExcelBuffer,
   parseRaporPrestasiExcelBuffer,
 } from '../../utils/excelRaporParser';
+import { getEffectiveSchoolDaysInMonth } from '../../utils/holidays';
 import { useToast } from '../Toast';
 
 interface RaporKelengkapanTabProps {
@@ -50,6 +57,8 @@ interface RaporKelengkapanTabProps {
   students: Student[];
   supplements: RaporStudentSupplement[];
   raporGrades: RaporGradeRecord[];
+  tpConfigs?: RaporTpConfig[];
+  customHolidays?: HolidayItem[];
   allAttendanceRecords: AttendanceRecord[];
   uid: string;
 }
@@ -99,6 +108,8 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
   students,
   supplements,
   raporGrades,
+  tpConfigs = [],
+  customHolidays = [],
   allAttendanceRecords,
   uid,
 }) => {
@@ -192,6 +203,98 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       ...prev,
       [studentId]: updater(prev[studentId] || makeDefaultDraft(academicRankings[studentId]?.label || '')),
     }));
+  };
+
+  const activeTingkat = useMemo(
+    () => getTingkatFromClassName(activeClass, getFaseFromClassName(activeClass)),
+    [activeClass]
+  );
+
+  const defaultKktp = useMemo(() => {
+    const classConfigs = tpConfigs.filter(
+      (cfg) =>
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        cfg.tingkat === activeTingkat &&
+        Number.isFinite(cfg.kkm)
+    );
+    if (classConfigs.length === 0) return 75;
+    const sum = classConfigs.reduce((acc, cfg) => acc + Number(cfg.kkm || 75), 0);
+    return Math.round(sum / classConfigs.length);
+  }, [tpConfigs, academicYear, semester, activeTingkat]);
+
+  const totalHariEfektifSemester = useMemo(() => {
+    const yearsMatch = academicYear.match(/(\d{4})\D+(\d{4})/);
+    const fallbackYear = new Date().getFullYear();
+    const startYear = yearsMatch ? Number(yearsMatch[1]) : fallbackYear;
+    const endYear = yearsMatch ? Number(yearsMatch[2]) : startYear + 1;
+    const targetYear = semester === 'Ganjil' ? startYear : endYear;
+    const months = semester === 'Ganjil' ? [7, 8, 9, 10, 11, 12] : [1, 2, 3, 4, 5, 6];
+    const total = months.reduce(
+      (sum, m) => sum + getEffectiveSchoolDaysInMonth(targetYear, m, customHolidays).effectiveDays,
+      0
+    );
+    return total > 0 ? total : 110;
+  }, [academicYear, semester, customHolidays]);
+
+  const buildStudentHomeroomNote = (stu: Student, draft: SupplementDraft): string => {
+    const nilaiMapel = raporGrades
+      .filter(
+        (g) =>
+          g.academicYear === academicYear &&
+          g.semester === semester &&
+          g.className === activeClass &&
+          g.studentId === stu.id
+      )
+      .map((g) => ({
+        nama: g.subjectName,
+        nilai: g.score,
+      }));
+    const rankLabel = academicRankings[stu.id]?.label || '';
+    return generateCatatanWaliKelas({
+      namaSiswa: stu.name,
+      nilaiMapel,
+      kktp: defaultKktp,
+      sakit: Math.max(0, Math.round(Number(draft.sick) || 0)),
+      izin: Math.max(0, Math.round(Number(draft.permission) || 0)),
+      alpha: Math.max(0, Math.round(Number(draft.absent) || 0)),
+      totalHariEfektif: totalHariEfektifSemester,
+      prestasi: [
+        draft.achievementAcademic.trim() || rankLabel,
+        draft.achievementSports.trim(),
+        draft.achievementArts.trim(),
+      ],
+    });
+  };
+
+  const handleGenerateAllCatatan = () => {
+    if (students.length === 0) return;
+    students.forEach((stu) => dirtyStudentIdsRef.current.add(stu.id));
+    setDrafts((prev) => {
+      const next = { ...prev };
+      students.forEach((stu) => {
+        const cur = next[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
+        next[stu.id] = {
+          ...cur,
+          homeroomNote: buildStudentHomeroomNote(stu, cur),
+        };
+      });
+      return next;
+    });
+    showToast(
+      `Catatan Wali Kelas otomatis dibuat untuk ${students.length} siswa kelas ${activeClass}. Klik "Simpan Semua Data" untuk menyimpan.`,
+      'success'
+    );
+  };
+
+  const handleGenerateSingleCatatan = (stu: Student) => {
+    const cur = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
+    const generated = buildStudentHomeroomNote(stu, cur);
+    updateDraft(stu.id, (p) => ({
+      ...p,
+      homeroomNote: generated,
+    }));
+    showToast(`Catatan otomatis untuk ${stu.name} diperbarui.`, 'success');
   };
 
   const handleSyncFromDailyAttendance = () => {
@@ -1341,13 +1444,25 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       {/* Section 6: Catatan Wali Kelas */}
       {innerTab === 'catatan' && (
         <div className="rounded-xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-5 py-3.5">
-            <p className="text-sm font-bold text-navy-900">
-              Catatan Wali Kelas — {activeClass}
-            </p>
-            <p className="text-xs text-slate-500">
-              Tuliskan catatan perkembangan, motivasi, dan pesan wali kelas untuk masing-masing peserta didik.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
+            <div>
+              <p className="text-sm font-bold text-navy-900">
+                Catatan Wali Kelas — {activeClass}
+              </p>
+              <p className="text-xs text-slate-500">
+                Susun catatan otomatis berdasarkan nilai rapor (KKM {defaultKktp}), kehadiran ({totalHariEfektifSemester} hari efektif), dan prestasi, lalu edit bebas bila perlu.
+              </p>
+            </div>
+            {students.length > 0 && (
+              <button
+                type="button"
+                onClick={handleGenerateAllCatatan}
+                className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Generate Otomatis Semua Siswa</span>
+              </button>
+            )}
           </div>
 
           {students.length === 0 ? (
@@ -1356,7 +1471,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
+              <table className="w-full min-w-[760px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="w-12 px-4 py-3 text-center">No</th>
@@ -1378,19 +1493,31 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                           {stu.nisn || '-'} / {stu.nis || '-'}
                         </td>
                         <td className="px-4 py-2.5">
-                          <textarea
-                            rows={2}
-                            maxLength={1500}
-                            value={d.homeroomNote}
-                            onChange={(e) =>
-                              updateDraft(stu.id, (p) => ({
-                                ...p,
-                                homeroomNote: e.target.value,
-                              }))
-                            }
-                            placeholder={`Tuliskan catatan wali kelas untuk ${stu.name}...`}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
-                          />
+                          <div className="space-y-1.5">
+                            <textarea
+                              rows={3}
+                              maxLength={1500}
+                              value={d.homeroomNote}
+                              onChange={(e) =>
+                                updateDraft(stu.id, (p) => ({
+                                  ...p,
+                                  homeroomNote: e.target.value,
+                                }))
+                              }
+                              placeholder={`Tuliskan catatan wali kelas untuk ${stu.name} atau klik Buat Otomatis...`}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => handleGenerateSingleCatatan(stu)}
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                <span>Buat Otomatis</span>
+                              </button>
+                            </div>
+                          </div>
                         </td>
                       </tr>
                     );

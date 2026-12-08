@@ -406,6 +406,10 @@ export interface SchoolSettings {
   semester: 'Ganjil' | 'Genap';
   principalName: string;
   principalNip: string;
+  logoSekolah?: string;
+  ttdKepsek?: string;
+  ttdKepsekScale?: number;
+  ttdKepsekOffsetY?: number;
   classList?: ClassName[];
 }
 
@@ -740,6 +744,10 @@ export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   semester: 'Ganjil',
   principalName: '',
   principalNip: '',
+  logoSekolah: '',
+  ttdKepsek: '',
+  ttdKepsekScale: 1,
+  ttdKepsekOffsetY: 0,
 };
 
 // ==================== RAPORKU (KURIKULUM MERDEKA SD) ====================
@@ -824,6 +832,7 @@ export const FASE_B_SUBJECTS = [
   'IPAS',
   'PJOK',
   'Seni',
+  'Bahasa Inggris',
   'Muatan Lokal',
 ] as const;
 
@@ -1291,6 +1300,93 @@ export function findKokurikulerPresetCategory(activityName: string): string | nu
   return null;
 }
 
+export interface InputCatatanWaliKelas {
+  namaSiswa: string;
+  nilaiMapel: { nama: string; nilai: number }[];
+  kktp: number; // KKM default, misal 75
+  sakit: number;
+  izin: number;
+  alpha: number;
+  totalHariEfektif: number; // misal 110 hari dalam 1 semester
+  prestasi: string[]; // daftar prestasi jika ada
+}
+
+export function generateCatatanWaliKelas(data: InputCatatanWaliKelas): string {
+  const {
+    namaSiswa,
+    nilaiMapel,
+    kktp,
+    sakit,
+    izin,
+    alpha,
+    totalHariEfektif,
+    prestasi,
+  } = data;
+
+  const cleanName = namaSiswa.trim() || 'Peserta didik';
+  const validGrades = nilaiMapel.filter(
+    (m) => m.nama.trim().length > 0 && Number.isFinite(m.nilai)
+  );
+
+  // 1. Analisis Akademik
+  let catatanAkademik = '';
+  if (validGrades.length === 0) {
+    catatanAkademik = `${cleanName} diharapkan terus meningkatkan motivasi belajar serta ketekunan dalam menyelesaikan seluruh tugas pembelajaran di kelas.`;
+  } else {
+    const totalNilai = validGrades.reduce((sum, m) => sum + m.nilai, 0);
+    const rataRata = totalNilai / validGrades.length;
+    const sorted = [...validGrades].sort((a, b) => b.nilai - a.nilai);
+    const mapelTertinggi = sorted[0];
+    const mapelTerendah = sorted[sorted.length - 1];
+    const mapelRemedial = validGrades.filter((m) => m.nilai < kktp);
+
+    if (rataRata >= 88 && mapelRemedial.length === 0) {
+      catatanAkademik = `${cleanName} menunjukkan capaian belajar yang sangat baik (rata-rata ${rataRata.toFixed(1)}), khususnya pada mata pelajaran ${mapelTertinggi.nama}. Pertahankan semangat belajarnya.`;
+    } else if (mapelRemedial.length === 0) {
+      catatanAkademik =
+        mapelTertinggi.nama !== mapelTerendah.nama
+          ? `${cleanName} telah menuntaskan seluruh mata pelajaran dengan baik (rata-rata ${rataRata.toFixed(1)}), unggul pada ${mapelTertinggi.nama} serta tetap jaga konsistensi pada ${mapelTerendah.nama}.`
+          : `${cleanName} telah menuntaskan seluruh mata pelajaran dengan baik (rata-rata ${rataRata.toFixed(1)}). Pertahankan semangat dan ketekunan belajarnya.`;
+    } else {
+      const daftarKurang = formatIndonesianPhraseList(mapelRemedial.map((m) => m.nama));
+      catatanAkademik = `${cleanName} memperoleh rata-rata ${rataRata.toFixed(1)} dan masih memerlukan bimbingan tambahan pada mata pelajaran ${daftarKurang}.`;
+    }
+  }
+
+  // 2. Analisis Kehadiran
+  const safeSakit = Math.max(0, Math.round(sakit));
+  const safeIzin = Math.max(0, Math.round(izin));
+  const safeAlpha = Math.max(0, Math.round(alpha));
+  const safeEffective = totalHariEfektif > 0 ? totalHariEfektif : 110;
+  const totalAbsen = safeSakit + safeIzin + safeAlpha;
+  const persenHadir = Math.max(
+    0,
+    Math.min(100, ((safeEffective - totalAbsen) / safeEffective) * 100)
+  );
+
+  let catatanKehadiran = '';
+  if (safeAlpha === 0 && safeSakit + safeIzin <= 2) {
+    catatanKehadiran = `Kedisiplinan dan tingkat kehadirannya di sekolah sangat baik (${persenHadir.toFixed(0)}%).`;
+  } else if (safeAlpha > 2) {
+    catatanKehadiran = `Perlu perhatian lebih terhadap kedisiplinan kehadiran karena tercatat ${safeAlpha} hari tanpa keterangan (alpa).`;
+  } else {
+    catatanKehadiran = `Kehadiran tercatat sebesar ${persenHadir.toFixed(0)}% (Sakit: ${safeSakit}, Izin: ${safeIzin}, Alpa: ${safeAlpha}).`;
+  }
+
+  // 3. Analisis Prestasi & Motivasi Penutup
+  const prestasiValid = prestasi
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0 && p !== '-');
+  let catatanPrestasi = '';
+  if (prestasiValid.length > 0) {
+    catatanPrestasi = `Apresiasi atas prestasi yang diraih, yaitu ${formatIndonesianPhraseList(prestasiValid)}. Terus tingkatkan potensi diri di semester berikutnya.`;
+  } else {
+    catatanPrestasi = `Terus kembangkan sikap positif, kemandirian, dan rasa percaya diri di semester berikutnya.`;
+  }
+
+  return `${catatanAkademik} ${catatanKehadiran} ${catatanPrestasi}`.trim();
+}
+
 export interface KokurikulerActivity {
   id: string;
   schoolId: string;
@@ -1300,6 +1396,37 @@ export interface KokurikulerActivity {
   createdBy?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
+}
+
+export type StatusDimensi = 'netral' | 'hijau' | 'kuning';
+
+export interface ItemDimensi {
+  nama: string;
+  status: StatusDimensi;
+}
+
+export interface KokurikulerClassActivityRef {
+  activityId: string;
+  activityName: string;
+}
+
+export interface KokurikulerClassConfig {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  kegiatanAktifKelas: KokurikulerClassActivityRef[];
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface KokurikulerActivityAssessment {
+  activityId: string;
+  activityName: string;
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
 }
 
 export interface KokurikulerStudentRecord {
@@ -1316,10 +1443,24 @@ export interface KokurikulerStudentRecord {
   activityName: string;
   strengthenedDimensions: string[];
   needsStrengtheningDimensions: string[];
+  selectedActivities?: KokurikulerClassActivityRef[];
+  activityAssessments?: KokurikulerActivityAssessment[];
+  deskripsiRaporKokurikuler?: string;
   narrative: string;
   createdBy?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
+}
+
+export function buildKokurikulerClassConfigDocId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: ClassName
+): string {
+  return `kokcfg_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kls'
+  ).slice(0, 32)}`.slice(0, 120);
 }
 
 export function buildKokurikulerRecordDocId(
@@ -1335,43 +1476,137 @@ export function buildKokurikulerRecordDocId(
   ).slice(0, 24)}_${stuSafe}`.slice(0, 120);
 }
 
+export function gabungDaftar(items: string[]): string {
+  return formatIndonesianPhraseList(items);
+}
+
+export function susunDeskripsiKokurikuler(params: {
+  namaMurid: string;
+  kegiatanTerpilih: string[];
+  dimensiList: ItemDimensi[];
+}): string {
+  const { namaMurid, kegiatanTerpilih, dimensiList } = params;
+  const cleanName = namaMurid.trim() || 'Peserta didik';
+  const kegiatanUnik = Array.from(
+    new Set(kegiatanTerpilih.map((k) => k.trim()).filter(Boolean))
+  );
+
+  const sudahBaik = Array.from(
+    new Set(
+      dimensiList
+        .filter((d) => d.status === 'hijau')
+        .map((d) => d.nama.trim())
+        .filter(Boolean)
+    )
+  );
+  const perluBimbingan = Array.from(
+    new Set(
+      dimensiList
+        .filter((d) => d.status === 'kuning')
+        .map((d) => d.nama.trim())
+        .filter(Boolean)
+    )
+  );
+
+  const teksKegiatan =
+    kegiatanUnik.length > 0
+      ? gabungDaftar(kegiatanUnik)
+      : 'kegiatan kokurikuler kelas pada semester ini';
+  const pembuka = `${cleanName} aktif mengikuti rangkaian kegiatan kokurikuler ${teksKegiatan} sepanjang semester ini dengan antusias.`;
+
+  const bagianDimensi: string[] = [];
+  if (sudahBaik.length > 0) {
+    bagianDimensi.push(
+      `Melalui seluruh kegiatan tersebut, ia menunjukkan perkembangan yang sangat baik pada dimensi ${gabungDaftar(sudahBaik)}.`
+    );
+  }
+  if (perluBimbingan.length > 0) {
+    bagianDimensi.push(
+      `Adapun penguatan serta pendampingan berkelanjutan masih terus didorong pada aspek ${gabungDaftar(perluBimbingan)}.`
+    );
+  }
+  if (sudahBaik.length === 0 && perluBimbingan.length === 0) {
+    bagianDimensi.push(
+      'Ia berpartisipasi cukup baik dan konsisten dalam setiap tahapan kegiatan pembelajaran kokurikuler bersama teman sekelasnya.'
+    );
+  }
+
+  return `${pembuka} ${bagianDimensi.join(' ')}`.replace(/\s{2,}/g, ' ').trim();
+}
+
 export function composeKokurikulerNarrative(params: {
   studentName?: string;
   activityName: string;
   strengthenedDimensions: string[];
   needsStrengtheningDimensions: string[];
+  activities?: Array<{
+    activityName: string;
+    strengthenedDimensions: string[];
+    needsStrengtheningDimensions: string[];
+  }>;
 }): string {
-  const activity = params.activityName.trim();
-  const strongList = formatIndonesianPhraseList(params.strengthenedDimensions);
-  const weakList = formatIndonesianPhraseList(params.needsStrengtheningDimensions);
-  const cleanStudent = params.studentName?.trim();
-  const subjectPrefix = cleanStudent ? `${cleanStudent} mengikuti` : 'Peserta didik mengikuti';
-
-  const sentences: string[] = [];
-  if (activity) {
-    sentences.push(`${subjectPrefix} kegiatan kokurikuler "${activity}" dengan baik.`);
-  } else {
-    sentences.push(`${subjectPrefix} kegiatan kokurikuler pada semester ini dengan baik.`);
+  const activeList = Array.isArray(params.activities) ? params.activities : [];
+  if (activeList.length > 0) {
+    const kegiatanTerpilih = activeList
+      .map((a) => a.activityName.trim())
+      .filter(Boolean);
+    const statusMap = new Map<string, StatusDimensi>();
+    for (const act of activeList) {
+      for (const dim of act.strengthenedDimensions) {
+        const clean = dim.trim();
+        if (clean && statusMap.get(clean) !== 'kuning') {
+          statusMap.set(clean, 'hijau');
+        }
+      }
+      for (const dim of act.needsStrengtheningDimensions) {
+        const clean = dim.trim();
+        if (clean) {
+          statusMap.set(clean, 'kuning');
+        }
+      }
+    }
+    // Preserve overall strengthened dimensions even if another activity flagged another dimension
+    const dimensiList: ItemDimensi[] = Array.from(statusMap.entries()).map(([nama, status]) => ({
+      nama,
+      status,
+    }));
+    // Include any top-level strengthened/needs not captured above
+    for (const dim of params.strengthenedDimensions) {
+      const clean = dim.trim();
+      if (clean && !dimensiList.some((d) => d.nama === clean)) {
+        dimensiList.push({ nama: clean, status: 'hijau' });
+      }
+    }
+    for (const dim of params.needsStrengtheningDimensions) {
+      const clean = dim.trim();
+      if (clean && !dimensiList.some((d) => d.nama === clean)) {
+        dimensiList.push({ nama: clean, status: 'kuning' });
+      }
+    }
+    return susunDeskripsiKokurikuler({
+      namaMurid: params.studentName?.trim() || 'Peserta didik',
+      kegiatanTerpilih,
+      dimensiList,
+    });
   }
 
-  if (strongList && weakList) {
-    sentences.push(
-      `Dimensi Profil Lulusan yang sudah diperkuat meliputi ${strongList}.`
-    );
-    sentences.push(
-      `Sementara itu, dimensi yang masih perlu penguatan dan pendampingan lebih lanjut meliputi ${weakList}.`
-    );
-  } else if (strongList) {
-    sentences.push(
-      `Dimensi Profil Lulusan yang sudah diperkuat meliputi ${strongList}.`
-    );
-  } else if (weakList) {
-    sentences.push(
-      `Dimensi Profil Lulusan yang masih perlu penguatan dan pendampingan lebih lanjut meliputi ${weakList}.`
-    );
+  const singleDimMap = new Map<string, StatusDimensi>();
+  for (const dim of params.strengthenedDimensions) {
+    const clean = dim.trim();
+    if (clean) singleDimMap.set(clean, 'hijau');
   }
-
-  return sentences.join(' ');
+  for (const dim of params.needsStrengtheningDimensions) {
+    const clean = dim.trim();
+    if (clean) singleDimMap.set(clean, 'kuning');
+  }
+  return susunDeskripsiKokurikuler({
+    namaMurid: params.studentName?.trim() || 'Peserta didik',
+    kegiatanTerpilih: params.activityName.trim() ? [params.activityName.trim()] : [],
+    dimensiList: Array.from(singleDimMap.entries()).map(([nama, status]) => ({
+      nama,
+      status,
+    })),
+  });
 }
 
 

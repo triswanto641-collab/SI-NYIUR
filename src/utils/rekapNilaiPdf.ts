@@ -10,6 +10,11 @@ import {
   type SchoolSettings,
   type Student,
 } from '../types';
+import {
+  drawImageDataUrlInPdf,
+  drawPrincipalSignatureInPdf,
+  loadSchoolLogoDataUrl,
+} from './schoolMedia';
 
 const A4_LANDSCAPE_WIDTH_MM = 297;
 const A4_LANDSCAPE_HEIGHT_MM = 210;
@@ -61,6 +66,9 @@ export async function exportRekapNilaiPdfA4Landscape(params: {
   const marginX = 12;
   const contentWidth = A4_LANDSCAPE_WIDTH_MM - marginX * 2;
   const centerX = A4_LANDSCAPE_WIDTH_MM / 2;
+
+  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
+  drawImageDataUrlInPdf(doc, logoDataUrl, marginX + 4, 8.5, 14, 14);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
@@ -190,6 +198,11 @@ export async function exportRekapNilaiPdfA4Landscape(params: {
   doc.setTextColor(15, 23, 42);
   doc.text('Mengetahui,', marginX + 10, y);
   doc.text('Kepala Sekolah,', marginX + 10, y + 4.2);
+  drawPrincipalSignatureInPdf(doc, settings, marginX + 10, y + 5.2, {
+    align: 'left',
+    widthMm: 30,
+    heightMm: 13.5,
+  });
 
   doc.text(`${city}, ${dateDisplay}`, A4_LANDSCAPE_WIDTH_MM - marginX - 70, y);
   doc.text(`Wali ${className},`, A4_LANDSCAPE_WIDTH_MM - marginX - 70, y + 4.2);
