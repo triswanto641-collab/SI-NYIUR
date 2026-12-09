@@ -23,10 +23,10 @@ export interface CfGeminiEnv {
   GEMINI_API_KEY?: string;
 }
 
-const MODUL_PRIMARY_MODEL = 'gemini-3.8-flash';
-const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
-const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.8-flash';
-const CATATAN_PRIMARY_MODEL = 'gemini-3.8-flash';
+const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const ASSIST_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const CATATAN_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
 const SHORT_TASK_TIMEOUT_MS = 15000;

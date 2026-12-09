@@ -362,7 +362,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
 
       if (usedAi) {
         showToast(
-          `Catatan Wali Kelas AI (Gemini 3.8 Flash) berhasil disusun untuk ${students.length} siswa kelas ${activeClass}. Klik "Simpan Semua Data" untuk menyimpan.`,
+          `Catatan Wali Kelas Gemini AI berhasil disusun untuk ${students.length} siswa kelas ${activeClass}. Klik "Simpan Semua Data" untuk menyimpan.`,
           'success'
         );
       } else {
@@ -427,7 +427,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       }));
       showToast(
         usedAi
-          ? `Catatan Wali Kelas AI (Gemini 3.8 Flash) untuk ${stu.name} diperbarui.`
+          ? `Catatan Wali Kelas Gemini AI untuk ${stu.name} diperbarui.`
           : `Catatan otomatis bawaan untuk ${stu.name} diperbarui.`,
         usedAi ? 'success' : 'info'
       );

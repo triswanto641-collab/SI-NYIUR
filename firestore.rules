@@ -1009,7 +1009,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId)
         && isAdmin()
         && userId != request.auth.uid
-        && (resource == null || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
+        && (resource == null || !('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
     }
 
     // 2. Explicit Admins
@@ -1028,7 +1028,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId)
         && isAdmin()
         && userId != request.auth.uid
-        && (resource == null || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
+        && (resource == null || !('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
     }
 
     // 3. Shared School Settings (Admin-Only Write, Signed-In Read)
@@ -1364,8 +1364,8 @@ service cloud.firestore {
 
     // 15. Teacher Accounts / Akun Guru (PII Email Protected: Admin Write & Own/Admin Read)
     match /teacher_accounts/{accountId} {
-      allow get: if isValidId(accountId) && isVerified() && (isAdmin() || (resource != null && existing().email == request.auth.token.email.lower()));
-      allow list: if isVerified() && (isAdmin() || existing().email == request.auth.token.email.lower());
+      allow get: if isValidId(accountId) && isVerified() && (isAdmin() || (resource != null && callerEmailLower() != '' && existing().email == callerEmailLower()));
+      allow list: if isVerified() && (isAdmin() || (callerEmailLower() != '' && existing().email == callerEmailLower()));
 
       allow create: if isValidId(accountId)
         && isAdmin()
@@ -1741,7 +1741,11 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isValidId(configId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(configId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
     }
 
     // 27. RaporKu Student Academic Grades & Competence Descriptions
@@ -1780,7 +1784,11 @@ service cloud.firestore {
         )
         && exists(/databases/$(database)/documents/students/$(incoming().studentId));
 
-      allow delete: if isValidId(gradeId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(gradeId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
     }
 
     // 28. RaporKu Student Supplements (Kehadiran, Ekstrakurikuler, Catatan Wali Kelas)
@@ -1821,7 +1829,11 @@ service cloud.firestore {
         )
         && exists(/databases/$(database)/documents/students/$(incoming().studentId));
 
-      allow delete: if isValidId(recordId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(recordId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
     }
 
     // 29. Kokurikuler Activities Master List
@@ -1852,7 +1864,11 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isValidId(activityId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(activityId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
     }
 
     // 30. Kokurikuler Student Records (8 Dimensi Profil Lulusan)

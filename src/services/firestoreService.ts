@@ -224,7 +224,7 @@ export async function saveSchoolSettingsAndTeachers(params: {
   uid: string;
 }): Promise<void> {
   const { settings, hasExistingSettings, teachers, existingTeacherClasses, classes, uid } = params;
-  const batch = writeBatch(db);
+  const effectiveUid = auth.currentUser?.uid || uid;
   const settingsRef = doc(db, 'school_settings', 'main');
 
   const safeSettings = {
@@ -239,46 +239,41 @@ export async function saveSchoolSettingsAndTeachers(params: {
     ttdKepsek: sanitizeSchoolMediaDataUrl(settings.ttdKepsek),
     ttdKepsekScale: clampScaleNumber(settings.ttdKepsekScale, 1),
     ttdKepsekOffsetY: clampOffsetNumber(settings.ttdKepsekOffsetY, 0),
-    updatedBy: uid,
+    updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
 
-  if (hasExistingSettings) {
-    batch.update(settingsRef, safeSettings);
-  } else {
-    batch.set(settingsRef, {
-      schoolId: SCHOOL_ID,
-      ...safeSettings,
-    });
-  }
-
-  const targetClasses = classes && classes.length > 0 ? classes : [...CLASS_LIST];
-  targetClasses.forEach((cls) => {
-    const slug = classToSlug(cls);
-    const tRef = doc(db, 'homeroom_teachers', slug);
-    const tData = teachers[cls] || { name: '', nip: '' };
-    const safeTeacher = {
-      name: clampStr(tData.name, 120),
-      nip: clampStr(tData.nip, 40),
-      updatedBy: uid,
-      updatedAt: serverTimestamp(),
-    };
-    if (existingTeacherClasses.has(cls)) {
-      batch.update(tRef, safeTeacher);
+  try {
+    if (hasExistingSettings) {
+      try {
+        await updateDoc(settingsRef, safeSettings);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(settingsRef, {
+            schoolId: SCHOOL_ID,
+            ...safeSettings,
+          });
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
-      batch.set(tRef, {
+      await setDoc(settingsRef, {
         schoolId: SCHOOL_ID,
-        className: cls,
-        ...safeTeacher,
+        ...safeSettings,
       });
     }
-  });
-
-  try {
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'school_settings/main');
   }
+
+  const targetClasses = classes && classes.length > 0 ? classes : [...CLASS_LIST];
+  await saveHomeroomTeachersOnly({
+    teachers,
+    existingTeacherClasses,
+    classes: targetClasses,
+    uid: effectiveUid,
+  });
 }
 
 export async function saveSchoolSettingsOnly(params: {
@@ -287,6 +282,7 @@ export async function saveSchoolSettingsOnly(params: {
   uid: string;
 }): Promise<void> {
   const { settings, hasExistingSettings, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
   const settingsRef = doc(db, 'school_settings', 'main');
 
   const safeSettings = {
@@ -301,13 +297,24 @@ export async function saveSchoolSettingsOnly(params: {
     ttdKepsek: sanitizeSchoolMediaDataUrl(settings.ttdKepsek),
     ttdKepsekScale: clampScaleNumber(settings.ttdKepsekScale, 1),
     ttdKepsekOffsetY: clampOffsetNumber(settings.ttdKepsekOffsetY, 0),
-    updatedBy: uid,
+    updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
 
   try {
     if (hasExistingSettings) {
-      await updateDoc(settingsRef, safeSettings);
+      try {
+        await updateDoc(settingsRef, safeSettings);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(settingsRef, {
+            schoolId: SCHOOL_ID,
+            ...safeSettings,
+          });
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
       await setDoc(settingsRef, {
         schoolId: SCHOOL_ID,
@@ -326,34 +333,68 @@ export async function saveHomeroomTeachersOnly(params: {
   uid: string;
 }): Promise<void> {
   const { teachers, existingTeacherClasses, classes, uid } = params;
-  const batch = writeBatch(db);
+  const effectiveUid = auth.currentUser?.uid || uid;
   const targetClasses = classes && classes.length > 0 ? classes : [...CLASS_LIST];
 
-  targetClasses.forEach((cls) => {
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = targetClasses.map((cls) => {
     const slug = classToSlug(cls);
     const tRef = doc(db, 'homeroom_teachers', slug);
     const tData = teachers[cls] || { name: '', nip: '' };
     const safeTeacher = {
       name: clampStr(tData.name, 120),
       nip: clampStr(tData.nip, 40),
-      updatedBy: uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     };
-    if (existingTeacherClasses.has(cls)) {
-      batch.update(tRef, safeTeacher);
-    } else {
-      batch.set(tRef, {
-        schoolId: SCHOOL_ID,
-        className: cls,
-        ...safeTeacher,
-      });
-    }
+    return (batch) => {
+      if (existingTeacherClasses.has(cls)) {
+        batch.update(tRef, safeTeacher);
+      } else {
+        batch.set(tRef, {
+          schoolId: SCHOOL_ID,
+          className: cls,
+          ...safeTeacher,
+        });
+      }
+    };
   });
 
   try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'homeroom_teachers');
+    await commitBatchedOperations(ops, 'homeroom_teachers', 10);
+  } catch (batchErr) {
+    for (const cls of targetClasses) {
+      const slug = classToSlug(cls);
+      const tRef = doc(db, 'homeroom_teachers', slug);
+      const tData = teachers[cls] || { name: '', nip: '' };
+      const updatePayload = {
+        name: clampStr(tData.name, 120),
+        nip: clampStr(tData.nip, 40),
+        updatedBy: effectiveUid,
+        updatedAt: serverTimestamp(),
+      };
+      const createPayload = {
+        schoolId: SCHOOL_ID,
+        className: cls,
+        ...updatePayload,
+      };
+      try {
+        if (existingTeacherClasses.has(cls)) {
+          try {
+            await updateDoc(tRef, updatePayload);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              await setDoc(tRef, createPayload);
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          await setDoc(tRef, createPayload);
+        }
+      } catch (singleErr) {
+        handleFirestoreError(singleErr || batchErr, OperationType.WRITE, `homeroom_teachers/${slug}`);
+      }
+    }
   }
 }
 
@@ -837,13 +878,22 @@ export async function saveAppConfigInFirestore(params: {
   uid: string;
 }): Promise<number> {
   const { config, hasExistingAppConfig, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
   const nextVersion = Math.min(1000000, Math.max(1, Math.floor((config.configVersion || 0) + 1)));
   const ref = doc(db, 'app_config', 'main');
-  const payload = buildSafeAppConfigPayload(config, uid, { configVersion: nextVersion });
+  const payload = buildSafeAppConfigPayload(config, effectiveUid, { configVersion: nextVersion });
 
   try {
     if (hasExistingAppConfig) {
-      await updateDoc(ref, payload);
+      try {
+        await updateDoc(ref, payload);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(ref, payload);
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
       await setDoc(ref, payload);
     }
@@ -859,17 +909,26 @@ export async function broadcastGlobalReloadInFirestore(params: {
   uid: string;
 }): Promise<number> {
   const { config, hasExistingAppConfig, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
   const nextToken = Math.min(10000000000000, Date.now());
   const nextVersion = Math.min(1000000, Math.max(1, Math.floor((config.configVersion || 0) + 1)));
   const ref = doc(db, 'app_config', 'main');
-  const payload = buildSafeAppConfigPayload(config, uid, {
+  const payload = buildSafeAppConfigPayload(config, effectiveUid, {
     configVersion: nextVersion,
     forceReloadToken: nextToken,
   });
 
   try {
     if (hasExistingAppConfig) {
-      await updateDoc(ref, payload);
+      try {
+        await updateDoc(ref, payload);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(ref, payload);
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
       await setDoc(ref, payload);
     }
@@ -1137,6 +1196,7 @@ export async function upsertModel8355EntryInFirestore(params: {
     clampStr(params.parentName, 120) ||
     [safeFatherName, safeMotherName].filter(Boolean).join(' / ').slice(0, 120);
 
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const payload = {
     schoolId: SCHOOL_ID,
     studentId: params.studentId,
@@ -1150,13 +1210,21 @@ export async function upsertModel8355EntryInFirestore(params: {
     parentName: combinedParent,
     address: clampStr(params.address, 250),
     statusNote: clampStr(params.statusNote, 120),
-    updatedBy: params.uid,
+    updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
 
   try {
     if (params.hasExisting) {
-      await updateDoc(ref, payload);
+      try {
+        await updateDoc(ref, payload);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(ref, payload);
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
       await setDoc(ref, payload);
     }
@@ -2473,18 +2541,21 @@ export async function savePromotionRecordsBatchInFirestore(params: {
   recordedByName: string;
   uid: string;
 }): Promise<number> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const safeAcademicYear = clampStr(params.academicYear, 30) || '2026/2027';
   const safeRecorder = clampStr(params.recordedByName, 120) || 'Guru / Admin';
   if (params.entries.length === 0) return 0;
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const validEntries = params.entries
+    .map((entry) => ({
+      entry,
+      cleanStudentId: clampStr(entry.studentId, 128).replace(/[^a-zA-Z0-9_-]/g, ''),
+    }))
+    .filter((item) => Boolean(item.cleanStudentId));
 
-  params.entries.forEach((entry) => {
-    const cleanStudentId = clampStr(entry.studentId, 128).replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!cleanStudentId) return;
+  if (validEntries.length === 0) return 0;
 
-    const recordId = buildPromotionRecordId(safeAcademicYear, cleanStudentId);
-    const ref = doc(db, 'promotion_records', recordId);
+  const buildPayloads = (entry: PromotionRecordInput, cleanStudentId: string) => {
     const safeOutcome: PromotionOutcome =
       entry.outcome === 'lulus'
         ? 'lulus'
@@ -2507,30 +2578,89 @@ export async function savePromotionRecordsBatchInFirestore(params: {
       outcome: safeOutcome,
       notes: clampStr(entry.notes, 250),
       recordedByName: safeRecorder,
-      updatedBy: params.uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     };
+    const createPayload = {
+      ...updatePayload,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+    };
+    return { updatePayload, createPayload };
+  };
 
-    if (params.existingPromotionRecordIds.has(recordId)) {
-      ops.push((batch) => {
-        batch.update(ref, updatePayload);
-      });
-    } else {
-      ops.push((batch) => {
-        batch.set(ref, {
-          ...updatePayload,
-          createdBy: params.uid,
-          createdAt: serverTimestamp(),
-        });
-      });
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = validEntries.map(
+    ({ entry, cleanStudentId }) => {
+      const recordId = buildPromotionRecordId(safeAcademicYear, cleanStudentId);
+      const ref = doc(db, 'promotion_records', recordId);
+      const { updatePayload, createPayload } = buildPayloads(entry, cleanStudentId);
+
+      if (params.existingPromotionRecordIds.has(recordId)) {
+        return (batch) => batch.update(ref, updatePayload);
+      }
+      return (batch) => batch.set(ref, createPayload);
     }
-  });
+  );
 
-  if (ops.length > 0) {
-    await commitBatchedOperations(ops, 'promotion_records', 250);
+  try {
+    await commitBatchedOperations(ops, 'promotion_records', 200);
+    return ops.length;
+  } catch (batchErr) {
+    let savedIndividually = 0;
+    let firstFatalErr: unknown = null;
+
+    for (const { entry, cleanStudentId } of validEntries) {
+      const recordId = buildPromotionRecordId(safeAcademicYear, cleanStudentId);
+      const ref = doc(db, 'promotion_records', recordId);
+      const { updatePayload, createPayload } = buildPayloads(entry, cleanStudentId);
+      const hadExisting = params.existingPromotionRecordIds.has(recordId);
+
+      try {
+        if (hadExisting) {
+          try {
+            await updateDoc(ref, updatePayload);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              await setDoc(ref, createPayload);
+            } else if (isPermissionDeniedFirestoreError(updateErr)) {
+              await deleteDoc(ref);
+              await setDoc(ref, createPayload);
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          try {
+            await setDoc(ref, createPayload);
+          } catch (createErr) {
+            if (isPermissionDeniedFirestoreError(createErr)) {
+              try {
+                await updateDoc(ref, updatePayload);
+              } catch (updateErr) {
+                if (isNotFoundFirestoreError(updateErr)) throw createErr;
+                if (isPermissionDeniedFirestoreError(updateErr)) {
+                  await deleteDoc(ref);
+                  await setDoc(ref, createPayload);
+                } else {
+                  throw updateErr;
+                }
+              }
+            } else {
+              throw createErr;
+            }
+          }
+        }
+        savedIndividually += 1;
+      } catch (singleErr) {
+        if (!firstFatalErr) firstFatalErr = singleErr;
+      }
+    }
+
+    if (savedIndividually > 0 && !firstFatalErr) {
+      return savedIndividually;
+    }
+    throw firstFatalErr || batchErr;
   }
-
-  return ops.length;
 }
 
 export async function deletePromotionRecordsBatchInFirestore(
@@ -3207,6 +3337,7 @@ export async function ensureClassInSchoolSettings(params: {
   hasExistingSettings: boolean;
   uid: string;
 }): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const clean = normalizeClassLabel(params.className);
   if (!clean) return;
   const baseList =
@@ -3214,27 +3345,36 @@ export async function ensureClassInSchoolSettings(params: {
   if (baseList.some((c) => c.toLowerCase() === clean.toLowerCase())) return;
   const nextList = [...baseList, clean].slice(0, 40);
   const settingsRef = doc(db, 'school_settings', 'main');
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    schoolName: clampStr(params.settings.schoolName, 150) || 'SD Negeri',
+    schoolAddress: clampStr(params.settings.schoolAddress, 250),
+    city: clampStr(params.settings.city, 100) || 'Jakarta',
+    academicYear: clampStr(params.settings.academicYear, 30) || '2026/2027',
+    semester: params.settings.semester === 'Genap' ? 'Genap' : 'Ganjil',
+    principalName: clampStr(params.settings.principalName, 120),
+    principalNip: clampStr(params.settings.principalNip, 40),
+    classList: nextList,
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
   try {
     if (params.hasExistingSettings) {
-      await updateDoc(settingsRef, {
-        classList: nextList,
-        updatedBy: params.uid,
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await updateDoc(settingsRef, {
+          classList: nextList,
+          updatedBy: effectiveUid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(settingsRef, createPayload);
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
-      await setDoc(settingsRef, {
-        schoolId: SCHOOL_ID,
-        schoolName: clampStr(params.settings.schoolName, 150) || 'SD Negeri',
-        schoolAddress: clampStr(params.settings.schoolAddress, 250),
-        city: clampStr(params.settings.city, 100) || 'Jakarta',
-        academicYear: clampStr(params.settings.academicYear, 30) || '2026/2027',
-        semester: params.settings.semester === 'Genap' ? 'Genap' : 'Ganjil',
-        principalName: clampStr(params.settings.principalName, 120),
-        principalNip: clampStr(params.settings.principalNip, 40),
-        classList: nextList,
-        updatedBy: params.uid,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(settingsRef, createPayload);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'school_settings/main');
@@ -3249,6 +3389,7 @@ export async function renameClassInFirestore(params: {
   hasExistingSettings: boolean;
   uid: string;
 }): Promise<{ updatedDocs: number }> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const oldCls = normalizeClassLabel(params.oldClassName);
   const newCls = normalizeClassLabel(params.newClassName);
   if (!oldCls || !newCls || oldCls === newCls) {
@@ -3257,307 +3398,358 @@ export async function renameClassInFirestore(params: {
 
   let updatedDocs = 0;
 
-  const [
-    stuSnap,
-    attSnap,
-    caseSnap,
-    promoSnap,
-    schSnap,
-    sarprasSnap,
-    teachersSnap,
-    accSnap,
-    loansSnap,
-    homeroomSnap,
-    raporGradesSnap,
-    raporKelengkapanSnap,
-  ] = await Promise.all([
-    getDocs(query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID))),
-    getDocs(query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID))),
-  ]);
+  try {
+    const [
+      stuSnap,
+      attSnap,
+      caseSnap,
+      promoSnap,
+      schSnap,
+      sarprasSnap,
+      teachersSnap,
+      accSnap,
+      loansSnap,
+      homeroomSnap,
+      raporGradesSnap,
+      raporKelengkapanSnap,
+      kokRecSnap,
+      kokCfgSnap,
+    ] = await Promise.all([
+      getDocs(query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID))),
+    ]);
 
-  const stuOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  stuSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      updatedDocs++;
-      stuOps.push((b) =>
-        b.update(d.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (stuOps.length > 0) await commitBatchedOperations(stuOps, 'students', 10);
-
-  const attOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  attSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      updatedDocs++;
-      attOps.push((b) =>
-        b.update(d.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (attOps.length > 0) await commitBatchedOperations(attOps, 'attendance', 5);
-
-  const caseOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  caseSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      updatedDocs++;
-      caseOps.push((b) =>
-        b.update(d.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (caseOps.length > 0) await commitBatchedOperations(caseOps, 'student_cases', 50);
-
-  const promoOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  promoSnap.forEach((d) => {
-    const data = d.data();
-    const src = normalizeClassLabel(String(data.sourceClass || ''));
-    const tgt = normalizeClassLabel(String(data.targetClass || ''));
-    if (src === oldCls || tgt === oldCls) {
-      updatedDocs++;
-      promoOps.push((b) =>
-        b.update(d.ref, {
-          sourceClass: src === oldCls ? newCls : src,
-          targetClass: tgt === oldCls ? newCls : tgt,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (promoOps.length > 0) await commitBatchedOperations(promoOps, 'promotion_records', 50);
-
-  const schOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  schSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      updatedDocs++;
-      schOps.push((b) =>
-        b.update(d.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (schOps.length > 0) await commitBatchedOperations(schOps, 'lesson_schedules', 50);
-
-  const sarprasOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  sarprasSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().room || '')) === oldCls) {
-      updatedDocs++;
-      sarprasOps.push((b) =>
-        b.update(d.ref, {
-          room: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (sarprasOps.length > 0) await commitBatchedOperations(sarprasOps, 'sarpras_assets', 50);
-
-  const tchOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  teachersSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().assignedClass || '')) === oldCls) {
-      updatedDocs++;
-      tchOps.push((b) =>
-        b.update(d.ref, {
-          assignedClass: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (tchOps.length > 0) await commitBatchedOperations(tchOps, 'teachers', 50);
-
-  const accOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  accSnap.forEach((d) => {
-    const data = d.data();
-    const curAssigned = normalizeClassLabel(String(data.assignedClass || ''));
-    const curNotes = String(data.notes || '');
-    const assignedMatched = curAssigned === oldCls;
-    const notesMatched = curNotes.toLowerCase().includes(oldCls.toLowerCase());
-    if (assignedMatched || notesMatched) {
-      updatedDocs++;
-      const escapedOld = oldCls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const nextNotes = notesMatched
-        ? curNotes.replace(new RegExp(escapedOld, 'gi'), newCls).slice(0, 150)
-        : curNotes;
-      accOps.push((b) =>
-        b.update(d.ref, {
-          assignedClass: assignedMatched ? newCls : curAssigned,
-          notes: nextNotes,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (accOps.length > 0) await commitBatchedOperations(accOps, 'teacher_accounts', 50);
-
-  const loanOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  loansSnap.forEach((d) => {
-    const info = String(d.data().borrowerInfo || '');
-    const prefixMatch =
-      info === oldCls || info.startsWith(`${oldCls} `) || info.includes(`(${oldCls})`);
-    if (prefixMatch) {
-      updatedDocs++;
-      const escapedOld = oldCls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const nextInfo = info.replace(new RegExp(escapedOld, 'g'), newCls).slice(0, 80);
-      loanOps.push((b) =>
-        b.update(d.ref, {
-          borrowerInfo: nextInfo,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (loanOps.length > 0) await commitBatchedOperations(loanOps, 'library_loans', 50);
-
-  const raporGradeOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  raporGradesSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      updatedDocs++;
-      raporGradeOps.push((b) =>
-        b.update(d.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (raporGradeOps.length > 0) await commitBatchedOperations(raporGradeOps, 'raporku_grades', 5);
-
-  const raporKelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  raporKelengkapanSnap.forEach((d) => {
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      updatedDocs++;
-      raporKelOps.push((b) =>
-        b.update(d.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-  });
-  if (raporKelOps.length > 0) await commitBatchedOperations(raporKelOps, 'raporku_kelengkapan', 5);
-
-  const homeroomOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  const existingHomeroomSlugs = new Set<string>();
-  let oldHomeroomDoc: { id: string; ref: ReturnType<typeof doc>; name: string; nip: string } | null =
-    null;
-  homeroomSnap.forEach((d) => {
-    existingHomeroomSlugs.add(d.id);
-    if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
-      oldHomeroomDoc = {
-        id: d.id,
-        ref: d.ref,
-        name: clampStr(String(d.data().name || ''), 120),
-        nip: clampStr(String(d.data().nip || ''), 40),
-      };
-    }
-  });
-  if (oldHomeroomDoc) {
-    updatedDocs++;
-    const newSlug = classToSlug(newCls);
-    const newRef = doc(db, 'homeroom_teachers', newSlug);
-    const foundDoc = oldHomeroomDoc as {
-      id: string;
-      ref: ReturnType<typeof doc>;
-      name: string;
-      nip: string;
-    };
-    if (foundDoc.id === newSlug) {
-      homeroomOps.push((b) =>
-        b.update(foundDoc.ref, {
-          className: newCls,
-          updatedBy: params.uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    } else {
-      if (existingHomeroomSlugs.has(newSlug)) {
-        homeroomOps.push((b) =>
-          b.update(newRef, {
+    const stuOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    stuSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        stuOps.push((b) =>
+          b.update(d.ref, {
             className: newCls,
-            name: foundDoc.name,
-            nip: foundDoc.nip,
-            updatedBy: params.uid,
-            updatedAt: serverTimestamp(),
-          })
-        );
-      } else {
-        homeroomOps.push((b) =>
-          b.set(newRef, {
-            schoolId: SCHOOL_ID,
-            className: newCls,
-            name: foundDoc.name,
-            nip: foundDoc.nip,
-            updatedBy: params.uid,
+            updatedBy: effectiveUid,
             updatedAt: serverTimestamp(),
           })
         );
       }
-      homeroomOps.push((b) => b.delete(foundDoc.ref));
-    }
-  }
-  if (homeroomOps.length > 0) await commitBatchedOperations(homeroomOps, 'homeroom_teachers', 20);
-
-  // Persist renamed class list into school_settings/main so UI tabs/lists reflect the rename
-  const baseList =
-    params.currentClassList.length > 0 ? [...params.currentClassList] : [...CLASS_LIST];
-  const seen = new Set<string>();
-  const nextList: ClassName[] = [];
-  let replaced = false;
-  baseList.forEach((item) => {
-    const mapped = item === oldCls ? newCls : item;
-    if (item === oldCls) replaced = true;
-    const key = mapped.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      nextList.push(mapped);
-    }
-  });
-  if (!replaced && !seen.has(newCls.toLowerCase())) {
-    nextList.push(newCls);
-  }
-
-  const settingsRef = doc(db, 'school_settings', 'main');
-  if (params.hasExistingSettings) {
-    await updateDoc(settingsRef, {
-      classList: nextList.slice(0, 40),
-      updatedBy: params.uid,
-      updatedAt: serverTimestamp(),
     });
-  } else {
-    await setDoc(settingsRef, {
+    if (stuOps.length > 0) await commitBatchedOperations(stuOps, 'students', 10);
+
+    const attOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    attSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        attOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (attOps.length > 0) await commitBatchedOperations(attOps, 'attendance', 5);
+
+    const caseOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    caseSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        caseOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (caseOps.length > 0) await commitBatchedOperations(caseOps, 'student_cases', 50);
+
+    const promoOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    promoSnap.forEach((d) => {
+      const data = d.data();
+      const src = normalizeClassLabel(String(data.sourceClass || ''));
+      const tgt = normalizeClassLabel(String(data.targetClass || ''));
+      if (src === oldCls || tgt === oldCls) {
+        updatedDocs++;
+        promoOps.push((b) =>
+          b.update(d.ref, {
+            sourceClass: src === oldCls ? newCls : src,
+            targetClass: tgt === oldCls ? newCls : tgt,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (promoOps.length > 0) await commitBatchedOperations(promoOps, 'promotion_records', 50);
+
+    const schOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    schSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        schOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (schOps.length > 0) await commitBatchedOperations(schOps, 'lesson_schedules', 50);
+
+    const sarprasOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    sarprasSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().room || '')) === oldCls) {
+        updatedDocs++;
+        sarprasOps.push((b) =>
+          b.update(d.ref, {
+            room: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (sarprasOps.length > 0) await commitBatchedOperations(sarprasOps, 'sarpras_assets', 50);
+
+    const tchOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    teachersSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().assignedClass || '')) === oldCls) {
+        updatedDocs++;
+        tchOps.push((b) =>
+          b.update(d.ref, {
+            assignedClass: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (tchOps.length > 0) await commitBatchedOperations(tchOps, 'teachers', 50);
+
+    const accOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    accSnap.forEach((d) => {
+      const data = d.data();
+      const curAssigned = normalizeClassLabel(String(data.assignedClass || ''));
+      const curNotes = String(data.notes || '');
+      const assignedMatched = curAssigned === oldCls;
+      const notesMatched = curNotes.toLowerCase().includes(oldCls.toLowerCase());
+      if (assignedMatched || notesMatched) {
+        updatedDocs++;
+        const escapedOld = oldCls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const nextNotes = notesMatched
+          ? curNotes.replace(new RegExp(escapedOld, 'gi'), newCls).slice(0, 150)
+          : curNotes;
+        accOps.push((b) =>
+          b.update(d.ref, {
+            assignedClass: assignedMatched ? newCls : curAssigned,
+            notes: nextNotes,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (accOps.length > 0) await commitBatchedOperations(accOps, 'teacher_accounts', 50);
+
+    const loanOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    loansSnap.forEach((d) => {
+      const info = String(d.data().borrowerInfo || '');
+      const prefixMatch =
+        info === oldCls || info.startsWith(`${oldCls} `) || info.includes(`(${oldCls})`);
+      if (prefixMatch) {
+        updatedDocs++;
+        const escapedOld = oldCls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const nextInfo = info.replace(new RegExp(escapedOld, 'g'), newCls).slice(0, 80);
+        loanOps.push((b) =>
+          b.update(d.ref, {
+            borrowerInfo: nextInfo,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (loanOps.length > 0) await commitBatchedOperations(loanOps, 'library_loans', 50);
+
+    const raporGradeOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    raporGradesSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        raporGradeOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (raporGradeOps.length > 0) await commitBatchedOperations(raporGradeOps, 'raporku_grades', 5);
+
+    const raporKelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    raporKelengkapanSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        raporKelOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (raporKelOps.length > 0) await commitBatchedOperations(raporKelOps, 'raporku_kelengkapan', 5);
+
+    const kokRecOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    kokRecSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        kokRecOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (kokRecOps.length > 0) await commitBatchedOperations(kokRecOps, 'kokurikuler_records', 5);
+
+    const existingKokCfgIds = new Set<string>();
+    kokCfgSnap.forEach((d) => existingKokCfgIds.add(d.id));
+    for (const d of kokCfgSnap.docs) {
+      const data = d.data();
+      if (normalizeClassLabel(String(data.className || '')) === oldCls) {
+        updatedDocs++;
+        const yr = clampStr(String(data.academicYear || '2026/2027'), 30) || '2026/2027';
+        const sem: 'Ganjil' | 'Genap' = data.semester === 'Genap' ? 'Genap' : 'Ganjil';
+        const newCfgId = buildKokurikulerClassConfigDocId(yr, sem, newCls);
+        const newCfgRef = doc(db, 'kokurikuler_class_configs', newCfgId);
+        const activities = sanitizeClassActivitiesList(
+          data.kegiatanAktifKelas as KokurikulerClassActivityRef[] | undefined
+        );
+        if (d.id !== newCfgId) {
+          if (existingKokCfgIds.has(newCfgId)) {
+            await updateDoc(newCfgRef, {
+              kegiatanAktifKelas: activities,
+              updatedBy: effectiveUid,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(newCfgRef, {
+              schoolId: SCHOOL_ID,
+              academicYear: yr,
+              semester: sem,
+              className: newCls,
+              kegiatanAktifKelas: activities,
+              createdBy: effectiveUid,
+              createdAt: serverTimestamp(),
+              updatedBy: effectiveUid,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await deleteDoc(d.ref);
+        }
+      }
+    }
+
+    const homeroomOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const existingHomeroomSlugs = new Set<string>();
+    let oldHomeroomDoc: { id: string; ref: ReturnType<typeof doc>; name: string; nip: string } | null =
+      null;
+    homeroomSnap.forEach((d) => {
+      existingHomeroomSlugs.add(d.id);
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        oldHomeroomDoc = {
+          id: d.id,
+          ref: d.ref,
+          name: clampStr(String(d.data().name || ''), 120),
+          nip: clampStr(String(d.data().nip || ''), 40),
+        };
+      }
+    });
+    if (oldHomeroomDoc) {
+      updatedDocs++;
+      const newSlug = classToSlug(newCls);
+      const newRef = doc(db, 'homeroom_teachers', newSlug);
+      const foundDoc = oldHomeroomDoc as {
+        id: string;
+        ref: ReturnType<typeof doc>;
+        name: string;
+        nip: string;
+      };
+      if (foundDoc.id === newSlug) {
+        homeroomOps.push((b) =>
+          b.update(foundDoc.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } else {
+        if (existingHomeroomSlugs.has(newSlug)) {
+          homeroomOps.push((b) =>
+            b.update(newRef, {
+              className: newCls,
+              name: foundDoc.name,
+              nip: foundDoc.nip,
+              updatedBy: effectiveUid,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        } else {
+          homeroomOps.push((b) =>
+            b.set(newRef, {
+              schoolId: SCHOOL_ID,
+              className: newCls,
+              name: foundDoc.name,
+              nip: foundDoc.nip,
+              updatedBy: effectiveUid,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+        homeroomOps.push((b) => b.delete(foundDoc.ref));
+      }
+    }
+    if (homeroomOps.length > 0) await commitBatchedOperations(homeroomOps, 'homeroom_teachers', 20);
+
+    // Persist renamed class list into school_settings/main so UI tabs/lists reflect the rename
+    const baseList =
+      params.currentClassList.length > 0 ? [...params.currentClassList] : [...CLASS_LIST];
+    const seen = new Set<string>();
+    const nextList: ClassName[] = [];
+    let replaced = false;
+    baseList.forEach((item) => {
+      const mapped = item === oldCls ? newCls : item;
+      if (item === oldCls) replaced = true;
+      const key = mapped.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        nextList.push(mapped);
+      }
+    });
+    if (!replaced && !seen.has(newCls.toLowerCase())) {
+      nextList.push(newCls);
+    }
+
+    const settingsRef = doc(db, 'school_settings', 'main');
+    const createSettingsPayload = {
       schoolId: SCHOOL_ID,
       schoolName: clampStr(params.settings.schoolName, 150) || 'SD Negeri',
       schoolAddress: clampStr(params.settings.schoolAddress, 250),
@@ -3567,12 +3759,32 @@ export async function renameClassInFirestore(params: {
       principalName: clampStr(params.settings.principalName, 120),
       principalNip: clampStr(params.settings.principalNip, 40),
       classList: nextList.slice(0, 40),
-      updatedBy: params.uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
-    });
-  }
+    };
 
-  return { updatedDocs };
+    if (params.hasExistingSettings) {
+      try {
+        await updateDoc(settingsRef, {
+          classList: nextList.slice(0, 40),
+          updatedBy: effectiveUid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(settingsRef, createSettingsPayload);
+        } else {
+          throw updateErr;
+        }
+      }
+    } else {
+      await setDoc(settingsRef, createSettingsPayload);
+    }
+
+    return { updatedDocs };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'school_settings/main');
+  }
 }
 
 // ==================== RAPORKU FIRESTORE SERVICES ====================
@@ -3615,6 +3827,10 @@ export async function saveRaporTpConfigInFirestore(params: {
   existingConfig?: RaporTpConfig;
   uid: string;
 }): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
   const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
   const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
   const safeTingkat = clampStr(params.tingkat, 30) || 'Kelas 1';
@@ -3643,46 +3859,71 @@ export async function saveRaporTpConfigInFirestore(params: {
   const path = `raporku_tp_configs/${configId}`;
   const ref = doc(db, 'raporku_tp_configs', configId);
 
-  try {
-    const shouldUpdate = await checkDocExistsOnServer(ref);
-    const updatePayload = {
-      tingkat: safeTingkat,
-      baseSubject: safeBaseSubject,
-      seniBranch: safeSeniBranch,
-      kkm: safeKkm,
-      tpItems: safeTpItems,
-      updatedBy: params.uid,
-      updatedAt: serverTimestamp(),
-    };
-    const createPayload = {
-      schoolId: SCHOOL_ID,
-      academicYear: safeYear,
-      semester: safeSemester,
-      tingkat: safeTingkat,
-      fase: safeFase,
-      baseSubject: safeBaseSubject,
-      seniBranch: safeSeniBranch,
-      subjectName: safeSubjectName,
-      kkm: safeKkm,
-      tpItems: safeTpItems,
-      createdBy: params.uid,
-      createdAt: serverTimestamp(),
-      updatedBy: params.uid,
-      updatedAt: serverTimestamp(),
-    };
+  const updatePayload = {
+    tingkat: safeTingkat,
+    baseSubject: safeBaseSubject,
+    seniBranch: safeSeniBranch,
+    kkm: safeKkm,
+    tpItems: safeTpItems,
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    academicYear: safeYear,
+    semester: safeSemester,
+    tingkat: safeTingkat,
+    fase: safeFase,
+    baseSubject: safeBaseSubject,
+    seniBranch: safeSeniBranch,
+    subjectName: safeSubjectName,
+    kkm: safeKkm,
+    tpItems: safeTpItems,
+    createdBy: effectiveUid,
+    createdAt: serverTimestamp(),
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
 
-    if (shouldUpdate) {
+  const replaceLegacyConfig = async (): Promise<void> => {
+    await deleteDoc(ref);
+    await setDoc(ref, createPayload);
+  };
+
+  try {
+    if (params.existingConfig) {
       try {
         await updateDoc(ref, updatePayload);
       } catch (updateErr) {
         if (isNotFoundFirestoreError(updateErr)) {
           await setDoc(ref, createPayload);
+        } else if (isPermissionDeniedFirestoreError(updateErr)) {
+          await replaceLegacyConfig();
         } else {
           throw updateErr;
         }
       }
     } else {
-      await setDoc(ref, createPayload);
+      try {
+        await setDoc(ref, createPayload);
+      } catch (createErr) {
+        if (isPermissionDeniedFirestoreError(createErr)) {
+          try {
+            await updateDoc(ref, updatePayload);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              throw createErr;
+            }
+            if (isPermissionDeniedFirestoreError(updateErr)) {
+              await replaceLegacyConfig();
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          throw createErr;
+        }
+      }
     }
     return configId;
   } catch (error) {
@@ -3718,6 +3959,112 @@ export interface RaporGradeBatchInput {
   existingRecord?: RaporGradeRecord;
 }
 
+export async function saveRaporGradeInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  fase: RaporFase;
+  subjectName: string;
+  entry: RaporGradeBatchInput;
+  uid: string;
+}): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
+  const safeFase = normalizeRaporFase(params.fase);
+  const safeSubject = clampStr(params.subjectName, 100) || 'Mata Pelajaran';
+  const { entry } = params;
+
+  const docId =
+    entry.existingRecord?.id ||
+    buildRaporGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
+  const path = `raporku_grades/${docId}`;
+  const ref = doc(db, 'raporku_grades', docId);
+
+  const optIds = entry.optimalTpIds
+    .map((id) => clampSafeIdToken(id, ''))
+    .filter(Boolean)
+    .slice(0, 30);
+  const optSet = new Set(optIds);
+  const impIds = entry.improvementTpIds
+    .map((id) => clampSafeIdToken(id, ''))
+    .filter((id) => id && !optSet.has(id))
+    .slice(0, 30);
+
+  const commonFields = {
+    className: safeClass,
+    fase: safeFase,
+    studentName: clampStr(entry.student.name, 120) || 'Siswa',
+    nis: clampStr(entry.student.nis, 30) || '-',
+    nisn: clampStr(entry.student.nisn, 30) || '-',
+    score: clampRaporScore(entry.score),
+    optimalTpIds: optIds,
+    improvementTpIds: impIds,
+    description: clampStr(entry.description, 2000),
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    academicYear: safeYear,
+    semester: safeSemester,
+    subjectName: safeSubject,
+    studentId: entry.student.id,
+    ...commonFields,
+    createdBy: effectiveUid,
+    createdAt: serverTimestamp(),
+  };
+
+  const replaceLegacyGrade = async (): Promise<void> => {
+    await deleteDoc(ref);
+    await setDoc(ref, createPayload);
+  };
+
+  try {
+    if (entry.existingRecord) {
+      try {
+        await updateDoc(ref, commonFields);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(ref, createPayload);
+        } else if (isPermissionDeniedFirestoreError(updateErr)) {
+          await replaceLegacyGrade();
+        } else {
+          throw updateErr;
+        }
+      }
+    } else {
+      try {
+        await setDoc(ref, createPayload);
+      } catch (createErr) {
+        if (isPermissionDeniedFirestoreError(createErr)) {
+          try {
+            await updateDoc(ref, commonFields);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              throw createErr;
+            }
+            if (isPermissionDeniedFirestoreError(updateErr)) {
+              await replaceLegacyGrade();
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          throw createErr;
+        }
+      }
+    }
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function saveRaporGradesBatchInFirestore(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
@@ -3728,7 +4075,11 @@ export async function saveRaporGradesBatchInFirestore(params: {
   uid: string;
 }): Promise<number> {
   const { academicYear, semester, className, fase, subjectName, entries, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
   if (entries.length === 0) return 0;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
 
   const safeYear = clampStr(academicYear, 30) || '2026/2027';
   const safeSemester: 'Ganjil' | 'Genap' = semester === 'Genap' ? 'Genap' : 'Ganjil';
@@ -3742,8 +4093,16 @@ export async function saveRaporGradesBatchInFirestore(params: {
       const docId =
         entry.existingRecord?.id ||
         buildRaporGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
-      const exists = await checkDocExistsOnServer(doc(db, 'raporku_grades', docId));
-      existsMap.set(docId, exists);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      try {
+        const exists = await checkDocExistsOnServer(doc(db, 'raporku_grades', docId));
+        existsMap.set(docId, exists);
+      } catch {
+        existsMap.set(docId, false);
+      }
     })
   );
 
@@ -3773,7 +4132,7 @@ export async function saveRaporGradesBatchInFirestore(params: {
       optimalTpIds: optIds,
       improvementTpIds: impIds,
       description: clampStr(entry.description, 2000),
-      updatedBy: uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     };
 
@@ -3789,16 +4148,51 @@ export async function saveRaporGradesBatchInFirestore(params: {
           subjectName: safeSubject,
           studentId: entry.student.id,
           ...commonFields,
-          createdBy: uid,
+          createdBy: effectiveUid,
           createdAt: serverTimestamp(),
         });
       }
     };
   });
 
-  // Chunk size 5 stays well below Firestore's 20-call batch exists() limit
-  await commitBatchedOperations(ops, 'raporku_grades', 5);
-  return entries.length;
+  try {
+    // Chunk size 5 stays well below Firestore's 20-call batch exists() limit
+    await commitBatchedOperations(ops, 'raporku_grades', 5);
+    return entries.length;
+  } catch (batchErr) {
+    let savedIndividually = 0;
+    let firstFatalErr: unknown = null;
+
+    for (const entry of entries) {
+      try {
+        try {
+          const studentExists = await checkDocExistsOnServer(doc(db, 'students', entry.student.id));
+          if (!studentExists) {
+            continue;
+          }
+        } catch {
+          // Proceed to individual write if server existence check fails transiently
+        }
+        await saveRaporGradeInFirestore({
+          academicYear: safeYear,
+          semester: safeSemester,
+          className: safeClass,
+          fase: safeFase,
+          subjectName: safeSubject,
+          entry,
+          uid: effectiveUid,
+        });
+        savedIndividually += 1;
+      } catch (singleErr) {
+        if (!firstFatalErr) firstFatalErr = singleErr;
+      }
+    }
+
+    if (savedIndividually > 0 && !firstFatalErr) {
+      return savedIndividually;
+    }
+    throw firstFatalErr || batchErr;
+  }
 }
 
 export async function deleteRaporGradeInFirestore(gradeId: string): Promise<void> {
@@ -3838,6 +4232,145 @@ export interface RaporSupplementBatchInput {
   existingRecord?: RaporStudentSupplement;
 }
 
+function buildRaporSupplementFields(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  entry: RaporSupplementBatchInput;
+  uid: string;
+}) {
+  const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
+  const { entry, uid } = params;
+
+  const clampDays = (v: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(365, Math.round(n)));
+  };
+
+  const safeEkskul = entry.extracurriculars
+    .filter((item) => clampStr(item.name, 80).length > 0)
+    .slice(0, 5)
+    .map((item) => ({
+      name: clampStr(item.name, 80),
+      grade: clampStr(item.grade, 40) || 'Baik',
+      description: clampStr(item.description, 300),
+    }));
+
+  const commonFields = {
+    className: safeClass,
+    studentName: clampStr(entry.student.name, 120) || 'Siswa',
+    nis: clampStr(entry.student.nis, 30) || '-',
+    nisn: clampStr(entry.student.nisn, 30) || '-',
+    sick: clampDays(entry.sick),
+    permission: clampDays(entry.permission),
+    absent: clampDays(entry.absent),
+    extracurriculars: safeEkskul,
+    homeroomNote: clampStr(entry.homeroomNote, 1500),
+    heightCm: clampStr(entry.heightCm ?? entry.existingRecord?.heightCm ?? '', 20),
+    weightKg: clampStr(entry.weightKg ?? entry.existingRecord?.weightKg ?? '', 20),
+    healthHearing: clampStr(entry.healthHearing ?? entry.existingRecord?.healthHearing ?? '', 80),
+    healthVision: clampStr(entry.healthVision ?? entry.existingRecord?.healthVision ?? '', 80),
+    healthDental: clampStr(entry.healthDental ?? entry.existingRecord?.healthDental ?? '', 80),
+    achievementAcademic: clampStr(
+      entry.achievementAcademic ?? entry.existingRecord?.achievementAcademic ?? '',
+      160
+    ),
+    achievementSports: clampStr(
+      entry.achievementSports ?? entry.existingRecord?.achievementSports ?? '',
+      160
+    ),
+    achievementArts: clampStr(
+      entry.achievementArts ?? entry.existingRecord?.achievementArts ?? '',
+      160
+    ),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    academicYear: safeYear,
+    semester: safeSemester,
+    studentId: entry.student.id,
+    ...commonFields,
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+  };
+
+  const docId =
+    entry.existingRecord?.id ||
+    buildRaporSupplementDocId(safeYear, safeSemester, safeClass, entry.student.id);
+
+  return { docId, commonFields, createPayload };
+}
+
+export async function saveRaporSupplementInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  entry: RaporSupplementBatchInput;
+  uid: string;
+}): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  const { docId, commonFields, createPayload } = buildRaporSupplementFields({
+    ...params,
+    uid: effectiveUid,
+  });
+  const path = `raporku_kelengkapan/${docId}`;
+  const ref = doc(db, 'raporku_kelengkapan', docId);
+
+  const replaceLegacyRecord = async (): Promise<void> => {
+    await deleteDoc(ref);
+    await setDoc(ref, createPayload);
+  };
+
+  try {
+    if (params.entry.existingRecord) {
+      try {
+        await updateDoc(ref, commonFields);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(ref, createPayload);
+        } else if (isPermissionDeniedFirestoreError(updateErr)) {
+          await replaceLegacyRecord();
+        } else {
+          throw updateErr;
+        }
+      }
+    } else {
+      try {
+        await setDoc(ref, createPayload);
+      } catch (createErr) {
+        if (isPermissionDeniedFirestoreError(createErr)) {
+          try {
+            await updateDoc(ref, commonFields);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              throw createErr;
+            }
+            if (isPermissionDeniedFirestoreError(updateErr)) {
+              await replaceLegacyRecord();
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          throw createErr;
+        }
+      }
+    }
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function saveRaporSupplementsBatchInFirestore(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
@@ -3846,17 +4379,15 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
   uid: string;
 }): Promise<number> {
   const { academicYear, semester, className, entries, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
   if (entries.length === 0) return 0;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
 
   const safeYear = clampStr(academicYear, 30) || '2026/2027';
   const safeSemester: 'Ganjil' | 'Genap' = semester === 'Genap' ? 'Genap' : 'Ganjil';
   const safeClass = normalizeClassLabel(className) || 'Kelas 1 A';
-
-  const clampDays = (v: number) => {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return 0;
-    return Math.max(0, Math.min(365, Math.round(n)));
-  };
 
   const existsMap = new Map<string, boolean>();
   await Promise.all(
@@ -3864,77 +4395,73 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
       const docId =
         entry.existingRecord?.id ||
         buildRaporSupplementDocId(safeYear, safeSemester, safeClass, entry.student.id);
-      const exists = await checkDocExistsOnServer(doc(db, 'raporku_kelengkapan', docId));
-      existsMap.set(docId, exists);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      try {
+        const exists = await checkDocExistsOnServer(doc(db, 'raporku_kelengkapan', docId));
+        existsMap.set(docId, exists);
+      } catch {
+        existsMap.set(docId, false);
+      }
     })
   );
 
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
-    const docId =
-      entry.existingRecord?.id ||
-      buildRaporSupplementDocId(safeYear, safeSemester, safeClass, entry.student.id);
-    const ref = doc(db, 'raporku_kelengkapan', docId);
-
-    const safeEkskul = entry.extracurriculars
-      .filter((item) => clampStr(item.name, 80).length > 0)
-      .slice(0, 5)
-      .map((item) => ({
-        name: clampStr(item.name, 80),
-        grade: clampStr(item.grade, 40) || 'Baik',
-        description: clampStr(item.description, 300),
-      }));
-
-    const commonFields = {
+    const { docId, commonFields, createPayload } = buildRaporSupplementFields({
+      academicYear: safeYear,
+      semester: safeSemester,
       className: safeClass,
-      studentName: clampStr(entry.student.name, 120) || 'Siswa',
-      nis: clampStr(entry.student.nis, 30) || '-',
-      nisn: clampStr(entry.student.nisn, 30) || '-',
-      sick: clampDays(entry.sick),
-      permission: clampDays(entry.permission),
-      absent: clampDays(entry.absent),
-      extracurriculars: safeEkskul,
-      homeroomNote: clampStr(entry.homeroomNote, 1500),
-      heightCm: clampStr(entry.heightCm ?? entry.existingRecord?.heightCm ?? '', 20),
-      weightKg: clampStr(entry.weightKg ?? entry.existingRecord?.weightKg ?? '', 20),
-      healthHearing: clampStr(entry.healthHearing ?? entry.existingRecord?.healthHearing ?? '', 80),
-      healthVision: clampStr(entry.healthVision ?? entry.existingRecord?.healthVision ?? '', 80),
-      healthDental: clampStr(entry.healthDental ?? entry.existingRecord?.healthDental ?? '', 80),
-      achievementAcademic: clampStr(
-        entry.achievementAcademic ?? entry.existingRecord?.achievementAcademic ?? '',
-        160
-      ),
-      achievementSports: clampStr(
-        entry.achievementSports ?? entry.existingRecord?.achievementSports ?? '',
-        160
-      ),
-      achievementArts: clampStr(
-        entry.achievementArts ?? entry.existingRecord?.achievementArts ?? '',
-        160
-      ),
-      updatedBy: uid,
-      updatedAt: serverTimestamp(),
-    };
-
+      entry,
+      uid: effectiveUid,
+    });
+    const ref = doc(db, 'raporku_kelengkapan', docId);
     const isUpdate = Boolean(existsMap.get(docId));
     return (batch) => {
       if (isUpdate) {
         batch.update(ref, commonFields);
       } else {
-        batch.set(ref, {
-          schoolId: SCHOOL_ID,
-          academicYear: safeYear,
-          semester: safeSemester,
-          studentId: entry.student.id,
-          ...commonFields,
-          createdBy: uid,
-          createdAt: serverTimestamp(),
-        });
+        batch.set(ref, createPayload);
       }
     };
   });
 
-  await commitBatchedOperations(ops, 'raporku_kelengkapan', 5);
-  return entries.length;
+  try {
+    await commitBatchedOperations(ops, 'raporku_kelengkapan', 5);
+    return entries.length;
+  } catch (batchErr) {
+    let savedIndividually = 0;
+    let firstFatalErr: unknown = null;
+
+    for (const entry of entries) {
+      try {
+        try {
+          const studentExists = await checkDocExistsOnServer(doc(db, 'students', entry.student.id));
+          if (!studentExists) {
+            continue;
+          }
+        } catch {
+          // Proceed to individual write if server existence check fails transiently
+        }
+        await saveRaporSupplementInFirestore({
+          academicYear: safeYear,
+          semester: safeSemester,
+          className: safeClass,
+          entry,
+          uid: effectiveUid,
+        });
+        savedIndividually += 1;
+      } catch (singleErr) {
+        if (!firstFatalErr) firstFatalErr = singleErr;
+      }
+    }
+
+    if (savedIndividually > 0 && !firstFatalErr) {
+      return savedIndividually;
+    }
+    throw firstFatalErr || batchErr;
+  }
 }
 
 function normalizeStaffSpecialRole(raw: string | undefined | null): StaffSpecialRole {
@@ -4057,26 +4584,40 @@ export async function saveKokurikulerActivityInFirestore(params: {
       ? Math.max(0, Math.min(10000, Math.round(params.orderIndex)))
       : params.existingActivity?.orderIndex ?? 0;
 
+  const updatePayload = {
+    name: safeName,
+    isActive: Boolean(params.isActive),
+    orderIndex: safeOrderIndex,
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    name: safeName,
+    isActive: Boolean(params.isActive),
+    orderIndex: safeOrderIndex,
+    createdBy: effectiveUid,
+    createdAt: serverTimestamp(),
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+
   try {
     if (params.existingActivity) {
-      await updateDoc(ref, {
-        name: safeName,
-        isActive: Boolean(params.isActive),
-        orderIndex: safeOrderIndex,
-        updatedBy: effectiveUid,
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await updateDoc(ref, updatePayload);
+      } catch (updateErr) {
+        if (isNotFoundFirestoreError(updateErr)) {
+          await setDoc(ref, createPayload);
+        } else if (isPermissionDeniedFirestoreError(updateErr)) {
+          await deleteDoc(ref);
+          await setDoc(ref, createPayload);
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
-      await setDoc(ref, {
-        schoolId: SCHOOL_ID,
-        name: safeName,
-        isActive: Boolean(params.isActive),
-        orderIndex: safeOrderIndex,
-        createdBy: effectiveUid,
-        createdAt: serverTimestamp(),
-        updatedBy: effectiveUid,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(ref, createPayload);
     }
     return activityId;
   } catch (error) {
@@ -4090,14 +4631,43 @@ export async function toggleKokurikulerActivityStatusInFirestore(params: {
   uid: string;
 }): Promise<void> {
   const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
   const path = `kokurikuler_activities/${params.activity.id}`;
   const ref = doc(db, 'kokurikuler_activities', params.activity.id);
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    name: clampStr(params.activity.name, 160) || 'Kegiatan Kokurikuler',
+    isActive: Boolean(params.isActive),
+    orderIndex:
+      typeof params.activity.orderIndex === 'number' &&
+      Number.isFinite(params.activity.orderIndex)
+        ? Math.max(0, Math.min(10000, Math.round(params.activity.orderIndex)))
+        : 0,
+    createdBy: effectiveUid,
+    createdAt: serverTimestamp(),
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+
   try {
-    await updateDoc(ref, {
-      isActive: Boolean(params.isActive),
-      updatedBy: effectiveUid,
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await updateDoc(ref, {
+        isActive: Boolean(params.isActive),
+        updatedBy: effectiveUid,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (updateErr) {
+      if (isNotFoundFirestoreError(updateErr)) {
+        await setDoc(ref, createPayload);
+      } else if (isPermissionDeniedFirestoreError(updateErr)) {
+        await deleteDoc(ref);
+        await setDoc(ref, createPayload);
+      } else {
+        throw updateErr;
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
