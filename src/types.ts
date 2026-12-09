@@ -407,6 +407,10 @@ export interface SchoolSettings {
   principalName: string;
   principalNip: string;
   classList?: ClassName[];
+  logoSekolah?: string;
+  ttdKepsek?: string;
+  ttdKepsekScale?: number;
+  ttdKepsekOffsetY?: number;
 }
 
 export interface HomeroomTeacher {
@@ -740,6 +744,10 @@ export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   semester: 'Ganjil',
   principalName: '',
   principalNip: '',
+  logoSekolah: '',
+  ttdKepsek: '',
+  ttdKepsekScale: 1,
+  ttdKepsekOffsetY: 0,
 };
 
 // ==================== RAPORKU (KURIKULUM MERDEKA SD) ====================
@@ -1292,6 +1300,37 @@ export function findKokurikulerPresetCategory(activityName: string): string | nu
   return null;
 }
 
+export type StatusDimensi = 'hijau' | 'kuning';
+
+export interface ItemDimensi {
+  nama: string;
+  status: StatusDimensi;
+}
+
+export interface KokurikulerClassActivityRef {
+  activityId: string;
+  activityName: string;
+}
+
+export interface KokurikulerActivityAssessment {
+  activityId: string;
+  activityName: string;
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
+}
+
+export interface KokurikulerClassConfig {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  kegiatanAktifKelas: KokurikulerClassActivityRef[];
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
 export interface KokurikulerActivity {
   id: string;
   schoolId: string;
@@ -1317,10 +1356,24 @@ export interface KokurikulerStudentRecord {
   activityName: string;
   strengthenedDimensions: string[];
   needsStrengtheningDimensions: string[];
+  selectedActivities?: KokurikulerClassActivityRef[];
+  activityAssessments?: KokurikulerActivityAssessment[];
+  deskripsiRaporKokurikuler?: string;
   narrative: string;
   createdBy?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
+}
+
+export function buildKokurikulerClassConfigDocId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: ClassName
+): string {
+  return `kokcfg_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kls'
+  ).slice(0, 36)}`.slice(0, 120);
 }
 
 export function buildKokurikulerRecordDocId(
@@ -1336,24 +1389,53 @@ export function buildKokurikulerRecordDocId(
   ).slice(0, 24)}_${stuSafe}`.slice(0, 120);
 }
 
-export function composeKokurikulerNarrative(params: {
-  studentName?: string;
-  activityName: string;
-  strengthenedDimensions: string[];
-  needsStrengtheningDimensions: string[];
+export function susunDeskripsiKokurikuler(params: {
+  namaMurid?: string;
+  kegiatanTerpilih: string[];
+  dimensiList: ItemDimensi[];
 }): string {
-  const activity = params.activityName.trim();
-  const strongList = formatIndonesianPhraseList(params.strengthenedDimensions);
-  const weakList = formatIndonesianPhraseList(params.needsStrengtheningDimensions);
-  const cleanStudent = params.studentName?.trim();
+  const cleanStudent = params.namaMurid?.trim();
   const subjectPrefix = cleanStudent ? `${cleanStudent} mengikuti` : 'Peserta didik mengikuti';
 
+  const cleanActivities = Array.from(
+    new Set(
+      (params.kegiatanTerpilih || [])
+        .map((act) => String(act || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const strongDims = Array.from(
+    new Set(
+      (params.dimensiList || [])
+        .filter((d) => d.status === 'hijau' && d.nama.trim())
+        .map((d) => d.nama.trim())
+    )
+  );
+  const weakDims = Array.from(
+    new Set(
+      (params.dimensiList || [])
+        .filter((d) => d.status === 'kuning' && d.nama.trim())
+        .map((d) => d.nama.trim())
+    )
+  ).filter((d) => !strongDims.includes(d));
+
   const sentences: string[] = [];
-  if (activity) {
-    sentences.push(`${subjectPrefix} kegiatan kokurikuler "${activity}" dengan baik.`);
+  if (cleanActivities.length > 1) {
+    sentences.push(
+      `${subjectPrefix} serangkaian kegiatan kokurikuler yang meliputi ${formatIndonesianPhraseList(
+        cleanActivities
+      )} dengan baik.`
+    );
+  } else if (cleanActivities.length === 1) {
+    sentences.push(
+      `${subjectPrefix} kegiatan kokurikuler "${cleanActivities[0]}" dengan baik.`
+    );
   } else {
     sentences.push(`${subjectPrefix} kegiatan kokurikuler pada semester ini dengan baik.`);
   }
+
+  const strongList = formatIndonesianPhraseList(strongDims);
+  const weakList = formatIndonesianPhraseList(weakDims);
 
   if (strongList && weakList) {
     sentences.push(
@@ -1374,5 +1456,156 @@ export function composeKokurikulerNarrative(params: {
 
   return sentences.join(' ');
 }
+
+export function composeKokurikulerNarrative(params: {
+  studentName?: string;
+  activityName: string;
+  activities?: KokurikulerActivityAssessment[];
+  strengthenedDimensions: string[];
+  needsStrengtheningDimensions: string[];
+}): string {
+  const activityList = Array.isArray(params.activities)
+    ? params.activities
+        .map((a) => String(a?.activityName || '').trim())
+        .filter(Boolean)
+    : [];
+  const fallbackActivity = params.activityName.trim();
+  const kegiatanTerpilih =
+    activityList.length > 0
+      ? activityList
+      : fallbackActivity
+      ? [fallbackActivity]
+      : [];
+
+  const statusMap = new Map<string, StatusDimensi>();
+  (params.strengthenedDimensions || []).forEach((d) => {
+    const clean = String(d || '').trim();
+    if (clean) statusMap.set(clean, 'hijau');
+  });
+  (params.needsStrengtheningDimensions || []).forEach((d) => {
+    const clean = String(d || '').trim();
+    if (clean) statusMap.set(clean, 'kuning');
+  });
+  if (Array.isArray(params.activities)) {
+    params.activities.forEach((act) => {
+      (act.strengthenedDimensions || []).forEach((d) => {
+        const clean = String(d || '').trim();
+        if (clean && statusMap.get(clean) !== 'kuning') {
+          statusMap.set(clean, 'hijau');
+        }
+      });
+      (act.needsStrengtheningDimensions || []).forEach((d) => {
+        const clean = String(d || '').trim();
+        if (clean) statusMap.set(clean, 'kuning');
+      });
+    });
+  }
+
+  const dimensiList: ItemDimensi[] = [];
+  statusMap.forEach((status, nama) => {
+    dimensiList.push({ nama, status });
+  });
+
+  return susunDeskripsiKokurikuler({
+    namaMurid: params.studentName,
+    kegiatanTerpilih,
+    dimensiList,
+  });
+}
+
+export function generateCatatanWaliKelas(params: {
+  namaSiswa: string;
+  nilaiMapel?: Array<{ nama: string; nilai: number }>;
+  kktp?: number;
+  sakit?: number;
+  izin?: number;
+  alpha?: number;
+  totalHariEfektif?: number;
+  prestasi?: string[];
+}): string {
+  const nama = String(params.namaSiswa || '').trim() || 'Peserta didik';
+  const kktp =
+    Number.isFinite(Number(params.kktp)) && Number(params.kktp) > 0
+      ? Math.round(Number(params.kktp))
+      : 75;
+  const nilaiList = (params.nilaiMapel || [])
+    .map((m) => ({ nama: String(m.nama || '').trim(), nilai: Number(m.nilai) }))
+    .filter((m) => m.nama.length > 0 && Number.isFinite(m.nilai));
+
+  const sakit = Math.max(0, Math.round(Number(params.sakit) || 0));
+  const izin = Math.max(0, Math.round(Number(params.izin) || 0));
+  const alpha = Math.max(0, Math.round(Number(params.alpha) || 0));
+  const totalHari =
+    Number.isFinite(Number(params.totalHariEfektif)) && Number(params.totalHariEfektif) > 0
+      ? Math.round(Number(params.totalHariEfektif))
+      : 110;
+  const totalAbsen = sakit + izin + alpha;
+  const persenHadir = Math.max(
+    0,
+    Math.min(100, Math.round(((totalHari - totalAbsen) / totalHari) * 100))
+  );
+
+  const prestasiList = (params.prestasi || [])
+    .map((p) => String(p || '').trim())
+    .filter((p) => p.length > 0 && p !== '-');
+
+  const sentences: string[] = [];
+
+  if (nilaiList.length > 0) {
+    const sorted = [...nilaiList].sort((a, b) => b.nilai - a.nilai);
+    const avg = nilaiList.reduce((acc, m) => acc + m.nilai, 0) / nilaiList.length;
+    const top = sorted[0];
+    const remedial = sorted.filter((m) => m.nilai < kktp).map((m) => m.nama);
+
+    if (remedial.length === 0) {
+      sentences.push(
+        `Selamat kepada ${nama} atas capaian belajar yang tuntas di seluruh mata pelajaran dengan rata-rata nilai ${avg.toFixed(
+          1
+        )}, serta menunjukkan keunggulan menonjol pada mata pelajaran ${top.nama}.`
+      );
+    } else {
+      sentences.push(
+        `${nama} menunjukkan perkembangan belajar yang cukup baik dengan rata-rata ${avg.toFixed(
+          1
+        )} serta menonjol pada mata pelajaran ${top.nama}, namun masih perlu pendampingan dan latihan tambahan pada mata pelajaran ${formatIndonesianPhraseList(
+          remedial.slice(0, 3)
+        )}.`
+      );
+    }
+  } else {
+    sentences.push(
+      `${nama} menunjukkan sikap belajar yang baik dan terus berusaha mengikuti seluruh kegiatan pembelajaran di kelas dengan penuh tanggung jawab.`
+    );
+  }
+
+  if (alpha > 0) {
+    sentences.push(
+      `Dari sisi kedisiplinan, tingkat kehadiran tercatat ${persenHadir}% sehingga kehadiran tanpa keterangan (${alpha} hari) perlu diperbaiki pada semester mendatang.`
+    );
+  } else if (totalAbsen === 0) {
+    sentences.push(
+      `Tingkat kehadiran ${nama} sangat baik (${persenHadir}%) dan konsisten hadir tepat waktu selama pembelajaran berlangsung.`
+    );
+  } else {
+    sentences.push(
+      `Kedisiplinan kehadiran terjaga baik dengan persentase hadir ${persenHadir}% selama ${totalHari} hari efektif.`
+    );
+  }
+
+  if (prestasiList.length > 0) {
+    sentences.push(
+      `Apresiasi tinggi atas capaian ${formatIndonesianPhraseList(
+        prestasiList
+      )}; terus pertahankan semangat berprestasi, kemandirian, dan karakter positif di semester berikutnya.`
+    );
+  } else {
+    sentences.push(
+      `Terus pertahankan semangat belajar, rasa ingin tahu, serta kebiasaan positif agar semakin berprestasi pada semester berikutnya.`
+    );
+  }
+
+  return sentences.join(' ');
+}
+
 
 

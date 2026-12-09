@@ -109,7 +109,8 @@ export function sanitizeToastMessage(rawMessage: string): string {
   const trimmed = String(rawMessage ?? '').trim();
   if (!trimmed) return 'Terjadi kendala saat memproses permintaan.';
 
-  const jsonStart = trimmed.indexOf('{"error":');
+  const jsonMatch = trimmed.match(/\{\s*"(?:error|operationType|path|authInfo)"/);
+  const jsonStart = jsonMatch?.index ?? -1;
   if (jsonStart >= 0) {
     const prefix = trimmed.slice(0, jsonStart).replace(/:\s*$/, '').trim();
     const jsonPart = trimmed.slice(jsonStart);
@@ -122,7 +123,20 @@ export function sanitizeToastMessage(rawMessage: string): string {
       : translated;
   }
 
-  if (trimmed.includes('FirebaseError:') || trimmed.includes('Missing or insufficient permissions')) {
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.includes('firebaseerror:') ||
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('permission-denied') ||
+    lower.includes('client is offline') ||
+    lower.includes('no document to update') ||
+    lower.includes('resource-exhausted') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('deadline-exceeded') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('network-request-failed')
+  ) {
     return formatAppErrorMessage(trimmed, 'Terjadi kendala koneksi atau izin akses data.');
   }
 

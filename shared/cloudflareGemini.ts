@@ -1,12 +1,18 @@
 import {
   buildAssistPrompt,
+  buildCatatanWaliKelasBatchPrompt,
+  buildCatatanWaliKelasPrompt,
   buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
+  sanitizeCatatanWaliKelasBatchOutput,
+  sanitizeCatatanWaliKelasOutput,
   sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput,
   sanitizeModulMarkdown,
+  type CatatanWaliKelasBatchRequestBody,
+  type CatatanWaliKelasRequestBody,
   type KokurikulerBatchNarrativeRequestBody,
   type KokurikulerNarrativeRequestBody,
   type ModulAssistRequestBody,
@@ -19,13 +25,16 @@ export interface CfGeminiEnv {
 
 const MODUL_PRIMARY_MODEL = 'gemini-3.8-flash';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
-const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.8-flash';
+const CATATAN_PRIMARY_MODEL = 'gemini-3.8-flash';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
+const SHORT_TASK_TIMEOUT_MS = 15000;
 
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
+let catatanPrimaryCooldownUntilMs = 0;
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -380,6 +389,8 @@ export function handleHealthRequest(env: CfGeminiEnv): Response {
     hasGeminiKey: Boolean(env.GEMINI_API_KEY?.trim()),
     modulModel: MODUL_PRIMARY_MODEL,
     assistModel: ASSIST_PRIMARY_MODEL,
+    kokurikulerModel: KOKURIKULER_PRIMARY_MODEL,
+    catatanModel: CATATAN_PRIMARY_MODEL,
     fallbackModel: FALLBACK_MODEL,
   });
 }
@@ -695,17 +706,29 @@ export async function handleKokurikulerNarrativeRequest(
     let modelUsed = KOKURIKULER_PRIMARY_MODEL;
 
     if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
-      modelUsed = MODUL_PRIMARY_MODEL;
+      modelUsed = FALLBACK_MODEL;
+      rawText = await generateSingleText(
+        apiKey,
+        FALLBACK_MODEL,
+        promptData.systemInstruction,
+        promptData.userPrompt,
+        'MINIMAL'
+      );
+    } else {
       try {
         rawText = await generateSingleText(
           apiKey,
-          MODUL_PRIMARY_MODEL,
+          KOKURIKULER_PRIMARY_MODEL,
           promptData.systemInstruction,
           promptData.userPrompt,
-          'LOW'
+          'LOW',
+          SHORT_TASK_TIMEOUT_MS
         );
-      } catch (fbErr) {
-        if (!shouldFallbackToLite(fbErr)) throw fbErr;
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
         modelUsed = FALLBACK_MODEL;
         rawText = await generateSingleText(
           apiKey,
@@ -714,41 +737,6 @@ export async function handleKokurikulerNarrativeRequest(
           promptData.userPrompt,
           'MINIMAL'
         );
-      }
-    } else {
-      try {
-        rawText = await generateSingleText(
-          apiKey,
-          KOKURIKULER_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'LOW'
-        );
-      } catch (primaryErr) {
-        if (!shouldFallbackToLite(primaryErr)) {
-          throw primaryErr;
-        }
-        kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
-        modelUsed = MODUL_PRIMARY_MODEL;
-        try {
-          rawText = await generateSingleText(
-            apiKey,
-            MODUL_PRIMARY_MODEL,
-            promptData.systemInstruction,
-            promptData.userPrompt,
-            'LOW'
-          );
-        } catch (fbErr) {
-          if (!shouldFallbackToLite(fbErr)) throw fbErr;
-          modelUsed = FALLBACK_MODEL;
-          rawText = await generateSingleText(
-            apiKey,
-            FALLBACK_MODEL,
-            promptData.systemInstruction,
-            promptData.userPrompt,
-            'MINIMAL'
-          );
-        }
       }
     }
 
@@ -818,19 +806,32 @@ export async function handleKokurikulerBatchNarrativeRequest(
     let modelUsed = KOKURIKULER_PRIMARY_MODEL;
 
     if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
-      modelUsed = MODUL_PRIMARY_MODEL;
+      modelUsed = FALLBACK_MODEL;
+      rawText = await generateSingleText(
+        apiKey,
+        FALLBACK_MODEL,
+        promptData.systemInstruction,
+        promptData.userPrompt,
+        'MINIMAL',
+        undefined,
+        jsonSchema
+      );
+    } else {
       try {
         rawText = await generateSingleText(
           apiKey,
-          MODUL_PRIMARY_MODEL,
+          KOKURIKULER_PRIMARY_MODEL,
           promptData.systemInstruction,
           promptData.userPrompt,
           'LOW',
-          undefined,
+          SHORT_TASK_TIMEOUT_MS,
           jsonSchema
         );
-      } catch (fbErr) {
-        if (!shouldFallbackToLite(fbErr)) throw fbErr;
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
         modelUsed = FALLBACK_MODEL;
         rawText = await generateSingleText(
           apiKey,
@@ -842,47 +843,6 @@ export async function handleKokurikulerBatchNarrativeRequest(
           jsonSchema
         );
       }
-    } else {
-      try {
-        rawText = await generateSingleText(
-          apiKey,
-          KOKURIKULER_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'LOW',
-          undefined,
-          jsonSchema
-        );
-      } catch (primaryErr) {
-        if (!shouldFallbackToLite(primaryErr)) {
-          throw primaryErr;
-        }
-        kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
-        modelUsed = MODUL_PRIMARY_MODEL;
-        try {
-          rawText = await generateSingleText(
-            apiKey,
-            MODUL_PRIMARY_MODEL,
-            promptData.systemInstruction,
-            promptData.userPrompt,
-            'LOW',
-            undefined,
-            jsonSchema
-          );
-        } catch (fbErr) {
-          if (!shouldFallbackToLite(fbErr)) throw fbErr;
-          modelUsed = FALLBACK_MODEL;
-          rawText = await generateSingleText(
-            apiKey,
-            FALLBACK_MODEL,
-            promptData.systemInstruction,
-            promptData.userPrompt,
-            'MINIMAL',
-            undefined,
-            jsonSchema
-          );
-        }
-      }
     }
 
     const allowedIds = new Set(promptData.validStudents.map((s) => s.studentId));
@@ -890,6 +850,200 @@ export async function handleKokurikulerBatchNarrativeRequest(
     if (items.length === 0) {
       return jsonResponse(
         { error: 'Gemini tidak menghasilkan daftar narasi kokurikuler yang valid. Silakan coba lagi.' },
+        502
+      );
+    }
+
+    return jsonResponse({ items, modelUsed });
+  } catch (err) {
+    const { message, statusCode } = formatCfGeminiError(err);
+    return jsonResponse({ error: message }, statusCode);
+  }
+}
+
+export async function handleCatatanWaliKelasRequest(
+  request: Request,
+  env: CfGeminiEnv
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return createCorsPreflightResponse();
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Metode harus POST.' }, 405);
+  }
+
+  let body: CatatanWaliKelasRequestBody;
+  try {
+    body = (await request.json()) as CatatanWaliKelasRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Format data JSON tidak valid.' }, 400);
+  }
+
+  const promptData = buildCatatanWaliKelasPrompt(body);
+  if (promptData.error) {
+    return jsonResponse({ error: promptData.error }, 400);
+  }
+
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          'Konfigurasi GEMINI_API_KEY di Cloudflare belum tersedia. Tambahkan secret GEMINI_API_KEY di Cloudflare Dashboard > Settings > Variables and Secrets.',
+      },
+      500
+    );
+  }
+
+  try {
+    let rawText = '';
+    let modelUsed = CATATAN_PRIMARY_MODEL;
+
+    if (Date.now() < catatanPrimaryCooldownUntilMs) {
+      modelUsed = FALLBACK_MODEL;
+      rawText = await generateSingleText(
+        apiKey,
+        FALLBACK_MODEL,
+        promptData.systemInstruction,
+        promptData.userPrompt,
+        'MINIMAL'
+      );
+    } else {
+      try {
+        rawText = await generateSingleText(
+          apiKey,
+          CATATAN_PRIMARY_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'LOW',
+          SHORT_TASK_TIMEOUT_MS
+        );
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+        modelUsed = FALLBACK_MODEL;
+        rawText = await generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL'
+        );
+      }
+    }
+
+    const note = sanitizeCatatanWaliKelasOutput(rawText);
+    if (!note) {
+      return jsonResponse(
+        { error: 'Gemini tidak menghasilkan teks Catatan Wali Kelas. Silakan coba kembali.' },
+        502
+      );
+    }
+
+    return jsonResponse({ note, modelUsed });
+  } catch (err) {
+    const { message, statusCode } = formatCfGeminiError(err);
+    return jsonResponse({ error: message }, statusCode);
+  }
+}
+
+export async function handleCatatanWaliKelasBatchRequest(
+  request: Request,
+  env: CfGeminiEnv
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return createCorsPreflightResponse();
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Metode harus POST.' }, 405);
+  }
+
+  let body: CatatanWaliKelasBatchRequestBody;
+  try {
+    body = (await request.json()) as CatatanWaliKelasBatchRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Format data JSON tidak valid.' }, 400);
+  }
+
+  const promptData = buildCatatanWaliKelasBatchPrompt(body);
+  if (promptData.error) {
+    return jsonResponse({ error: promptData.error }, 400);
+  }
+
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          'Konfigurasi GEMINI_API_KEY di Cloudflare belum tersedia. Tambahkan secret GEMINI_API_KEY di Cloudflare Dashboard > Settings > Variables and Secrets.',
+      },
+      500
+    );
+  }
+
+  const jsonSchema = {
+    type: 'ARRAY',
+    items: {
+      type: 'OBJECT',
+      properties: {
+        studentId: { type: 'STRING' },
+        note: { type: 'STRING' },
+      },
+      required: ['studentId', 'note'],
+    },
+  };
+
+  try {
+    let rawText = '';
+    let modelUsed = CATATAN_PRIMARY_MODEL;
+
+    if (Date.now() < catatanPrimaryCooldownUntilMs) {
+      modelUsed = FALLBACK_MODEL;
+      rawText = await generateSingleText(
+        apiKey,
+        FALLBACK_MODEL,
+        promptData.systemInstruction,
+        promptData.userPrompt,
+        'MINIMAL',
+        undefined,
+        jsonSchema
+      );
+    } else {
+      try {
+        rawText = await generateSingleText(
+          apiKey,
+          CATATAN_PRIMARY_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'LOW',
+          SHORT_TASK_TIMEOUT_MS,
+          jsonSchema
+        );
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+        modelUsed = FALLBACK_MODEL;
+        rawText = await generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL',
+          undefined,
+          jsonSchema
+        );
+      }
+    }
+
+    const allowedIds = new Set(promptData.validStudents.map((s) => s.studentId));
+    const items = sanitizeCatatanWaliKelasBatchOutput(rawText, allowedIds);
+    if (items.length === 0) {
+      return jsonResponse(
+        { error: 'Gemini tidak menghasilkan daftar Catatan Wali Kelas yang valid. Silakan coba kembali.' },
         502
       );
     }

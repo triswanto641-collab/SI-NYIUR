@@ -4,6 +4,7 @@ import {
   CalendarOff,
   Download,
   HeartPulse,
+  Loader2,
   Lock,
   MessageSquareText,
   Plus,
@@ -33,6 +34,7 @@ import {
   type SchoolSettings,
   type Student,
 } from '../../types';
+import { formatAppErrorMessage } from '../../utils/errorFormatter';
 import {
   downloadRaporFisikTemplateExcel,
   downloadRaporKelengkapanTemplateExcel,
@@ -44,6 +46,10 @@ import {
   parseRaporPrestasiExcelBuffer,
 } from '../../utils/excelRaporParser';
 import { getEffectiveSchoolDaysInMonth } from '../../utils/holidays';
+import {
+  callCatatanWaliKelasApi,
+  callCatatanWaliKelasBatchApi,
+} from '../../utils/modulApi';
 import { useToast } from '../Toast';
 
 interface RaporKelengkapanTabProps {
@@ -126,9 +132,18 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     '',
   ]);
   const [isSaving, setIsSaving] = useState(false);
+  const [generatingCatatanBatch, setGeneratingCatatanBatch] = useState(false);
+  const [generatingCatatanStudentId, setGeneratingCatatanStudentId] = useState<string | null>(null);
 
   const hydratedContextRef = useRef<string>('');
   const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
+  const catatanAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      catatanAbortRef.current?.abort();
+    };
+  }, []);
 
   const savedByStudentId = useMemo(() => {
     const map: Record<string, RaporStudentSupplement> = {};
@@ -237,7 +252,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     return total > 0 ? total : 110;
   }, [academicYear, semester, customHolidays]);
 
-  const buildStudentHomeroomNote = (stu: Student, draft: SupplementDraft): string => {
+  const buildStudentCatatanPayload = (stu: Student, draft: SupplementDraft) => {
     const nilaiMapel = raporGrades
       .filter(
         (g) =>
@@ -251,8 +266,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         nilai: g.score,
       }));
     const rankLabel = academicRankings[stu.id]?.label || '';
-    return generateCatatanWaliKelas({
-      namaSiswa: stu.name,
+    return {
       nilaiMapel,
       kktp: defaultKktp,
       sakit: Math.max(0, Math.round(Number(draft.sick) || 0)),
@@ -263,38 +277,166 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         draft.achievementAcademic.trim() || rankLabel,
         draft.achievementSports.trim(),
         draft.achievementArts.trim(),
-      ],
+      ].filter((item) => item.length > 0 && item !== '-'),
+    };
+  };
+
+  const buildStudentHomeroomNote = (stu: Student, draft: SupplementDraft): string => {
+    const info = buildStudentCatatanPayload(stu, draft);
+    return generateCatatanWaliKelas({
+      namaSiswa: stu.name,
+      nilaiMapel: info.nilaiMapel,
+      kktp: info.kktp,
+      sakit: info.sakit,
+      izin: info.izin,
+      alpha: info.alpha,
+      totalHariEfektif: info.totalHariEfektif,
+      prestasi: info.prestasi,
     });
   };
 
-  const handleGenerateAllCatatan = () => {
-    if (students.length === 0) return;
-    students.forEach((stu) => dirtyStudentIdsRef.current.add(stu.id));
-    setDrafts((prev) => {
-      const next = { ...prev };
-      students.forEach((stu) => {
-        const cur = next[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
-        next[stu.id] = {
-          ...cur,
-          homeroomNote: buildStudentHomeroomNote(stu, cur),
+  const handleGenerateAllCatatan = async () => {
+    if (students.length === 0 || generatingCatatanBatch || generatingCatatanStudentId) return;
+    catatanAbortRef.current?.abort();
+    const controller = new AbortController();
+    catatanAbortRef.current = controller;
+
+    setGeneratingCatatanBatch(true);
+    try {
+      const payloadStudents = students.map((stu) => {
+        const cur = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
+        const info = buildStudentCatatanPayload(stu, cur);
+        return {
+          studentId: stu.id,
+          studentName: stu.name,
+          nilaiMapel: info.nilaiMapel,
+          kktp: info.kktp,
+          sakit: info.sakit,
+          izin: info.izin,
+          alpha: info.alpha,
+          totalHariEfektif: info.totalHariEfektif,
+          prestasi: info.prestasi,
         };
       });
-      return next;
-    });
-    showToast(
-      `Catatan Wali Kelas otomatis dibuat untuk ${students.length} siswa kelas ${activeClass}. Klik "Simpan Semua Data" untuk menyimpan.`,
-      'success'
-    );
+
+      let aiMap = new Map<string, string>();
+      let usedAi = false;
+      let fallbackReason = '';
+
+      try {
+        const res = await callCatatanWaliKelasBatchApi(
+          {
+            className: activeClass,
+            semester,
+            academicYear,
+            kktp: defaultKktp,
+            totalHariEfektif: totalHariEfektifSemester,
+            students: payloadStudents,
+          },
+          controller.signal
+        );
+        aiMap = new Map(res.items.map((item) => [item.studentId, item.note]));
+        usedAi = aiMap.size > 0;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        fallbackReason = formatAppErrorMessage(err, 'Layanan AI sedang sibuk.');
+      }
+
+      if (controller.signal.aborted) return;
+
+      students.forEach((stu) => dirtyStudentIdsRef.current.add(stu.id));
+      setDrafts((prev) => {
+        const next = { ...prev };
+        students.forEach((stu) => {
+          const cur = next[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
+          const aiNote = aiMap.get(stu.id)?.trim();
+          next[stu.id] = {
+            ...cur,
+            homeroomNote: aiNote || buildStudentHomeroomNote(stu, cur),
+          };
+        });
+        return next;
+      });
+
+      if (usedAi) {
+        showToast(
+          `Catatan Wali Kelas AI (Gemini 3.8 Flash) berhasil disusun untuk ${students.length} siswa kelas ${activeClass}. Klik "Simpan Semua Data" untuk menyimpan.`,
+          'success'
+        );
+      } else {
+        showToast(
+          `${fallbackReason} Catatan disusun menggunakan template otomatis bawaan untuk ${students.length} siswa kelas ${activeClass}.`,
+          'info'
+        );
+      }
+    } finally {
+      if (catatanAbortRef.current === controller) {
+        catatanAbortRef.current = null;
+      }
+      setGeneratingCatatanBatch(false);
+    }
   };
 
-  const handleGenerateSingleCatatan = (stu: Student) => {
-    const cur = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
-    const generated = buildStudentHomeroomNote(stu, cur);
-    updateDraft(stu.id, (p) => ({
-      ...p,
-      homeroomNote: generated,
-    }));
-    showToast(`Catatan otomatis untuk ${stu.name} diperbarui.`, 'success');
+  const handleGenerateSingleCatatan = async (stu: Student) => {
+    if (generatingCatatanBatch || generatingCatatanStudentId) return;
+    catatanAbortRef.current?.abort();
+    const controller = new AbortController();
+    catatanAbortRef.current = controller;
+
+    setGeneratingCatatanStudentId(stu.id);
+    try {
+      const cur = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
+      const info = buildStudentCatatanPayload(stu, cur);
+      let generated = '';
+      let usedAi = false;
+
+      try {
+        const res = await callCatatanWaliKelasApi(
+          {
+            studentName: stu.name,
+            className: activeClass,
+            semester,
+            academicYear,
+            nilaiMapel: info.nilaiMapel,
+            kktp: info.kktp,
+            sakit: info.sakit,
+            izin: info.izin,
+            alpha: info.alpha,
+            totalHariEfektif: info.totalHariEfektif,
+            prestasi: info.prestasi,
+          },
+          controller.signal
+        );
+        generated = res.note.trim();
+        usedAi = Boolean(generated);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        generated = '';
+      }
+
+      if (controller.signal.aborted) return;
+
+      const finalNote = generated || buildStudentHomeroomNote(stu, cur);
+      updateDraft(stu.id, (p) => ({
+        ...p,
+        homeroomNote: finalNote,
+      }));
+      showToast(
+        usedAi
+          ? `Catatan Wali Kelas AI (Gemini 3.8 Flash) untuk ${stu.name} diperbarui.`
+          : `Catatan otomatis bawaan untuk ${stu.name} diperbarui.`,
+        usedAi ? 'success' : 'info'
+      );
+    } finally {
+      if (catatanAbortRef.current === controller) {
+        catatanAbortRef.current = null;
+      }
+      setGeneratingCatatanStudentId(null);
+    }
   };
 
   const handleSyncFromDailyAttendance = () => {
@@ -714,8 +856,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal membaca file Excel.';
-      showToast(msg, 'error');
+      showToast(formatAppErrorMessage(err, 'Gagal membaca file Excel.'), 'error');
     }
   };
 
@@ -770,7 +911,10 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       );
     } catch (err) {
       console.error('Save RaporKu supplements error:', err);
-      showToast('Gagal menyimpan Kelengkapan Rapor. Silakan coba lagi.', 'error');
+      showToast(
+        formatAppErrorMessage(err, 'Gagal menyimpan Kelengkapan Rapor. Silakan coba lagi.'),
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
@@ -1456,11 +1600,20 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             {students.length > 0 && (
               <button
                 type="button"
+                disabled={generatingCatatanBatch || Boolean(generatingCatatanStudentId)}
                 onClick={handleGenerateAllCatatan}
-                className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100"
+                className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Generate Otomatis Semua Siswa</span>
+                {generatingCatatanBatch ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                )}
+                <span>
+                  {generatingCatatanBatch
+                    ? 'Menyusun Catatan AI...'
+                    : 'Generate Otomatis Semua Siswa (AI)'}
+                </span>
               </button>
             )}
           </div>
@@ -1483,6 +1636,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {students.map((stu, idx) => {
                     const d = drafts[stu.id] || makeDefaultDraft();
+                    const isGeneratingThis = generatingCatatanStudentId === stu.id;
                     return (
                       <tr key={stu.id} className="align-top hover:bg-slate-50/60">
                         <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
@@ -1510,11 +1664,18 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                             <div className="flex justify-end">
                               <button
                                 type="button"
+                                disabled={generatingCatatanBatch || Boolean(generatingCatatanStudentId)}
                                 onClick={() => handleGenerateSingleCatatan(stu)}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
                               >
-                                <Sparkles className="h-3 w-3" />
-                                <span>Buat Otomatis</span>
+                                {isGeneratingThis ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="h-3 w-3" />
+                                )}
+                                <span>
+                                  {isGeneratingThis ? 'Menyusun...' : 'Buat Otomatis (AI)'}
+                                </span>
                               </button>
                             </div>
                           </div>

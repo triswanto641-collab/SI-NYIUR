@@ -8,12 +8,15 @@ import {
   type AppConfig,
 } from '../types';
 
+import { formatAppErrorMessage } from '../utils/errorFormatter';
+
 export interface NetlifySyncResult {
   syncedToFirestore: boolean;
   webhookTriggered: boolean;
   projectUrl: string;
   siNyiurWebUrl: string;
   syncedAtIso: string;
+  errorMessage?: string;
 }
 
 export function isValidHttpsUrl(url: string): boolean {
@@ -139,7 +142,16 @@ export async function syncMenuChangeToNetlify(params: {
 
   try {
     if (hasExistingAppConfig) {
-      await updateDoc(ref, payload);
+      try {
+        await updateDoc(ref, payload);
+      } catch (updateErr) {
+        const msg = updateErr instanceof Error ? updateErr.message.toLowerCase() : String(updateErr).toLowerCase();
+        if (msg.includes('not-found') || msg.includes('no document to update')) {
+          await setDoc(ref, payload);
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
       await setDoc(ref, payload);
     }
@@ -158,6 +170,7 @@ export async function syncMenuChangeToNetlify(params: {
       projectUrl,
       siNyiurWebUrl,
       syncedAtIso,
+      errorMessage: formatAppErrorMessage(err, 'Gagal menyinkronkan konfigurasi ke Cloud Firestore.'),
     };
   }
 }

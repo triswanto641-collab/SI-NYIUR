@@ -1,5 +1,7 @@
 import {
   createCorsPreflightResponse,
+  handleCatatanWaliKelasBatchRequest,
+  handleCatatanWaliKelasRequest,
   handleGenerateModulRequest,
   handleHealthRequest,
   handleKokurikulerBatchNarrativeRequest,
@@ -41,7 +43,29 @@ export default {
       if (pathname === '/api/kokurikuler-narrative-batch') {
         return handleKokurikulerBatchNarrativeRequest(request, env);
       }
+      if (pathname === '/api/catatan-wali-kelas') {
+        return handleCatatanWaliKelasRequest(request, env);
+      }
+      if (pathname === '/api/catatan-wali-kelas-batch') {
+        return handleCatatanWaliKelasBatchRequest(request, env);
+      }
       return jsonResponse({ error: 'Endpoint API tidak ditemukan.' }, 404);
+    }
+
+    if (pathname === '/version.json') {
+      const assetResponse = await env.ASSETS.fetch(request);
+      if (assetResponse.ok) {
+        const headers = new Headers(assetResponse.headers);
+        headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        headers.set('Pragma', 'no-cache');
+        headers.set('Expires', '0');
+        return new Response(assetResponse.body, {
+          status: assetResponse.status,
+          statusText: assetResponse.statusText,
+          headers,
+        });
+      }
+      return assetResponse;
     }
 
     return env.ASSETS.fetch(request);

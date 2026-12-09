@@ -66,6 +66,7 @@ import {
   type TeacherItem,
   type UserProfile,
 } from '../types';
+import { formatAppErrorMessage } from '../utils/errorFormatter';
 import { formatIndonesianDateWithDay, getHolidaysForYear } from '../utils/holidays';
 import { compressSchoolMediaImage, getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
@@ -348,6 +349,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         eventSummary: 'Perubahan konfigurasi & label menu',
         uid,
       });
+      if (!res.syncedToFirestore) {
+        showToast(
+          res.errorMessage || 'Sinkronisasi konfigurasi ke Cloud Firestore tertunda. Periksa koneksi atau izin admin.',
+          'error'
+        );
+        return;
+      }
       showToast(
         res.webhookTriggered
           ? 'Perubahan menu tersimpan, tersinkron real-time, dan memicu deploy Cloudflare & Web SI-NYIUR.'
@@ -356,7 +364,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? `Gagal menyimpan konfigurasi: ${err.message}` : 'Gagal menyimpan konfigurasi menu.',
+        formatAppErrorMessage(err, 'Gagal menyimpan konfigurasi menu.'),
         'error'
       );
     } finally {
@@ -375,6 +383,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         uid,
         bumpReloadToken: true,
       });
+      if (!res.syncedToFirestore) {
+        showToast(
+          res.errorMessage || 'Gagal mengirim sinyal muat ulang ke Cloud Firestore.',
+          'error'
+        );
+        return;
+      }
       showToast(
         res.webhookTriggered
           ? 'Sinyal muat ulang dikirim ke semua perangkat & deploy webhook Cloudflare / Web SI-NYIUR dipicu.'
@@ -383,7 +398,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? `Gagal mengirim sinyal muat ulang: ${err.message}` : 'Gagal mengirim sinyal muat ulang global.',
+        formatAppErrorMessage(err, 'Gagal mengirim sinyal muat ulang global.'),
         'error'
       );
     } finally {
@@ -411,6 +426,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         eventSummary: 'Sinkronisasi manual ke Cloudflare & Web SI-NYIUR',
         uid,
       });
+      if (!res.syncedToFirestore) {
+        showToast(
+          res.errorMessage || 'Gagal menyinkronkan konfigurasi ke Cloud Firestore.',
+          'error'
+        );
+        return;
+      }
       showToast(
         res.webhookTriggered
           ? 'Koneksi & webhook Cloudflare / Web SI-NYIUR berhasil dipicu!'
@@ -419,7 +441,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? `Gagal menyinkronkan ke Cloudflare: ${err.message}` : 'Gagal menyinkronkan konfigurasi.',
+        formatAppErrorMessage(err, 'Gagal menyinkronkan konfigurasi ke Cloudflare.'),
         'error'
       );
     } finally {
