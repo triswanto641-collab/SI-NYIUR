@@ -962,13 +962,16 @@ async function createApp() {
       }
 
       console.log('[server] dist/index.html not found; running one-time production build...');
+      const existingNodeOpts = process.env.NODE_OPTIONS || '';
       const child = spawn(process.execPath, [viteBin, 'build'], {
         cwd: __dirname,
         stdio: 'inherit',
         env: {
           ...process.env,
           NODE_ENV: 'production',
-          NODE_OPTIONS: '--max-old-space-size=256',
+          NODE_OPTIONS: existingNodeOpts.includes('--max-old-space-size')
+            ? existingNodeOpts
+            : `${existingNodeOpts} --max-old-space-size=512`.trim(),
         },
       });
       child.on('error', (err) => {
@@ -1034,7 +1037,18 @@ async function createApp() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
+  let cliPort = 0;
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === '--port' && i + 1 < process.argv.length) {
+      const parsed = Number(process.argv[i + 1]);
+      if (Number.isFinite(parsed) && parsed > 0) cliPort = parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isFinite(parsed) && parsed > 0) cliPort = parsed;
+    }
+  }
+  const port = cliPort || Number(process.env.PORT) || 3000;
   const server = app.listen(port, '0.0.0.0', () => {
     console.log(`SI-NYIUR server listening on http://0.0.0.0:${port}`);
     if (!isDev && !fs.existsSync(indexHtmlPath)) {
@@ -1053,6 +1067,7 @@ async function createApp() {
     server.close(() => {
       process.exit(0);
     });
+    server.closeAllConnections?.();
     setTimeout(() => process.exit(0), 5000).unref();
   };
 

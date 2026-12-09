@@ -14,7 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   ADMIN_EMAIL,
   buildPromotionRecordId,
@@ -104,6 +104,16 @@ function isNotFoundFirestoreError(error: unknown): boolean {
     msg.includes('no document to update') ||
     msg.includes('not_found') ||
     msg.includes('not-found')
+  );
+}
+
+function isPermissionDeniedFirestoreError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code || '';
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    msg.includes('permission-denied') ||
+    msg.includes('missing or insufficient permissions')
   );
 }
 
@@ -4030,6 +4040,10 @@ export async function saveKokurikulerActivityInFirestore(params: {
   existingActivity?: KokurikulerActivity;
   uid: string;
 }): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
   const safeName = clampStr(params.name, 160);
   if (!safeName) {
     throw new Error('Nama kegiatan kokurikuler wajib diisi.');
@@ -4049,7 +4063,7 @@ export async function saveKokurikulerActivityInFirestore(params: {
         name: safeName,
         isActive: Boolean(params.isActive),
         orderIndex: safeOrderIndex,
-        updatedBy: params.uid,
+        updatedBy: effectiveUid,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -4058,9 +4072,9 @@ export async function saveKokurikulerActivityInFirestore(params: {
         name: safeName,
         isActive: Boolean(params.isActive),
         orderIndex: safeOrderIndex,
-        createdBy: params.uid,
+        createdBy: effectiveUid,
         createdAt: serverTimestamp(),
-        updatedBy: params.uid,
+        updatedBy: effectiveUid,
         updatedAt: serverTimestamp(),
       });
     }
@@ -4075,12 +4089,13 @@ export async function toggleKokurikulerActivityStatusInFirestore(params: {
   isActive: boolean;
   uid: string;
 }): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const path = `kokurikuler_activities/${params.activity.id}`;
   const ref = doc(db, 'kokurikuler_activities', params.activity.id);
   try {
     await updateDoc(ref, {
       isActive: Boolean(params.isActive),
-      updatedBy: params.uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -4151,7 +4166,8 @@ export async function saveKokurikulerClassConfigInFirestore(params: {
   existingConfig?: KokurikulerClassConfig;
   uid: string;
 }): Promise<string> {
-  if (!params.uid) {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
     throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
   }
   const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
@@ -4167,7 +4183,7 @@ export async function saveKokurikulerClassConfigInFirestore(params: {
 
   const updatePayload = {
     kegiatanAktifKelas: safeActivities,
-    updatedBy: params.uid,
+    updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
   const createPayload = {
@@ -4176,26 +4192,51 @@ export async function saveKokurikulerClassConfigInFirestore(params: {
     semester: safeSemester,
     className: safeClass,
     kegiatanAktifKelas: safeActivities,
-    createdBy: params.uid,
+    createdBy: effectiveUid,
     createdAt: serverTimestamp(),
-    updatedBy: params.uid,
+    updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
 
+  const replaceLegacyConfig = async (): Promise<void> => {
+    await deleteDoc(ref);
+    await setDoc(ref, createPayload);
+  };
+
   try {
-    const shouldUpdate = await checkDocExistsOnServer(ref);
-    if (shouldUpdate) {
+    if (params.existingConfig) {
       try {
         await updateDoc(ref, updatePayload);
       } catch (updateErr) {
         if (isNotFoundFirestoreError(updateErr)) {
           await setDoc(ref, createPayload);
+        } else if (isPermissionDeniedFirestoreError(updateErr)) {
+          await replaceLegacyConfig();
         } else {
           throw updateErr;
         }
       }
     } else {
-      await setDoc(ref, createPayload);
+      try {
+        await setDoc(ref, createPayload);
+      } catch (createErr) {
+        if (isPermissionDeniedFirestoreError(createErr)) {
+          try {
+            await updateDoc(ref, updatePayload);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              throw createErr;
+            }
+            if (isPermissionDeniedFirestoreError(updateErr)) {
+              await replaceLegacyConfig();
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          throw createErr;
+        }
+      }
     }
     return docId;
   } catch (error) {
@@ -4219,7 +4260,8 @@ export async function saveKokurikulerRecordInFirestore(params: {
   existingRecord?: KokurikulerStudentRecord;
   uid: string;
 }): Promise<string> {
-  if (!params.uid) {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
     throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
   }
   const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
@@ -4256,7 +4298,7 @@ export async function saveKokurikulerRecordInFirestore(params: {
     activityAssessments: safeAssessments,
     deskripsiRaporKokurikuler: safeUnifiedDesc,
     narrative: safeNarrative,
-    updatedBy: params.uid,
+    updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
   const createPayload = {
@@ -4265,24 +4307,49 @@ export async function saveKokurikulerRecordInFirestore(params: {
     semester: safeSemester,
     studentId: params.student.id,
     ...commonFields,
-    createdBy: params.uid,
+    createdBy: effectiveUid,
     createdAt: serverTimestamp(),
   };
 
+  const replaceLegacyRecord = async (): Promise<void> => {
+    await deleteDoc(ref);
+    await setDoc(ref, createPayload);
+  };
+
   try {
-    const shouldUpdate = await checkDocExistsOnServer(ref);
-    if (shouldUpdate) {
+    if (params.existingRecord) {
       try {
         await updateDoc(ref, commonFields);
       } catch (updateErr) {
         if (isNotFoundFirestoreError(updateErr)) {
           await setDoc(ref, createPayload);
+        } else if (isPermissionDeniedFirestoreError(updateErr)) {
+          await replaceLegacyRecord();
         } else {
           throw updateErr;
         }
       }
     } else {
-      await setDoc(ref, createPayload);
+      try {
+        await setDoc(ref, createPayload);
+      } catch (createErr) {
+        if (isPermissionDeniedFirestoreError(createErr)) {
+          try {
+            await updateDoc(ref, commonFields);
+          } catch (updateErr) {
+            if (isNotFoundFirestoreError(updateErr)) {
+              throw createErr;
+            }
+            if (isPermissionDeniedFirestoreError(updateErr)) {
+              await replaceLegacyRecord();
+            } else {
+              throw updateErr;
+            }
+          }
+        } else {
+          throw createErr;
+        }
+      }
     }
     return docId;
   } catch (error) {
@@ -4320,8 +4387,9 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
   uid: string;
 }): Promise<number> {
   const { academicYear, semester, className, entries, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
   if (entries.length === 0) return 0;
-  if (!uid) {
+  if (!effectiveUid) {
     throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
   }
 
@@ -4330,19 +4398,23 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
   const safeClass = normalizeClassLabel(className) || 'Kelas 1 A';
 
   const existsMap = new Map<string, boolean>();
-  try {
-    await Promise.all(
-      entries.map(async (entry) => {
-        const docId =
-          entry.existingRecord?.id ||
-          buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
+  await Promise.all(
+    entries.map(async (entry) => {
+      const docId =
+        entry.existingRecord?.id ||
+        buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      try {
         const exists = await checkDocExistsOnServer(doc(db, 'kokurikuler_records', docId));
         existsMap.set(docId, exists);
-      })
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, 'kokurikuler_records');
-  }
+      } catch {
+        existsMap.set(docId, false);
+      }
+    })
+  );
 
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
     const docId =
@@ -4375,7 +4447,7 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
       activityAssessments: safeAssessments,
       deskripsiRaporKokurikuler: safeUnifiedDesc,
       narrative: safeNarrative,
-      updatedBy: uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     };
 
@@ -4390,7 +4462,7 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
           semester: safeSemester,
           studentId: entry.student.id,
           ...commonFields,
-          createdBy: uid,
+          createdBy: effectiveUid,
           createdAt: serverTimestamp(),
         });
       }
@@ -4401,17 +4473,21 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
     await commitBatchedOperations(ops, 'kokurikuler_records', 5);
     return entries.length;
   } catch (batchErr) {
-    // Recover gracefully if one student was deleted or a single doc raced between check and write
+    // Recover gracefully if one student was deleted or a single doc raced / had legacy schema
     let savedIndividually = 0;
     let firstFatalErr: unknown = null;
 
     for (const entry of entries) {
       try {
-        const studentExists = await checkDocExistsOnServer(
-          doc(db, 'students', entry.student.id)
-        );
-        if (!studentExists) {
-          continue;
+        try {
+          const studentExists = await checkDocExistsOnServer(
+            doc(db, 'students', entry.student.id)
+          );
+          if (!studentExists) {
+            continue;
+          }
+        } catch {
+          // Proceed to individual write if server existence check fails transiently
         }
         await saveKokurikulerRecordInFirestore({
           academicYear: safeYear,
@@ -4427,7 +4503,7 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
           deskripsiRaporKokurikuler: entry.deskripsiRaporKokurikuler,
           narrative: entry.narrative,
           existingRecord: entry.existingRecord,
-          uid,
+          uid: effectiveUid,
         });
         savedIndividually += 1;
       } catch (singleErr) {

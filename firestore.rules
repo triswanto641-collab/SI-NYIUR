@@ -33,7 +33,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email.lower() == 'triswanto641@admin.sd.belajar.id';
+      return isVerified()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'triswanto641@admin.sd.belajar.id';
     }
 
     function isAdmin() {
@@ -1890,7 +1893,11 @@ service cloud.firestore {
         )
         && exists(/databases/$(database)/documents/students/$(incoming().studentId));
 
-      allow delete: if isValidId(recordId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(recordId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
     }
 
     // 31. Kokurikuler Per-Class Active Activities Configuration
@@ -1924,7 +1931,11 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isValidId(configId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(configId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
     }
   }
 }
