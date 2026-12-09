@@ -26,7 +26,6 @@ import {
   formatIndonesianDate,
   getLocalDateISO,
   getNextClassDefault,
-  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type Model8355Entry,
@@ -35,7 +34,9 @@ import {
   type SchoolSettings,
   type Student,
 } from '../types';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
+import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { SignatureBlock } from './SignatureBlock';
 import { useToast } from './Toast';
@@ -782,7 +783,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
       <div id="rekap-kenaikan-print-area" className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
         {/* Print Header */}
         <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
-          <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+          <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
           <div>
             <h2 className="text-base font-bold uppercase text-slate-900">
               REKAPITULASI SISWA NAIK KELAS &amp; TIDAK NAIK KELAS
@@ -1097,7 +1098,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
                   {settings.city || 'Tempat'}, {formatIndonesianDate(todayIso)}
                 </p>
                 <p className="font-medium">Kepala Sekolah</p>
-                <div className="h-16" />
+                <PrincipalSignatureImage settings={settings} align="left" />
                 <p className="font-bold underline decoration-slate-400 underline-offset-4">
                   {settings.principalName || '........................................'}
                 </p>

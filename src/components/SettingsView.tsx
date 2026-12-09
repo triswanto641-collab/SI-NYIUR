@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  ImagePlus,
   KeyRound,
   Layers,
   Link2,
@@ -13,10 +14,12 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -48,7 +51,6 @@ import {
   getLocalDateISO,
   normalizeClassLabel,
   resolveAccountSpecialRole,
-  SCHOOL_LOGO_URL,
   SI_NYIUR_WEB_URL,
   type AppConfig,
   type AttendanceRecord,
@@ -65,7 +67,9 @@ import {
   type UserProfile,
 } from '../types';
 import { formatIndonesianDateWithDay, getHolidaysForYear } from '../utils/holidays';
+import { compressSchoolMediaImage, getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
+import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { useToast } from './Toast';
 
 type SettingsSectionTab = 'all' | 'school' | 'accounts' | 'holidays' | 'menus';
@@ -867,7 +871,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center gap-3.5">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-1">
                 <img
-                  src={SCHOOL_LOGO_URL}
+                  src={getSchoolLogoSrc(formSettings)}
                   alt="Logo Resmi Sekolah"
                   className="h-full w-full object-contain"
                 />
@@ -1016,6 +1020,222 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 placeholder="Contoh: 196805121994031004"
                 className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600"
               />
+            </div>
+          </div>
+
+          {/* Upload Logo Sekolah & TTD Kepala Sekolah Bercap */}
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-navy-900">
+                  Media Resmi Sekolah: Logo &amp; Tanda Tangan Kepala Sekolah Bercap
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Unggah gambar PNG transparan (atau JPG/WebP). Logo &amp; TTD bercap akan tampil otomatis pada seluruh kop dokumen, pratinjau cetak, Word, dan PDF Rapor/Rekap/Surat.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* Upload Logo Sekolah */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">Upload Logo Sekolah</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Menggantikan logo kop surat &amp; laporan seluruh akun (halaman login tetap menggunakan logo bawaan).
+                    </p>
+                  </div>
+                  {formSettings.logoSekolah && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormSettings((p) => ({ ...p, logoSekolah: '' }));
+                        showToast('Logo sekolah direset ke bawaan. Klik "Simpan Pengaturan" untuk menerapkan.', 'info');
+                      }}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reset Default</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
+                    <img
+                      src={getSchoolLogoSrc(formSettings)}
+                      alt="Pratinjau Logo Sekolah"
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <label
+                      htmlFor="upload-school-logo"
+                      className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                        isAdmin
+                          ? 'border-navy-700 bg-navy-900 text-white hover:bg-navy-800'
+                          : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{formSettings.logoSekolah ? 'Ganti Logo Sekolah' : 'Pilih File Logo'}</span>
+                    </label>
+                    <input
+                      id="upload-school-logo"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={!isAdmin}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file || !isAdmin) return;
+                        try {
+                          const { dataUrl } = await compressSchoolMediaImage(file, {
+                            maxWidth: 420,
+                            maxHeight: 420,
+                            maxDataUrlLength: 220_000,
+                            preserveTransparency: true,
+                          });
+                          setFormSettings((p) => ({ ...p, logoSekolah: dataUrl }));
+                          showToast('Logo sekolah siap. Klik "Simpan Pengaturan" untuk menyimpan permanen.', 'success');
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Gagal memproses gambar logo sekolah.',
+                            'error'
+                          );
+                        }
+                      }}
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Status: <strong className="text-slate-700">{formSettings.logoSekolah ? 'Logo Kustom Aktif' : 'Logo Bawaan Sistem'}</strong> · Format PNG/JPG/WebP.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Upload TTD Kepala Sekolah Bercap */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">Upload TTD Kepala Sekolah Bercap</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Otomatis menggunakan efek menyatu kertas (<code className="font-mono">multiply</code>) pada cetak dokumen &amp; PDF.
+                    </p>
+                  </div>
+                  {formSettings.ttdKepsek && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormSettings((p) => ({
+                          ...p,
+                          ttdKepsek: '',
+                          ttdKepsekScale: 1,
+                          ttdKepsekOffsetY: 0,
+                        }));
+                        showToast('TTD Kepala Sekolah dihapus. Klik "Simpan Pengaturan" untuk menerapkan.', 'info');
+                      }}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Hapus TTD</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <div className="flex min-h-[104px] w-full sm:w-52 shrink-0 flex-col items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-center shadow-xs">
+                    <p className="text-[10px] font-medium text-slate-500">Mengetahui, Kepala Sekolah</p>
+                    <PrincipalSignatureImage settings={formSettings} align="center" heightClass="h-14" />
+                    <p className="w-full truncate text-[10px] font-bold underline decoration-slate-400 underline-offset-2 text-slate-800">
+                      {formSettings.principalName || 'Nama Kepala Sekolah'}
+                    </p>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <label
+                      htmlFor="upload-ttd-kepsek"
+                      className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                        isAdmin
+                          ? 'border-navy-700 bg-navy-900 text-white hover:bg-navy-800'
+                          : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                      }`}
+                    >
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      <span>{formSettings.ttdKepsek ? 'Ganti Gambar TTD & Cap' : 'Pilih Gambar TTD & Cap'}</span>
+                    </label>
+                    <input
+                      id="upload-ttd-kepsek"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={!isAdmin}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file || !isAdmin) return;
+                        try {
+                          const { dataUrl } = await compressSchoolMediaImage(file, {
+                            maxWidth: 560,
+                            maxHeight: 320,
+                            maxDataUrlLength: 220_000,
+                            preserveTransparency: true,
+                          });
+                          setFormSettings((p) => ({ ...p, ttdKepsek: dataUrl }));
+                          showToast('TTD Kepala Sekolah siap. Atur ukuran bila perlu lalu klik "Simpan Pengaturan".', 'success');
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Gagal memproses gambar TTD Kepala Sekolah.',
+                            'error'
+                          );
+                        }
+                      }}
+                    />
+
+                    {formSettings.ttdKepsek && (
+                      <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Skala ({(formSettings.ttdKepsekScale ?? 1).toFixed(2)}x)
+                          <input
+                            type="range"
+                            min={0.6}
+                            max={1.6}
+                            step={0.05}
+                            disabled={!isAdmin}
+                            value={formSettings.ttdKepsekScale ?? 1}
+                            onChange={(e) =>
+                              setFormSettings((p) => ({
+                                ...p,
+                                ttdKepsekScale: Number(e.target.value),
+                              }))
+                            }
+                            className="mt-1 block w-full accent-navy-900"
+                          />
+                        </label>
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Posisi Vertikal ({formSettings.ttdKepsekOffsetY ?? 0}px)
+                          <input
+                            type="range"
+                            min={-20}
+                            max={20}
+                            step={1}
+                            disabled={!isAdmin}
+                            value={formSettings.ttdKepsekOffsetY ?? 0}
+                            onChange={(e) =>
+                              setFormSettings((p) => ({
+                                ...p,
+                                ttdKepsekOffsetY: Number(e.target.value),
+                              }))
+                            }
+                            className="mt-1 block w-full accent-navy-900"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>

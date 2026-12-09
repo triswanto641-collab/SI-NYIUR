@@ -19,7 +19,6 @@ import {
   DEFAULT_SCHOOL_SETTINGS,
   formatIndonesianDate,
   getLocalDateISO,
-  SCHOOL_LOGO_URL,
   type ModulArchiveItem,
   type SchoolSettings,
   type TeacherItem,
@@ -37,6 +36,7 @@ import { ModulPreviewPanel } from './ModulPreviewPanel';
 import { useToast } from './Toast';
 import { getCandidateApiUrls } from '../utils/modulApi';
 import { sanitizeModulMarkdown } from '../utils/modulPrompts';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
 
 const STORAGE_KEY = 'modul_ajar_sd_draft_v1';
 const MODUL_DAILY_QUOTA = 5;
@@ -881,7 +881,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-10 w-10 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 shadow-xs">
               <img
-                src={SCHOOL_LOGO_URL}
+                src={getSchoolLogoSrc(settings)}
                 alt="Logo Sekolah"
                 className="h-full w-full object-contain"
               />
@@ -971,6 +971,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
               isGenerating={isGenerating}
               errorMessage={apiError}
               formData={formData}
+              settings={settings}
               onUseSampleData={handleUseSampleData}
               onArchiveModul={handleArchiveModul}
               isArchiving={isArchiving}

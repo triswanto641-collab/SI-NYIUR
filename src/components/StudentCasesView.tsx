@@ -21,7 +21,6 @@ import {
   CLASS_LIST,
   formatIndonesianDate,
   getLocalDateISO,
-  SCHOOL_LOGO_URL,
   type ClassName,
   type Model8355Entry,
   type SchoolSettings,
@@ -30,7 +29,9 @@ import {
   type TeacherItem,
 } from '../types';
 import { formatIndonesianDateWithDay } from '../utils/holidays';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
+import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { useToast } from './Toast';
 
@@ -476,7 +477,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
       {/* Print-Only Official School Header */}
       <div className="print-only mb-4 border-b-2 border-slate-900 pb-3">
         <div className="flex items-center gap-4">
-          <img src={SCHOOL_LOGO_URL} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
+          <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
           <div className="flex-1 text-center">
             <h2 className="text-base font-bold uppercase tracking-wide text-slate-900">
               {settings.schoolName}
@@ -961,7 +962,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
             {settings.city}, {formatIndonesianDate(getLocalDateISO())}
           </p>
           <p className="mt-0.5 font-semibold">Kepala Sekolah,</p>
-          <div className="h-16" />
+          <PrincipalSignatureImage settings={settings} align="center" />
           <p className="font-bold underline">{settings.principalName || '_________________________'}</p>
           <p>NIP. {settings.principalNip || '-'}</p>
         </div>

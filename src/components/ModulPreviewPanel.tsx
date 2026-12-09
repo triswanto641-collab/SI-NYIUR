@@ -14,10 +14,12 @@ import {
   Printer,
   Wand2,
 } from 'lucide-react';
-import { SCHOOL_LOGO_URL } from '../types';
+import type { SchoolSettings } from '../types';
 import { type ModulFormData } from '../types/modul';
 import { callModulAssist } from '../utils/modulApi';
 import { sanitizeModulMarkdown } from '../utils/modulPrompts';
+import { getSchoolLogoSrc, loadSchoolLogoDataUrl } from '../utils/schoolMedia';
+import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { useToast } from './Toast';
 
@@ -27,6 +29,7 @@ interface ModulPreviewPanelProps {
   isGenerating: boolean;
   errorMessage: string | null;
   formData: ModulFormData;
+  settings?: SchoolSettings;
   onUseSampleData: () => void;
   onArchiveModul?: () => void;
   isArchiving?: boolean;
@@ -347,28 +350,11 @@ function inlineMarkdownToWordHtml(text: string): string {
     .replace(/`([^`]+)`/g, '<code>$1</code>');
 }
 
-async function fetchLogoDataUrl(): Promise<string> {
-  try {
-    const absUrl = new URL(SCHOOL_LOGO_URL, window.location.origin).href;
-    const response = await fetch(absUrl);
-    if (!response.ok) return absUrl;
-    const blob = await response.blob();
-    return await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () =>
-        resolve(typeof reader.result === 'string' ? reader.result : absUrl);
-      reader.onerror = () => resolve(absUrl);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return '';
-  }
-}
-
 function buildWordDocHtml(
   markdown: string,
   formData: ModulFormData,
-  logoDataUrl: string
+  logoDataUrl: string,
+  ttdKepsekDataUrl?: string
 ): string {
   const blocks = parseMarkdownBlocks(markdown);
   const bodyHtml = blocks
@@ -470,7 +456,11 @@ function buildWordDocHtml(
         <td style="width:50%;vertical-align:top;padding:8px 16px 8px 0;">
           <div>Mengetahui,</div>
           <div>Kepala Sekolah</div>
-          <div style="height:56px;">&nbsp;</div>
+          ${
+            ttdKepsekDataUrl
+              ? `<div style="height:60px;padding:4px 0;"><img src="${ttdKepsekDataUrl}" height="52" alt="TTD Kepala Sekolah" style="max-height:54px;width:auto;" /></div>`
+              : `<div style="height:56px;">&nbsp;</div>`
+          }
           <div style="font-weight:bold;text-decoration:underline;">${escapeWordHtml(kepalaSekolah)}</div>
           <div>NIP. ${escapeWordHtml(nipKepala)}</div>
         </td>
@@ -506,6 +496,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
   isGenerating,
   errorMessage,
   formData,
+  settings,
   onUseSampleData,
   onArchiveModul,
   isArchiving = false,
@@ -568,8 +559,8 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
     if (!hasContent || exportingWord) return;
     setExportingWord(true);
     try {
-      const logoDataUrl = await fetchLogoDataUrl();
-      const docHtml = buildWordDocHtml(markdown, formData, logoDataUrl);
+      const logoDataUrl = await loadSchoolLogoDataUrl(settings);
+      const docHtml = buildWordDocHtml(markdown, formData, logoDataUrl || '', settings?.ttdKepsek);
       const blob = new Blob(['\ufeff', docHtml], {
         type: 'application/msword;charset=utf-8',
       });
@@ -866,7 +857,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
           <div className="no-print rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-6 py-14 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-white border border-slate-200 p-1.5 shadow-sm">
               <img
-                src={SCHOOL_LOGO_URL}
+                src={getSchoolLogoSrc(settings)}
                 alt="Logo Sekolah"
                 className="h-full w-full object-contain"
               />
@@ -912,7 +903,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
             {/* Kop Dokumen Resmi dengan Logo Sekolah (tanpa Nama/NIP Kepala Sekolah) */}
             <div className="flex items-center gap-3.5 border-b-2 border-slate-900 pb-3.5 mb-4">
               <img
-                src={SCHOOL_LOGO_URL}
+                src={getSchoolLogoSrc(settings)}
                 alt="Logo Sekolah"
                 className="h-12 w-12 sm:h-14 sm:w-14 object-contain shrink-0"
               />
@@ -1076,7 +1067,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
                   <div className="space-y-1">
                     <p className="text-slate-700">Mengetahui,</p>
                     <p className="font-semibold text-slate-900">Kepala Sekolah</p>
-                    <div className="h-16" aria-hidden="true" />
+                    <PrincipalSignatureImage settings={settings} align="left" />
                     <p className="font-bold underline underline-offset-2 text-slate-900">
                       {kepalaSekolahDisplay}
                     </p>

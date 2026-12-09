@@ -2,7 +2,6 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   composeKokurikulerNarrative,
-  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type KokurikulerStudentRecord,
@@ -12,28 +11,15 @@ import {
   type SchoolSettings,
   type Student,
 } from '../types';
+import {
+  drawImageDataUrlInPdf,
+  drawPrincipalSignatureInPdf,
+  loadSchoolLogoDataUrl,
+} from './schoolMedia';
 
 // Standard A4 Portrait dimensions in mm
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
-
-async function loadLogoDataUrl(): Promise<string | null> {
-  try {
-    const absUrl = new URL(SCHOOL_LOGO_URL, window.location.origin).href;
-    const res = await fetch(absUrl);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise<string | null>((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () =>
-        resolve(typeof reader.result === 'string' ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
-}
 
 export async function exportRaporStudentPdfA4(params: {
   student: Student;
@@ -98,14 +84,8 @@ export async function exportRaporStudentPdfA4(params: {
   const contentWidth = A4_WIDTH_MM - marginX * 2;
   const centerX = A4_WIDTH_MM / 2;
 
-  const logoDataUrl = await loadLogoDataUrl();
-  if (logoDataUrl) {
-    try {
-      doc.addImage(logoDataUrl, 'PNG', marginX + 2, 10, 15, 15);
-    } catch {
-      // Ignore logo decode errors
-    }
-  }
+  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
+  drawImageDataUrlInPdf(doc, logoDataUrl, marginX + 2, 10, 15, 15);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
@@ -240,10 +220,12 @@ export async function exportRaporStudentPdfA4(params: {
   }
 
   const kokurikulerNarrative = kokurikulerRecord
-    ? kokurikulerRecord.narrative?.trim() ||
+    ? kokurikulerRecord.deskripsiRaporKokurikuler?.trim() ||
+      kokurikulerRecord.narrative?.trim() ||
       composeKokurikulerNarrative({
         studentName: student.name,
         activityName: kokurikulerRecord.activityName,
+        activities: kokurikulerRecord.activityAssessments,
         strengthenedDimensions: kokurikulerRecord.strengthenedDimensions,
         needsStrengtheningDimensions: kokurikulerRecord.needsStrengtheningDimensions,
       })
@@ -590,6 +572,11 @@ export async function exportRaporStudentPdfA4(params: {
   doc.setFontSize(8.5);
   doc.text('Mengetahui,', centerX, headY, { align: 'center' });
   doc.text('Kepala Sekolah,', centerX, headY + 4.5, { align: 'center' });
+  drawPrincipalSignatureInPdf(doc, settings, centerX, headY + 5.5, {
+    align: 'center',
+    widthMm: 32,
+    heightMm: 14,
+  });
 
   doc.setFont('helvetica', 'bold');
   const principalNameLines = doc.splitTextToSize(

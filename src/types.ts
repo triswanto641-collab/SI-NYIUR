@@ -824,6 +824,7 @@ export const FASE_B_SUBJECTS = [
   'IPAS',
   'PJOK',
   'Seni',
+  'Bahasa Inggris',
   'Muatan Lokal',
 ] as const;
 

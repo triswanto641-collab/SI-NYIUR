@@ -24,7 +24,6 @@ import {
   formatIndonesianDate,
   getLocalDateISO,
   SARPRAS_SPECIAL_ROOMS,
-  SCHOOL_LOGO_URL,
   type ClassName,
   type HomeroomTeacher,
   type SarprasAssetItem,
@@ -32,7 +31,9 @@ import {
   type SarprasRoom,
   type SchoolSettings,
 } from '../types';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
+import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { SignatureBlock } from './SignatureBlock';
 import { useToast } from './Toast';
@@ -643,7 +644,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
         {/* Kop Resmi Sarpras */}
         <div className="mb-5 flex flex-col items-center justify-center gap-3 border-b border-slate-200 pb-4 text-center sm:flex-row sm:gap-5">
           <img
-            src={SCHOOL_LOGO_URL}
+            src={getSchoolLogoSrc(settings)}
             alt="Logo Resmi Sekolah"
             className="h-16 w-16 shrink-0 object-contain"
           />
@@ -819,7 +820,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                       {settings.city}, {todayDisplay}
                     </p>
                     <p className="mt-0.5 font-semibold">Kepala Sekolah,</p>
-                    <div className="h-16" />
+                    <PrincipalSignatureImage settings={settings} align="center" />
                     <p className="font-bold underline">
                       {settings.principalName || '_________________________'}
                     </p>
@@ -911,7 +912,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                   {settings.city}, {todayDisplay}
                 </p>
                 <p className="mt-0.5 font-semibold">Kepala Sekolah,</p>
-                <div className="h-16" />
+                <PrincipalSignatureImage settings={settings} align="center" />
                 <p className="font-bold underline">
                   {settings.principalName || '_________________________'}
                 </p>
