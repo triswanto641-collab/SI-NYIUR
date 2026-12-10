@@ -34,30 +34,48 @@ const APP_PILLARS: ReadonlyArray<{
   { label: 'Sistem Terintegrasi', Icon: Layers },
 ];
 
-function formatLastUpdatedIndonesian(): string {
+function formatLastUpdatedIndonesian(): { dateLabel: string; timeLabel: string } {
   const rawBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
   const parsed = rawBuildId ? new Date(rawBuildId) : new Date();
   const targetDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   try {
-    const jakartaIso = new Intl.DateTimeFormat('en-CA', {
+    const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Jakarta',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(targetDate);
-    const [year, month, day] = jakartaIso.split('-').map(Number);
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(targetDate);
+    const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === type)?.value ?? '';
+    const year = Number(getPart('year'));
+    const month = Number(getPart('month'));
+    const day = Number(getPart('day'));
+    const rawHour = getPart('hour');
+    const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+    const minute = getPart('minute').padStart(2, '0');
     if (year && month && day && MONTH_NAMES[month - 1]) {
-      return `${day} ${MONTH_NAMES[month - 1]} ${year}`;
+      return {
+        dateLabel: `${day} ${MONTH_NAMES[month - 1]} ${year}`,
+        timeLabel: `Pukul ${hour}:${minute} WIB`,
+      };
     }
   } catch {
     // Fallback to local calendar fields
   }
-  return `${targetDate.getDate()} ${MONTH_NAMES[targetDate.getMonth()]} ${targetDate.getFullYear()}`;
+  const fallbackHour = String(targetDate.getHours()).padStart(2, '0');
+  const fallbackMinute = String(targetDate.getMinutes()).padStart(2, '0');
+  return {
+    dateLabel: `${targetDate.getDate()} ${MONTH_NAMES[targetDate.getMonth()]} ${targetDate.getFullYear()}`,
+    timeLabel: `Pukul ${fallbackHour}:${fallbackMinute}`,
+  };
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onGoogleLogin, errorMessage }) => {
   const [loading, setLoading] = useState(false);
-  const lastUpdatedLabel = formatLastUpdatedIndonesian();
+  const lastUpdated = formatLastUpdatedIndonesian();
 
   const handleLogin = async () => {
     setLoading(true);
@@ -294,11 +312,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onGoogleLogin, errorMe
         </main>
 
         {/* Footer Pembaharuan Terakhir */}
-        <footer className="relative z-10 mx-auto flex w-full max-w-md flex-wrap items-center justify-center gap-1.5 text-center text-xs text-slate-500">
-          <span>
-            Pembaharuan Terakhir:{' '}
-            <span className="font-semibold text-slate-700">{lastUpdatedLabel}</span>
-          </span>
+        <footer className="relative z-10 mx-auto flex w-full max-w-md items-center justify-center text-xs text-slate-500">
+          <div className="inline-flex items-start gap-1.5 text-left">
+            <span className="shrink-0">Pembaharuan Terakhir:</span>
+            <div className="flex flex-col items-start leading-snug">
+              <span className="font-semibold text-slate-700">{lastUpdated.dateLabel}</span>
+              <span className="font-semibold tabular-nums text-slate-600">
+                {lastUpdated.timeLabel}
+              </span>
+            </div>
+          </div>
         </footer>
       </section>
     </div>
