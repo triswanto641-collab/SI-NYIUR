@@ -221,12 +221,21 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
   const classConfigDirtyRef = useRef<boolean>(false);
   const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
   const aiAbortRef = useRef<AbortController | null>(null);
+  const singleAiAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       aiAbortRef.current?.abort();
+      singleAiAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    aiAbortRef.current?.abort();
+    singleAiAbortRef.current?.abort();
+    setGeneratingBatchAi(false);
+    setGeneratingSingleStudentId(null);
+  }, [academicYear, semester, activeClass]);
 
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -727,6 +736,8 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     }
 
     aiAbortRef.current?.abort();
+    singleAiAbortRef.current?.abort();
+    setGeneratingSingleStudentId(null);
     const controller = new AbortController();
     aiAbortRef.current = controller;
 
@@ -754,6 +765,8 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
         controller.signal
       );
 
+      if (controller.signal.aborted) return;
+
       const narrativeMap = new Map<string, string>();
       result.items.forEach((item) => {
         if (item.studentId && item.narrative.trim()) {
@@ -763,14 +776,16 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
       let aiUsedCount = 0;
       let fallbackCount = 0;
+      targets.forEach(({ stu }) => {
+        if (narrativeMap.has(stu.id)) aiUsedCount++;
+        else fallbackCount++;
+      });
 
       setDraftsByStudent((prev) => {
         const next = { ...prev };
         targets.forEach(({ stu, summary }) => {
           dirtyStudentIdsRef.current.add(stu.id);
           const aiText = narrativeMap.get(stu.id);
-          if (aiText) aiUsedCount++;
-          else fallbackCount++;
           const finalText = aiText || buildFallbackNarrative(stu, summary);
           const cur = next[stu.id] || makeEmptyStudentDraft();
           next[stu.id] = {
@@ -782,8 +797,9 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       });
 
       if (fallbackCount > 0) {
+        const partialNote = result.partialError ? ` (${result.partialError})` : '';
         showToast(
-          `Narasi terpadu selesai (${aiUsedCount} AI Gemini, ${fallbackCount} template lokal) untuk ${targets.length} siswa.`,
+          `Narasi terpadu selesai (${aiUsedCount} AI Gemini, ${fallbackCount} template lokal) untuk ${targets.length} siswa.${partialNote}`,
           'info'
         );
       } else {
@@ -813,11 +829,16 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
         'info'
       );
     } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+      }
       setGeneratingBatchAi(false);
     }
   };
 
   const handleGenerateSingleRowAi = async (stu: Student) => {
+    if (generatingBatchAi || generatingSingleStudentId !== null) return;
+
     if (selectedClassActivities.length === 0) {
       showToast('Tambahkan minimal satu Kegiatan Kokurikuler Aktif untuk kelas ini.', 'error');
       return;
@@ -829,22 +850,31 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       return;
     }
 
+    singleAiAbortRef.current?.abort();
+    const controller = new AbortController();
+    singleAiAbortRef.current = controller;
+
     setGeneratingSingleStudentId(stu.id);
     try {
-      const result = await callKokurikulerNarrativeApi({
-        studentName: stu.name,
-        className: activeClass,
-        semester,
-        academicYear,
-        activityName: selectedClassActivities.map((a) => a.activityName).join(', '),
-        activities: summary.activityAssessments.map((a) => ({
-          activityName: a.activityName,
-          strengthenedDimensions: a.strengthenedDimensions,
-          needsStrengtheningDimensions: a.needsStrengtheningDimensions,
-        })),
-        strengthenedDimensions: summary.strengthenedDimensions,
-        needsStrengtheningDimensions: summary.needsStrengtheningDimensions,
-      });
+      const result = await callKokurikulerNarrativeApi(
+        {
+          studentName: stu.name,
+          className: activeClass,
+          semester,
+          academicYear,
+          activityName: selectedClassActivities.map((a) => a.activityName).join(', '),
+          activities: summary.activityAssessments.map((a) => ({
+            activityName: a.activityName,
+            strengthenedDimensions: a.strengthenedDimensions,
+            needsStrengtheningDimensions: a.needsStrengtheningDimensions,
+          })),
+          strengthenedDimensions: summary.strengthenedDimensions,
+          needsStrengtheningDimensions: summary.needsStrengtheningDimensions,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
 
       dirtyStudentIdsRef.current.add(stu.id);
       setDraftsByStudent((prev) => {
@@ -859,6 +889,12 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       });
       showToast(`Narasi terpadu AI untuk ${stu.name} diperbarui.`, 'success');
     } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       dirtyStudentIdsRef.current.add(stu.id);
       const fallbackText = buildFallbackNarrative(stu, summary);
       setDraftsByStudent((prev) => {
@@ -874,7 +910,10 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       const reason = formatAppErrorMessage(err, 'Layanan Gemini AI sedang padat.');
       showToast(`${reason} Narasi ${stu.name} disusun via template terpadu.`, 'info');
     } finally {
-      setGeneratingSingleStudentId(null);
+      if (singleAiAbortRef.current === controller) {
+        singleAiAbortRef.current = null;
+        setGeneratingSingleStudentId(null);
+      }
     }
   };
 
@@ -1684,7 +1723,7 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                                 <button
                                   type="button"
                                   disabled={
-                                    isSingleGenerating ||
+                                    generatingSingleStudentId !== null ||
                                     generatingBatchAi ||
                                     selectedClassActivities.length === 0
                                   }

@@ -320,7 +320,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       });
 
       let aiMap = new Map<string, string>();
-      let usedAi = false;
+      let usedAiCount = 0;
       let fallbackReason = '';
 
       try {
@@ -335,8 +335,17 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           },
           controller.signal
         );
-        aiMap = new Map(res.items.map((item) => [item.studentId, item.note]));
-        usedAi = aiMap.size > 0;
+        aiMap = new Map(
+          res.items
+            .filter((item) => item.studentId && item.note.trim())
+            .map((item) => [item.studentId, item.note.trim()])
+        );
+        students.forEach((stu) => {
+          if (aiMap.has(stu.id)) usedAiCount++;
+        });
+        if (res.partialError) {
+          fallbackReason = res.partialError;
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
@@ -360,10 +369,17 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         return next;
       });
 
-      if (usedAi) {
+      const templateCount = students.length - usedAiCount;
+      if (usedAiCount === students.length) {
         showToast(
           `Catatan Wali Kelas Gemini AI berhasil disusun untuk ${students.length} siswa kelas ${activeClass}. Klik "Simpan Semua Data" untuk menyimpan.`,
           'success'
+        );
+      } else if (usedAiCount > 0) {
+        const detail = fallbackReason ? ` (${fallbackReason})` : '';
+        showToast(
+          `Catatan selesai (${usedAiCount} AI Gemini, ${templateCount} template otomatis) untuk ${students.length} siswa kelas ${activeClass}.${detail}`,
+          'info'
         );
       } else {
         showToast(

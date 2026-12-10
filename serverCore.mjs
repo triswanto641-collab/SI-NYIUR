@@ -74,12 +74,14 @@ function formatGeminiErrorMessage(err) {
 const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const ASSIST_FALLBACK_MODEL = 'gemini-4-hydrogen';
-const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const CATATAN_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const KOKURIKULER_FALLBACK_MODEL = 'gemini-4-hydrogen';
+const CATATAN_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const CATATAN_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
-const SHORT_TASK_TIMEOUT_MS = 20000;
-const BATCH_TASK_TIMEOUT_MS = 32000;
+const SHORT_TASK_TIMEOUT_MS = 22000;
+const BATCH_TASK_TIMEOUT_MS = 34000;
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
@@ -119,16 +121,28 @@ function isTransientRetryableError(err) {
     lower.includes('econnreset') ||
     lower.includes('etimedout') ||
     lower.includes('timeout') ||
-    lower.includes('fetch failed')
+    lower.includes('fetch failed') ||
+    lower.includes('network') ||
+    lower.includes('connection')
   );
 }
 
 function isFallbackEligibleError(err) {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
+  if (
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('api key expired') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403')
+  ) {
+    return false;
+  }
   return (
     isQuotaOrMissingModelError(err) ||
     isTransientRetryableError(err) ||
+    lower.includes('400') ||
     lower.includes('abort')
   );
 }
@@ -365,13 +379,15 @@ async function createApp() {
       let modelUsed = KOKURIKULER_PRIMARY_MODEL;
 
       if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
+        modelUsed = KOKURIKULER_FALLBACK_MODEL;
+        rawText = await runWithBackoffRetry(() =>
+          runWithModel(KOKURIKULER_FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS)
+        );
       } else {
         try {
           rawText = await runWithBackoffRetry(
             () => runWithModel(KOKURIKULER_PRIMARY_MODEL, SHORT_TASK_TIMEOUT_MS),
-            { maxAttempts: 2 }
+            { maxAttempts: 3 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -380,8 +396,10 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
+          modelUsed = KOKURIKULER_FALLBACK_MODEL;
+          rawText = await runWithBackoffRetry(() =>
+            runWithModel(KOKURIKULER_FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS)
+          );
         }
       }
 
@@ -480,13 +498,15 @@ async function createApp() {
       let modelUsed = KOKURIKULER_PRIMARY_MODEL;
 
       if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
+        modelUsed = KOKURIKULER_FALLBACK_MODEL;
+        rawText = await runWithBackoffRetry(() =>
+          runWithModel(KOKURIKULER_FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS)
+        );
       } else {
         try {
           rawText = await runWithBackoffRetry(
             () => runWithModel(KOKURIKULER_PRIMARY_MODEL, BATCH_TASK_TIMEOUT_MS),
-            { maxAttempts: 2 }
+            { maxAttempts: 3 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -495,8 +515,10 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
+          modelUsed = KOKURIKULER_FALLBACK_MODEL;
+          rawText = await runWithBackoffRetry(() =>
+            runWithModel(KOKURIKULER_FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS)
+          );
         }
       }
 
@@ -582,13 +604,15 @@ async function createApp() {
       let modelUsed = CATATAN_PRIMARY_MODEL;
 
       if (Date.now() < catatanPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
+        modelUsed = CATATAN_FALLBACK_MODEL;
+        rawText = await runWithBackoffRetry(() =>
+          runWithModel(CATATAN_FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS)
+        );
       } else {
         try {
           rawText = await runWithBackoffRetry(
             () => runWithModel(CATATAN_PRIMARY_MODEL, SHORT_TASK_TIMEOUT_MS),
-            { maxAttempts: 2 }
+            { maxAttempts: 3 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -597,8 +621,10 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
+          modelUsed = CATATAN_FALLBACK_MODEL;
+          rawText = await runWithBackoffRetry(() =>
+            runWithModel(CATATAN_FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS)
+          );
         }
       }
 
@@ -697,13 +723,15 @@ async function createApp() {
       let modelUsed = CATATAN_PRIMARY_MODEL;
 
       if (Date.now() < catatanPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
+        modelUsed = CATATAN_FALLBACK_MODEL;
+        rawText = await runWithBackoffRetry(() =>
+          runWithModel(CATATAN_FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS)
+        );
       } else {
         try {
           rawText = await runWithBackoffRetry(
             () => runWithModel(CATATAN_PRIMARY_MODEL, BATCH_TASK_TIMEOUT_MS),
-            { maxAttempts: 2 }
+            { maxAttempts: 3 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -712,8 +740,10 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
+          modelUsed = CATATAN_FALLBACK_MODEL;
+          rawText = await runWithBackoffRetry(() =>
+            runWithModel(CATATAN_FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS)
+          );
         }
       }
 

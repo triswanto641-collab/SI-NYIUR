@@ -204,6 +204,40 @@ export async function callModulAssist(
   throw new Error('Server tidak mengembalikan teks hasil perbaikan.');
 }
 
+function isRetryableChunkClientError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return false;
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
+  return (
+    msg.includes('waktu tunggu') ||
+    msg.includes('sedang sibuk') ||
+    msg.includes('belum merespons') ||
+    msg.includes('gagal menghubungi server') ||
+    msg.includes('kendala saat menyusun konten') ||
+    msg.includes('timeout') ||
+    msg.includes('http 502') ||
+    msg.includes('http 503') ||
+    msg.includes('http 504') ||
+    msg.includes('terlalu banyak permintaan')
+  );
+}
+
+async function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function callKokurikulerNarrativeApi(
   payload: KokurikulerNarrativeRequestBody,
   signal?: AbortSignal
@@ -218,7 +252,7 @@ export async function callKokurikulerNarrativeApi(
     notActiveMessage:
       'Endpoint AI Narasi Kokurikuler belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
     signal,
-    timeoutMs: 35000,
+    timeoutMs: 40000,
   });
 
   if (typeof data.narrative === 'string' && data.narrative.trim()) {
@@ -235,59 +269,90 @@ async function callSingleBatchChunk(
   payload: KokurikulerBatchNarrativeRequestBody,
   signal?: AbortSignal
 ): Promise<{ items: Array<{ studentId: string; narrative: string }>; modelUsed?: string }> {
-  const data = await postJsonAiEndpoint<{
-    items?: Array<{ studentId: string; narrative: string }>;
-    modelUsed?: string;
-    error?: string;
-  }>('/api/kokurikuler-narrative-batch', payload, {
-    defaultUnavailableMessage:
-      'Layanan penyusunan narasi massal Gemini AI belum tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.',
-    notActiveMessage:
-      'Endpoint AI Narasi Massal Kokurikuler belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
-    signal,
-    timeoutMs: 45000,
-  });
+  const attemptRequest = async () => {
+    const data = await postJsonAiEndpoint<{
+      items?: Array<{ studentId: string; narrative: string }>;
+      modelUsed?: string;
+      error?: string;
+    }>('/api/kokurikuler-narrative-batch', payload, {
+      defaultUnavailableMessage:
+        'Layanan penyusunan narasi massal Gemini AI belum tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.',
+      notActiveMessage:
+        'Endpoint AI Narasi Massal Kokurikuler belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
+      signal,
+      timeoutMs: 50000,
+    });
 
-  if (Array.isArray(data.items) && data.items.length > 0) {
-    return {
-      items: data.items,
-      modelUsed: data.modelUsed,
-    };
+    if (Array.isArray(data.items) && data.items.length > 0) {
+      return {
+        items: data.items,
+        modelUsed: data.modelUsed,
+      };
+    }
+
+    throw new Error('Server tidak mengembalikan daftar narasi kokurikuler.');
+  };
+
+  try {
+    return await attemptRequest();
+  } catch (err) {
+    if (!isRetryableChunkClientError(err) || signal?.aborted) {
+      throw err;
+    }
+    await waitWithAbort(1200, signal);
+    return await attemptRequest();
   }
-
-  throw new Error('Server tidak mengembalikan daftar narasi kokurikuler.');
 }
 
 export async function callKokurikulerBatchNarrativeApi(
   payload: KokurikulerBatchNarrativeRequestBody,
   signal?: AbortSignal
-): Promise<{ items: Array<{ studentId: string; narrative: string }>; modelUsed?: string }> {
+): Promise<{
+  items: Array<{ studentId: string; narrative: string }>;
+  modelUsed?: string;
+  partialError?: string;
+}> {
   const students = Array.isArray(payload.students) ? payload.students : [];
   if (students.length === 0) {
     return { items: [] };
   }
 
-  const chunkSize = 20;
+  const chunkSize = 12;
   const allItems: Array<{ studentId: string; narrative: string }> = [];
   let modelUsed: string | undefined;
+  let partialError: string | undefined;
 
   for (let i = 0; i < students.length; i += chunkSize) {
     if (i > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      await waitWithAbort(600, signal);
     }
     const chunk = students.slice(i, i + chunkSize);
-    const res = await callSingleBatchChunk(
-      {
-        ...payload,
-        students: chunk,
-      },
-      signal
-    );
-    allItems.push(...res.items);
-    if (res.modelUsed) modelUsed = res.modelUsed;
+    try {
+      const res = await callSingleBatchChunk(
+        {
+          ...payload,
+          students: chunk,
+        },
+        signal
+      );
+      allItems.push(...res.items);
+      if (res.modelUsed) modelUsed = res.modelUsed;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (allItems.length === 0) {
+        throw err;
+      }
+      partialError =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Sebagian kloter gagal tersambung ke server AI.';
+      break;
+    }
   }
 
-  return { items: allItems, modelUsed };
+  return { items: allItems, modelUsed, partialError };
 }
 
 export async function callCatatanWaliKelasApi(
@@ -304,7 +369,7 @@ export async function callCatatanWaliKelasApi(
     notActiveMessage:
       'Endpoint AI Catatan Wali Kelas belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
     signal,
-    timeoutMs: 35000,
+    timeoutMs: 40000,
   });
 
   if (typeof data.note === 'string' && data.note.trim()) {
@@ -321,57 +386,88 @@ async function callSingleCatatanBatchChunk(
   payload: CatatanWaliKelasBatchRequestBody,
   signal?: AbortSignal
 ): Promise<{ items: Array<{ studentId: string; note: string }>; modelUsed?: string }> {
-  const data = await postJsonAiEndpoint<{
-    items?: Array<{ studentId: string; note: string }>;
-    modelUsed?: string;
-    error?: string;
-  }>('/api/catatan-wali-kelas-batch', payload, {
-    defaultUnavailableMessage:
-      'Layanan penyusunan Catatan Wali Kelas massal Gemini AI belum tersedia saat ini.',
-    notActiveMessage:
-      'Endpoint AI Catatan Wali Kelas massal belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
-    signal,
-    timeoutMs: 45000,
-  });
+  const attemptRequest = async () => {
+    const data = await postJsonAiEndpoint<{
+      items?: Array<{ studentId: string; note: string }>;
+      modelUsed?: string;
+      error?: string;
+    }>('/api/catatan-wali-kelas-batch', payload, {
+      defaultUnavailableMessage:
+        'Layanan penyusunan Catatan Wali Kelas massal Gemini AI belum tersedia saat ini.',
+      notActiveMessage:
+        'Endpoint AI Catatan Wali Kelas massal belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
+      signal,
+      timeoutMs: 50000,
+    });
 
-  if (Array.isArray(data.items) && data.items.length > 0) {
-    return {
-      items: data.items,
-      modelUsed: data.modelUsed,
-    };
+    if (Array.isArray(data.items) && data.items.length > 0) {
+      return {
+        items: data.items,
+        modelUsed: data.modelUsed,
+      };
+    }
+
+    throw new Error('Server tidak mengembalikan daftar Catatan Wali Kelas.');
+  };
+
+  try {
+    return await attemptRequest();
+  } catch (err) {
+    if (!isRetryableChunkClientError(err) || signal?.aborted) {
+      throw err;
+    }
+    await waitWithAbort(1200, signal);
+    return await attemptRequest();
   }
-
-  throw new Error('Server tidak mengembalikan daftar Catatan Wali Kelas.');
 }
 
 export async function callCatatanWaliKelasBatchApi(
   payload: CatatanWaliKelasBatchRequestBody,
   signal?: AbortSignal
-): Promise<{ items: Array<{ studentId: string; note: string }>; modelUsed?: string }> {
+): Promise<{
+  items: Array<{ studentId: string; note: string }>;
+  modelUsed?: string;
+  partialError?: string;
+}> {
   const students = Array.isArray(payload.students) ? payload.students : [];
   if (students.length === 0) {
     return { items: [] };
   }
 
-  const chunkSize = 20;
+  const chunkSize = 12;
   const allItems: Array<{ studentId: string; note: string }> = [];
   let modelUsed: string | undefined;
+  let partialError: string | undefined;
 
   for (let i = 0; i < students.length; i += chunkSize) {
     if (i > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      await waitWithAbort(600, signal);
     }
     const chunk = students.slice(i, i + chunkSize);
-    const res = await callSingleCatatanBatchChunk(
-      {
-        ...payload,
-        students: chunk,
-      },
-      signal
-    );
-    allItems.push(...res.items);
-    if (res.modelUsed) modelUsed = res.modelUsed;
+    try {
+      const res = await callSingleCatatanBatchChunk(
+        {
+          ...payload,
+          students: chunk,
+        },
+        signal
+      );
+      allItems.push(...res.items);
+      if (res.modelUsed) modelUsed = res.modelUsed;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (allItems.length === 0) {
+        throw err;
+      }
+      partialError =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Sebagian kloter gagal tersambung ke server AI.';
+      break;
+    }
   }
 
-  return { items: allItems, modelUsed };
+  return { items: allItems, modelUsed, partialError };
 }
