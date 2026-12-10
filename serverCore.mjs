@@ -43,13 +43,13 @@ function formatGeminiErrorMessage(err) {
   }
   if (lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')) {
     return {
-      message: 'Kuota layanan Gemini AI sedang penuh sementara. Silakan coba kembali beberapa saat lagi atau gunakan narasi otomatis bawaan.',
+      message: 'Kuota layanan Gemini AI sedang penuh sementara. Silakan coba beberapa saat lagi atau gunakan narasi otomatis bawaan.',
       statusCode: 429,
     };
   }
   if (lower.includes('503') || lower.includes('unavailable') || lower.includes('overloaded') || lower.includes('high demand')) {
     return {
-      message: 'Server AI sedang mengalami permintaan tinggi. Silakan coba klik "Buat Modul Ajar Sekarang" kembali.',
+      message: 'Server Gemini AI sedang mengalami permintaan tinggi. Silakan coba beberapa saat lagi.',
       statusCode: 503,
     };
   }
@@ -59,23 +59,37 @@ function formatGeminiErrorMessage(err) {
       statusCode: 404,
     };
   }
+  if (lower.includes('timeout') || lower.includes('abort') || lower.includes('504')) {
+    return {
+      message: 'Waktu tunggu respons server Gemini AI habis. Silakan coba kembali.',
+      statusCode: 504,
+    };
+  }
   return {
-    message: 'Terjadi kendala saat memproses permintaan AI. Silakan periksa koneksi dan coba kembali.',
+    message: 'Terjadi kendala saat memproses permintaan Gemini AI. Silakan periksa koneksi dan coba kembali.',
     statusCode: 502,
   };
 }
 
 const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const ASSIST_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
+const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const ASSIST_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const CATATAN_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
-const SHORT_TASK_TIMEOUT_MS = 15000;
+const SHORT_TASK_TIMEOUT_MS = 20000;
+const BATCH_TASK_TIMEOUT_MS = 32000;
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
 let catatanPrimaryCooldownUntilMs = 0;
+
+function getThinkingLevelForModel(model, ThinkingLevel) {
+  return model === 'gemini-3.5-flash-lite'
+    ? ThinkingLevel.MINIMAL
+    : ThinkingLevel.LOW;
+}
 
 function isQuotaOrMissingModelError(err) {
   const raw = err instanceof Error ? err.message : String(err);
@@ -91,21 +105,51 @@ function isQuotaOrMissingModelError(err) {
   );
 }
 
-function isFallbackEligibleError(err) {
+function isTransientRetryableError(err) {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
   return (
-    isQuotaOrMissingModelError(err) ||
     lower.includes('503') ||
+    lower.includes('502') ||
+    lower.includes('500') ||
+    lower.includes('504') ||
     lower.includes('unavailable') ||
     lower.includes('overloaded') ||
     lower.includes('high demand') ||
     lower.includes('econnreset') ||
     lower.includes('etimedout') ||
     lower.includes('timeout') ||
-    lower.includes('abort') ||
     lower.includes('fetch failed')
   );
+}
+
+function isFallbackEligibleError(err) {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  return (
+    isQuotaOrMissingModelError(err) ||
+    isTransientRetryableError(err) ||
+    lower.includes('abort')
+  );
+}
+
+async function runWithBackoffRetry(taskFn, { maxAttempts = 3, baseDelayMs = 450 } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await taskFn(attempt);
+    } catch (err) {
+      lastErr = err;
+      const shouldRetry = attempt < maxAttempts - 1 && isTransientRetryableError(err);
+      if (!shouldRetry) {
+        throw err;
+      }
+      const jitter = Math.floor(Math.random() * 180);
+      const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastErr;
 }
 
 async function createApp() {
@@ -183,18 +227,37 @@ async function createApp() {
       },
     });
 
-    const runAssist = async (model) => {
-      const response = await ai.models.generateContent({
-        model,
-        contents: promptData.userPrompt,
-        config: {
-          systemInstruction: promptData.systemInstruction,
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.MINIMAL,
+    const runAssist = async (model, timeoutMs = SHORT_TASK_TIMEOUT_MS) => {
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, timeoutMs)
+          : undefined;
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: promptData.userPrompt,
+          config: {
+            systemInstruction: promptData.systemInstruction,
+            abortSignal: controller.signal,
+            thinkingConfig: {
+              thinkingLevel: getThinkingLevelForModel(model, ThinkingLevel),
+            },
           },
-        },
-      });
-      return response.text || '';
+        });
+        return response.text || '';
+      } catch (err) {
+        if (timedOut) {
+          throw new Error('primary_first_chunk_timeout');
+        }
+        throw err;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     };
 
     try {
@@ -202,11 +265,13 @@ async function createApp() {
       let modelUsed = ASSIST_PRIMARY_MODEL;
 
       if (Date.now() < assistPrimaryCooldownUntilMs) {
-        modelUsed = FALLBACK_MODEL;
-        rawText = await runAssist(FALLBACK_MODEL);
+        modelUsed = ASSIST_FALLBACK_MODEL;
+        rawText = await runWithBackoffRetry(() => runAssist(ASSIST_FALLBACK_MODEL));
       } else {
         try {
-          rawText = await runAssist(ASSIST_PRIMARY_MODEL);
+          rawText = await runWithBackoffRetry(() => runAssist(ASSIST_PRIMARY_MODEL), {
+            maxAttempts: 2,
+          });
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
             throw err;
@@ -214,8 +279,8 @@ async function createApp() {
           if (isQuotaOrMissingModelError(err)) {
             assistPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
-          modelUsed = FALLBACK_MODEL;
-          rawText = await runAssist(FALLBACK_MODEL);
+          modelUsed = ASSIST_FALLBACK_MODEL;
+          rawText = await runWithBackoffRetry(() => runAssist(ASSIST_FALLBACK_MODEL));
         }
       }
 
@@ -261,10 +326,10 @@ async function createApp() {
       },
     });
 
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
+    const runWithModel = async (model, timeoutMs = SHORT_TASK_TIMEOUT_MS) => {
+      const thinkingConfig = {
+        thinkingLevel: getThinkingLevelForModel(model, ThinkingLevel),
+      };
       const controller = new AbortController();
       let timedOut = false;
       const timer =
@@ -301,13 +366,12 @@ async function createApp() {
 
       if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
         modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
       } else {
         try {
-          rawText = await runWithModel(
-            KOKURIKULER_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
+          rawText = await runWithBackoffRetry(
+            () => runWithModel(KOKURIKULER_PRIMARY_MODEL, SHORT_TASK_TIMEOUT_MS),
+            { maxAttempts: 2 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -317,7 +381,7 @@ async function createApp() {
             kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
           modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
         }
       }
 
@@ -375,10 +439,10 @@ async function createApp() {
       },
     };
 
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
+    const runWithModel = async (model, timeoutMs = BATCH_TASK_TIMEOUT_MS) => {
+      const thinkingConfig = {
+        thinkingLevel: getThinkingLevelForModel(model, ThinkingLevel),
+      };
       const controller = new AbortController();
       let timedOut = false;
       const timer =
@@ -417,13 +481,12 @@ async function createApp() {
 
       if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
         modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
       } else {
         try {
-          rawText = await runWithModel(
-            KOKURIKULER_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
+          rawText = await runWithBackoffRetry(
+            () => runWithModel(KOKURIKULER_PRIMARY_MODEL, BATCH_TASK_TIMEOUT_MS),
+            { maxAttempts: 2 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -433,7 +496,7 @@ async function createApp() {
             kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
           modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
         }
       }
 
@@ -480,10 +543,10 @@ async function createApp() {
       },
     });
 
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
+    const runWithModel = async (model, timeoutMs = SHORT_TASK_TIMEOUT_MS) => {
+      const thinkingConfig = {
+        thinkingLevel: getThinkingLevelForModel(model, ThinkingLevel),
+      };
       const controller = new AbortController();
       let timedOut = false;
       const timer =
@@ -520,13 +583,12 @@ async function createApp() {
 
       if (Date.now() < catatanPrimaryCooldownUntilMs) {
         modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
       } else {
         try {
-          rawText = await runWithModel(
-            CATATAN_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
+          rawText = await runWithBackoffRetry(
+            () => runWithModel(CATATAN_PRIMARY_MODEL, SHORT_TASK_TIMEOUT_MS),
+            { maxAttempts: 2 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -536,7 +598,7 @@ async function createApp() {
             catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
           modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, SHORT_TASK_TIMEOUT_MS));
         }
       }
 
@@ -594,10 +656,10 @@ async function createApp() {
       },
     };
 
-    const runWithModel = async (model, thinkingLevel, timeoutMs = 0) => {
-      const thinkingConfig = model.startsWith('gemini-2.5')
-        ? { thinkingBudget: 0 }
-        : { thinkingLevel };
+    const runWithModel = async (model, timeoutMs = BATCH_TASK_TIMEOUT_MS) => {
+      const thinkingConfig = {
+        thinkingLevel: getThinkingLevelForModel(model, ThinkingLevel),
+      };
       const controller = new AbortController();
       let timedOut = false;
       const timer =
@@ -636,13 +698,12 @@ async function createApp() {
 
       if (Date.now() < catatanPrimaryCooldownUntilMs) {
         modelUsed = FALLBACK_MODEL;
-        rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
       } else {
         try {
-          rawText = await runWithModel(
-            CATATAN_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
-            SHORT_TASK_TIMEOUT_MS
+          rawText = await runWithBackoffRetry(
+            () => runWithModel(CATATAN_PRIMARY_MODEL, BATCH_TASK_TIMEOUT_MS),
+            { maxAttempts: 2 }
           );
         } catch (err) {
           if (!isFallbackEligibleError(err)) {
@@ -652,7 +713,7 @@ async function createApp() {
             catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           }
           modelUsed = FALLBACK_MODEL;
-          rawText = await runWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+          rawText = await runWithBackoffRetry(() => runWithModel(FALLBACK_MODEL, BATCH_TASK_TIMEOUT_MS));
         }
       }
 

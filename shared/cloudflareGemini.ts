@@ -24,17 +24,23 @@ export interface CfGeminiEnv {
 }
 
 const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const ASSIST_PRIMARY_MODEL = 'gemini-3.1-flash-lite';
+const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const ASSIST_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const KOKURIKULER_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const CATATAN_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
-const SHORT_TASK_TIMEOUT_MS = 15000;
+const SHORT_TASK_TIMEOUT_MS = 20000;
+const BATCH_TASK_TIMEOUT_MS = 32000;
 
 let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
 let catatanPrimaryCooldownUntilMs = 0;
+
+function getThinkingLevelForModel(model: string): 'MINIMAL' | 'LOW' {
+  return model === 'gemini-3.5-flash-lite' ? 'MINIMAL' : 'LOW';
+}
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -71,6 +77,25 @@ class GeminiUpstreamError extends Error {
   }
 }
 
+function isTransientRetryableCfError(err: unknown): boolean {
+  const status =
+    err instanceof GeminiUpstreamError ? err.statusCode : 0;
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  return (
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    lower.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded') ||
+    lower.includes('high demand') ||
+    lower.includes('timeout') ||
+    lower.includes('fetch failed')
+  );
+}
+
 function shouldFallbackToLite(err: unknown): boolean {
   const status =
     err instanceof GeminiUpstreamError ? err.statusCode : 0;
@@ -79,23 +104,38 @@ function shouldFallbackToLite(err: unknown): boolean {
   return (
     status === 404 ||
     status === 429 ||
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
+    isTransientRetryableCfError(err) ||
     lower.includes('not_found') ||
     lower.includes('404') ||
     lower.includes('429') ||
-    lower.includes('503') ||
     lower.includes('resource_exhausted') ||
     lower.includes('quota') ||
-    lower.includes('unavailable') ||
-    lower.includes('overloaded') ||
-    lower.includes('high demand') ||
-    lower.includes('timeout') ||
-    lower.includes('abort') ||
-    lower.includes('fetch failed')
+    lower.includes('abort')
   );
+}
+
+async function runCfWithBackoffRetry<T>(
+  taskFn: () => Promise<T>,
+  maxAttempts = 3,
+  baseDelayMs = 450
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await taskFn();
+    } catch (err) {
+      lastErr = err;
+      const shouldRetry =
+        attempt < maxAttempts - 1 && isTransientRetryableCfError(err);
+      if (!shouldRetry) {
+        throw err;
+      }
+      const jitter = Math.floor(Math.random() * 180);
+      const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastErr;
 }
 
 function formatCfGeminiError(err: unknown): {
@@ -140,7 +180,7 @@ function formatCfGeminiError(err: unknown): {
   ) {
     return {
       message:
-        'Server AI sedang mengalami permintaan tinggi. Silakan coba beberapa saat lagi.',
+        'Server Gemini AI sedang mengalami permintaan tinggi. Silakan coba beberapa saat lagi.',
       statusCode: 503,
     };
   }
@@ -150,9 +190,20 @@ function formatCfGeminiError(err: unknown): {
       statusCode: 404,
     };
   }
+  if (
+    status === 504 ||
+    lower.includes('timeout') ||
+    lower.includes('abort')
+  ) {
+    return {
+      message:
+        'Waktu tunggu respons server Gemini AI habis. Silakan coba kembali.',
+      statusCode: 504,
+    };
+  }
   return {
     message:
-      'Terjadi kendala saat menyusun konten dengan AI. Silakan periksa koneksi dan coba kembali.',
+      'Terjadi kendala saat menyusun konten dengan Gemini AI. Silakan periksa koneksi dan coba kembali.',
     statusCode: 502,
   };
 }
@@ -619,35 +670,46 @@ export async function handleModulAssistRequest(
     let modelUsed = ASSIST_PRIMARY_MODEL;
 
     if (Date.now() < assistPrimaryCooldownUntilMs) {
-      modelUsed = FALLBACK_MODEL;
-      rawText = await generateSingleText(
-        apiKey,
-        FALLBACK_MODEL,
-        promptData.systemInstruction,
-        promptData.userPrompt,
-        'MINIMAL'
+      modelUsed = ASSIST_FALLBACK_MODEL;
+      rawText = await runCfWithBackoffRetry(() =>
+        generateSingleText(
+          apiKey,
+          ASSIST_FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          getThinkingLevelForModel(ASSIST_FALLBACK_MODEL),
+          SHORT_TASK_TIMEOUT_MS
+        )
       );
     } else {
       try {
-        rawText = await generateSingleText(
-          apiKey,
-          ASSIST_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'MINIMAL'
+        rawText = await runCfWithBackoffRetry(
+          () =>
+            generateSingleText(
+              apiKey,
+              ASSIST_PRIMARY_MODEL,
+              promptData.systemInstruction,
+              promptData.userPrompt,
+              getThinkingLevelForModel(ASSIST_PRIMARY_MODEL),
+              SHORT_TASK_TIMEOUT_MS
+            ),
+          2
         );
       } catch (primaryErr) {
         if (!shouldFallbackToLite(primaryErr)) {
           throw primaryErr;
         }
         assistPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
-        modelUsed = FALLBACK_MODEL;
-        rawText = await generateSingleText(
-          apiKey,
-          FALLBACK_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'MINIMAL'
+        modelUsed = ASSIST_FALLBACK_MODEL;
+        rawText = await runCfWithBackoffRetry(() =>
+          generateSingleText(
+            apiKey,
+            ASSIST_FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            getThinkingLevelForModel(ASSIST_FALLBACK_MODEL),
+            SHORT_TASK_TIMEOUT_MS
+          )
         );
       }
     }
@@ -707,22 +769,29 @@ export async function handleKokurikulerNarrativeRequest(
 
     if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
       modelUsed = FALLBACK_MODEL;
-      rawText = await generateSingleText(
-        apiKey,
-        FALLBACK_MODEL,
-        promptData.systemInstruction,
-        promptData.userPrompt,
-        'MINIMAL'
+      rawText = await runCfWithBackoffRetry(() =>
+        generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL',
+          SHORT_TASK_TIMEOUT_MS
+        )
       );
     } else {
       try {
-        rawText = await generateSingleText(
-          apiKey,
-          KOKURIKULER_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'LOW',
-          SHORT_TASK_TIMEOUT_MS
+        rawText = await runCfWithBackoffRetry(
+          () =>
+            generateSingleText(
+              apiKey,
+              KOKURIKULER_PRIMARY_MODEL,
+              promptData.systemInstruction,
+              promptData.userPrompt,
+              'LOW',
+              SHORT_TASK_TIMEOUT_MS
+            ),
+          2
         );
       } catch (primaryErr) {
         if (!shouldFallbackToLite(primaryErr)) {
@@ -730,12 +799,15 @@ export async function handleKokurikulerNarrativeRequest(
         }
         kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
         modelUsed = FALLBACK_MODEL;
-        rawText = await generateSingleText(
-          apiKey,
-          FALLBACK_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'MINIMAL'
+        rawText = await runCfWithBackoffRetry(() =>
+          generateSingleText(
+            apiKey,
+            FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'MINIMAL',
+            SHORT_TASK_TIMEOUT_MS
+          )
         );
       }
     }
@@ -807,25 +879,31 @@ export async function handleKokurikulerBatchNarrativeRequest(
 
     if (Date.now() < kokurikulerPrimaryCooldownUntilMs) {
       modelUsed = FALLBACK_MODEL;
-      rawText = await generateSingleText(
-        apiKey,
-        FALLBACK_MODEL,
-        promptData.systemInstruction,
-        promptData.userPrompt,
-        'MINIMAL',
-        undefined,
-        jsonSchema
+      rawText = await runCfWithBackoffRetry(() =>
+        generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL',
+          BATCH_TASK_TIMEOUT_MS,
+          jsonSchema
+        )
       );
     } else {
       try {
-        rawText = await generateSingleText(
-          apiKey,
-          KOKURIKULER_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'LOW',
-          SHORT_TASK_TIMEOUT_MS,
-          jsonSchema
+        rawText = await runCfWithBackoffRetry(
+          () =>
+            generateSingleText(
+              apiKey,
+              KOKURIKULER_PRIMARY_MODEL,
+              promptData.systemInstruction,
+              promptData.userPrompt,
+              'LOW',
+              BATCH_TASK_TIMEOUT_MS,
+              jsonSchema
+            ),
+          2
         );
       } catch (primaryErr) {
         if (!shouldFallbackToLite(primaryErr)) {
@@ -833,14 +911,16 @@ export async function handleKokurikulerBatchNarrativeRequest(
         }
         kokurikulerPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
         modelUsed = FALLBACK_MODEL;
-        rawText = await generateSingleText(
-          apiKey,
-          FALLBACK_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'MINIMAL',
-          undefined,
-          jsonSchema
+        rawText = await runCfWithBackoffRetry(() =>
+          generateSingleText(
+            apiKey,
+            FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'MINIMAL',
+            BATCH_TASK_TIMEOUT_MS,
+            jsonSchema
+          )
         );
       }
     }
@@ -901,22 +981,29 @@ export async function handleCatatanWaliKelasRequest(
 
     if (Date.now() < catatanPrimaryCooldownUntilMs) {
       modelUsed = FALLBACK_MODEL;
-      rawText = await generateSingleText(
-        apiKey,
-        FALLBACK_MODEL,
-        promptData.systemInstruction,
-        promptData.userPrompt,
-        'MINIMAL'
+      rawText = await runCfWithBackoffRetry(() =>
+        generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL',
+          SHORT_TASK_TIMEOUT_MS
+        )
       );
     } else {
       try {
-        rawText = await generateSingleText(
-          apiKey,
-          CATATAN_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'LOW',
-          SHORT_TASK_TIMEOUT_MS
+        rawText = await runCfWithBackoffRetry(
+          () =>
+            generateSingleText(
+              apiKey,
+              CATATAN_PRIMARY_MODEL,
+              promptData.systemInstruction,
+              promptData.userPrompt,
+              'LOW',
+              SHORT_TASK_TIMEOUT_MS
+            ),
+          2
         );
       } catch (primaryErr) {
         if (!shouldFallbackToLite(primaryErr)) {
@@ -924,12 +1011,15 @@ export async function handleCatatanWaliKelasRequest(
         }
         catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
         modelUsed = FALLBACK_MODEL;
-        rawText = await generateSingleText(
-          apiKey,
-          FALLBACK_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'MINIMAL'
+        rawText = await runCfWithBackoffRetry(() =>
+          generateSingleText(
+            apiKey,
+            FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'MINIMAL',
+            SHORT_TASK_TIMEOUT_MS
+          )
         );
       }
     }
@@ -1001,25 +1091,31 @@ export async function handleCatatanWaliKelasBatchRequest(
 
     if (Date.now() < catatanPrimaryCooldownUntilMs) {
       modelUsed = FALLBACK_MODEL;
-      rawText = await generateSingleText(
-        apiKey,
-        FALLBACK_MODEL,
-        promptData.systemInstruction,
-        promptData.userPrompt,
-        'MINIMAL',
-        undefined,
-        jsonSchema
+      rawText = await runCfWithBackoffRetry(() =>
+        generateSingleText(
+          apiKey,
+          FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          'MINIMAL',
+          BATCH_TASK_TIMEOUT_MS,
+          jsonSchema
+        )
       );
     } else {
       try {
-        rawText = await generateSingleText(
-          apiKey,
-          CATATAN_PRIMARY_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'LOW',
-          SHORT_TASK_TIMEOUT_MS,
-          jsonSchema
+        rawText = await runCfWithBackoffRetry(
+          () =>
+            generateSingleText(
+              apiKey,
+              CATATAN_PRIMARY_MODEL,
+              promptData.systemInstruction,
+              promptData.userPrompt,
+              'LOW',
+              BATCH_TASK_TIMEOUT_MS,
+              jsonSchema
+            ),
+          2
         );
       } catch (primaryErr) {
         if (!shouldFallbackToLite(primaryErr)) {
@@ -1027,14 +1123,16 @@ export async function handleCatatanWaliKelasBatchRequest(
         }
         catatanPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
         modelUsed = FALLBACK_MODEL;
-        rawText = await generateSingleText(
-          apiKey,
-          FALLBACK_MODEL,
-          promptData.systemInstruction,
-          promptData.userPrompt,
-          'MINIMAL',
-          undefined,
-          jsonSchema
+        rawText = await runCfWithBackoffRetry(() =>
+          generateSingleText(
+            apiKey,
+            FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            'MINIMAL',
+            BATCH_TASK_TIMEOUT_MS,
+            jsonSchema
+          )
         );
       }
     }

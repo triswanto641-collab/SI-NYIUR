@@ -391,6 +391,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       const info = buildStudentCatatanPayload(stu, cur);
       let generated = '';
       let usedAi = false;
+      let fallbackReason = '';
 
       try {
         const res = await callCatatanWaliKelasApi(
@@ -415,6 +416,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
+        fallbackReason = formatAppErrorMessage(err, 'Layanan AI sedang sibuk.');
         generated = '';
       }
 
@@ -428,7 +430,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       showToast(
         usedAi
           ? `Catatan Wali Kelas Gemini AI untuk ${stu.name} diperbarui.`
-          : `Catatan otomatis bawaan untuk ${stu.name} diperbarui.`,
+          : `${fallbackReason ? `${fallbackReason} ` : ''}Catatan otomatis bawaan untuk ${stu.name} diperbarui.`,
         usedAi ? 'success' : 'info'
       );
     } finally {

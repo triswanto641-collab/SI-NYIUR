@@ -6,18 +6,15 @@ import type {
   ModulAssistRequestBody,
 } from './modulPrompts';
 
-const FALLBACK_MODUL_API_BASE =
-  'https://ais-pre-ersnajt2ztt6ashzetoksw-947314518107.asia-northeast1.run.app';
+export type AiEndpointPath =
+  | '/api/generate-modul'
+  | '/api/modul-assist'
+  | '/api/kokurikuler-narrative'
+  | '/api/kokurikuler-narrative-batch'
+  | '/api/catatan-wali-kelas'
+  | '/api/catatan-wali-kelas-batch';
 
-export function getCandidateApiUrls(
-  endpointPath:
-    | '/api/generate-modul'
-    | '/api/modul-assist'
-    | '/api/kokurikuler-narrative'
-    | '/api/kokurikuler-narrative-batch'
-    | '/api/catatan-wali-kelas'
-    | '/api/catatan-wali-kelas-batch'
-): string[] {
+export function getCandidateApiUrls(endpointPath: AiEndpointPath): string[] {
   const urls: string[] = [endpointPath];
 
   const envUrl =
@@ -41,281 +38,224 @@ export function getCandidateApiUrls(
     }
   }
 
-  if (
-    typeof window !== 'undefined' &&
-    window.location.origin !== FALLBACK_MODUL_API_BASE
-  ) {
-    const fallbackUrl = `${FALLBACK_MODUL_API_BASE}${endpointPath}`;
-    if (!urls.includes(fallbackUrl)) {
-      urls.push(fallbackUrl);
-    }
+  return urls;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  callerSignal?: AbortSignal,
+  timeoutMs = 35000
+): Promise<Response> {
+  if (callerSignal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
   }
 
-  return urls;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onCallerAbort = () => controller.abort();
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+
+  const timer =
+    timeoutMs > 0
+      ? window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut && !callerSignal?.aborted) {
+      throw new Error('TIMEOUT');
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
+async function postJsonAiEndpoint<TResponse extends { error?: string }>(
+  endpointPath: AiEndpointPath,
+  payload: unknown,
+  options: {
+    defaultUnavailableMessage: string;
+    notActiveMessage: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  }
+): Promise<TResponse> {
+  const candidateUrls = getCandidateApiUrls(endpointPath);
+  let lastErrorMessage = options.defaultUnavailableMessage;
+
+  for (const url of candidateUrls) {
+    if (options.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(payload),
+        },
+        options.signal,
+        options.timeoutMs ?? 35000
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (err instanceof Error && err.message === 'TIMEOUT') {
+        lastErrorMessage =
+          'Waktu tunggu koneksi ke server AI habis. Silakan coba kembali.';
+      } else {
+        lastErrorMessage =
+          'Gagal menghubungi server AI pada domain ini. Periksa koneksi internet Anda lalu coba kembali.';
+      }
+      continue;
+    }
+
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+    if (
+      contentType.includes('text/html') ||
+      response.status === 404 ||
+      response.status === 405
+    ) {
+      lastErrorMessage = options.notActiveMessage;
+      continue;
+    }
+
+    if (!response.ok) {
+      if (contentType.includes('application/json')) {
+        let serverError = '';
+        try {
+          const errJson = (await response.json()) as { error?: string };
+          if (typeof errJson.error === 'string' && errJson.error.trim()) {
+            serverError = errJson.error.trim();
+          }
+        } catch {
+          // ignore parse failure
+        }
+        if (serverError) {
+          throw new Error(serverError);
+        }
+      }
+      lastErrorMessage =
+        response.status === 502 || response.status === 503 || response.status === 504
+          ? 'Server AI sedang sibuk atau belum merespons. Silakan coba beberapa saat lagi.'
+          : `Server mengembalikan status HTTP ${response.status}.`;
+      continue;
+    }
+
+    if (!contentType.includes('application/json')) {
+      lastErrorMessage = 'Respons server bukan format JSON yang valid.';
+      continue;
+    }
+
+    const data = (await response.json()) as TResponse;
+    if (data.error) {
+      throw new Error(data.error);
+    }
+
+    return data;
+  }
+
+  throw new Error(lastErrorMessage);
 }
 
 export async function callModulAssist(
   payload: ModulAssistRequestBody,
   signal?: AbortSignal
 ): Promise<{ text: string; modelUsed?: string }> {
-  const candidateUrls = getCandidateApiUrls('/api/modul-assist');
-  let lastErrorMessage =
-    'Layanan bantuan penulisan AI tidak tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada Cloudflare.';
+  const data = await postJsonAiEndpoint<{
+    text?: string;
+    modelUsed?: string;
+    error?: string;
+  }>('/api/modul-assist', payload, {
+    defaultUnavailableMessage:
+      'Layanan bantuan penulisan AI tidak tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.',
+    notActiveMessage:
+      'Endpoint AI ModulKu belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & secret GEMINI_API_KEY sudah aktif.',
+    signal,
+    timeoutMs: 30000,
+  });
 
-  for (const url of candidateUrls) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      lastErrorMessage =
-        'Tidak dapat terhubung ke server AI. Pastikan koneksi internet stabil.';
-      continue;
-    }
-
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-
-    if (
-      contentType.includes('text/html') ||
-      response.status === 404 ||
-      response.status === 405
-    ) {
-      lastErrorMessage =
-        'Endpoint AI ModulKu belum aktif pada domain ini. Jika memakai Cloudflare, pastikan GEMINI_API_KEY sudah ditambahkan pada menu Variables and Secrets.';
-      continue;
-    }
-
-    if (!response.ok) {
-      if (contentType.includes('application/json')) {
-        try {
-          const errJson = (await response.json()) as { error?: string };
-          if (errJson.error) {
-            throw new Error(errJson.error);
-          }
-        } catch (parsedErr) {
-          if (parsedErr instanceof Error && parsedErr.message) {
-            throw parsedErr;
-          }
-        }
-      }
-      lastErrorMessage = `Server mengembalikan status HTTP ${response.status}.`;
-      continue;
-    }
-
-    if (!contentType.includes('application/json')) {
-      lastErrorMessage = 'Respons server bukan format JSON yang valid.';
-      continue;
-    }
-
-    const data = (await response.json()) as {
-      text?: string;
-      modelUsed?: string;
-      error?: string;
+  if (typeof data.text === 'string' && data.text.trim()) {
+    return {
+      text: data.text.trim(),
+      modelUsed: data.modelUsed,
     };
-    if (data.error) {
-      throw new Error(data.error);
-    }
-    if (typeof data.text === 'string' && data.text.trim()) {
-      return {
-        text: data.text.trim(),
-        modelUsed: data.modelUsed,
-      };
-    }
-
-    lastErrorMessage = 'Server tidak mengembalikan teks hasil perbaikan.';
   }
 
-  throw new Error(lastErrorMessage);
+  throw new Error('Server tidak mengembalikan teks hasil perbaikan.');
 }
 
 export async function callKokurikulerNarrativeApi(
   payload: KokurikulerNarrativeRequestBody,
   signal?: AbortSignal
 ): Promise<{ narrative: string; modelUsed?: string }> {
-  const candidateUrls = getCandidateApiUrls('/api/kokurikuler-narrative');
-  let lastErrorMessage =
-    'Layanan penyusunan narasi Gemini AI belum tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.';
+  const data = await postJsonAiEndpoint<{
+    narrative?: string;
+    modelUsed?: string;
+    error?: string;
+  }>('/api/kokurikuler-narrative', payload, {
+    defaultUnavailableMessage:
+      'Layanan penyusunan narasi Gemini AI belum tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.',
+    notActiveMessage:
+      'Endpoint AI Narasi Kokurikuler belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
+    signal,
+    timeoutMs: 35000,
+  });
 
-  for (const url of candidateUrls) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      lastErrorMessage =
-        'Tidak dapat terhubung ke server AI. Pastikan koneksi internet stabil.';
-      continue;
-    }
-
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-
-    if (
-      contentType.includes('text/html') ||
-      response.status === 404 ||
-      response.status === 405
-    ) {
-      lastErrorMessage =
-        'Endpoint AI Narasi Kokurikuler belum aktif pada domain ini. Pastikan GEMINI_API_KEY sudah dikonfigurasi di server.';
-      continue;
-    }
-
-    if (!response.ok) {
-      if (contentType.includes('application/json')) {
-        try {
-          const errJson = (await response.json()) as { error?: string };
-          if (errJson.error) {
-            throw new Error(errJson.error);
-          }
-        } catch (parsedErr) {
-          if (parsedErr instanceof Error && parsedErr.message) {
-            throw parsedErr;
-          }
-        }
-      }
-      lastErrorMessage = `Server mengembalikan status HTTP ${response.status}.`;
-      continue;
-    }
-
-    if (!contentType.includes('application/json')) {
-      lastErrorMessage = 'Respons server bukan format JSON yang valid.';
-      continue;
-    }
-
-    const data = (await response.json()) as {
-      narrative?: string;
-      modelUsed?: string;
-      error?: string;
+  if (typeof data.narrative === 'string' && data.narrative.trim()) {
+    return {
+      narrative: data.narrative.trim(),
+      modelUsed: data.modelUsed,
     };
-    if (data.error) {
-      throw new Error(data.error);
-    }
-    if (typeof data.narrative === 'string' && data.narrative.trim()) {
-      return {
-        narrative: data.narrative.trim(),
-        modelUsed: data.modelUsed,
-      };
-    }
-
-    lastErrorMessage = 'Server tidak mengembalikan teks narasi kokurikuler.';
   }
 
-  throw new Error(lastErrorMessage);
+  throw new Error('Server tidak mengembalikan teks narasi kokurikuler.');
 }
 
 async function callSingleBatchChunk(
   payload: KokurikulerBatchNarrativeRequestBody,
   signal?: AbortSignal
 ): Promise<{ items: Array<{ studentId: string; narrative: string }>; modelUsed?: string }> {
-  const candidateUrls = getCandidateApiUrls('/api/kokurikuler-narrative-batch');
-  let lastErrorMessage =
-    'Layanan penyusunan narasi massal Gemini AI belum tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.';
+  const data = await postJsonAiEndpoint<{
+    items?: Array<{ studentId: string; narrative: string }>;
+    modelUsed?: string;
+    error?: string;
+  }>('/api/kokurikuler-narrative-batch', payload, {
+    defaultUnavailableMessage:
+      'Layanan penyusunan narasi massal Gemini AI belum tersedia saat ini. Periksa koneksi atau konfigurasi GEMINI_API_KEY pada server.',
+    notActiveMessage:
+      'Endpoint AI Narasi Massal Kokurikuler belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
+    signal,
+    timeoutMs: 45000,
+  });
 
-  for (const url of candidateUrls) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      lastErrorMessage =
-        'Tidak dapat terhubung ke server AI. Pastikan koneksi internet stabil.';
-      continue;
-    }
-
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-
-    if (
-      contentType.includes('text/html') ||
-      response.status === 404 ||
-      response.status === 405
-    ) {
-      lastErrorMessage =
-        'Endpoint AI Narasi Massal Kokurikuler belum aktif pada domain ini. Pastikan GEMINI_API_KEY sudah dikonfigurasi di server.';
-      continue;
-    }
-
-    if (!response.ok) {
-      if (contentType.includes('application/json')) {
-        try {
-          const errJson = (await response.json()) as { error?: string };
-          if (errJson.error) {
-            throw new Error(errJson.error);
-          }
-        } catch (parsedErr) {
-          if (parsedErr instanceof Error && parsedErr.message) {
-            throw parsedErr;
-          }
-        }
-      }
-      lastErrorMessage = `Server mengembalikan status HTTP ${response.status}.`;
-      continue;
-    }
-
-    if (!contentType.includes('application/json')) {
-      lastErrorMessage = 'Respons server bukan format JSON yang valid.';
-      continue;
-    }
-
-    const data = (await response.json()) as {
-      items?: Array<{ studentId: string; narrative: string }>;
-      modelUsed?: string;
-      error?: string;
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    return {
+      items: data.items,
+      modelUsed: data.modelUsed,
     };
-    if (data.error) {
-      throw new Error(data.error);
-    }
-    if (Array.isArray(data.items) && data.items.length > 0) {
-      return {
-        items: data.items,
-        modelUsed: data.modelUsed,
-      };
-    }
-
-    lastErrorMessage = 'Server tidak mengembalikan daftar narasi kokurikuler.';
   }
 
-  throw new Error(lastErrorMessage);
+  throw new Error('Server tidak mengembalikan daftar narasi kokurikuler.');
 }
 
 export async function callKokurikulerBatchNarrativeApi(
@@ -327,13 +267,13 @@ export async function callKokurikulerBatchNarrativeApi(
     return { items: [] };
   }
 
-  const chunkSize = 40;
+  const chunkSize = 20;
   const allItems: Array<{ studentId: string; narrative: string }> = [];
   let modelUsed: string | undefined;
 
   for (let i = 0; i < students.length; i += chunkSize) {
     if (i > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await new Promise((resolve) => setTimeout(resolve, 800));
     }
     const chunk = students.slice(i, i + chunkSize);
     const res = await callSingleBatchChunk(
@@ -354,176 +294,54 @@ export async function callCatatanWaliKelasApi(
   payload: CatatanWaliKelasRequestBody,
   signal?: AbortSignal
 ): Promise<{ note: string; modelUsed?: string }> {
-  const candidateUrls = getCandidateApiUrls('/api/catatan-wali-kelas');
-  let lastErrorMessage =
-    'Layanan penyusunan Catatan Wali Kelas Gemini AI belum tersedia saat ini.';
+  const data = await postJsonAiEndpoint<{
+    note?: string;
+    modelUsed?: string;
+    error?: string;
+  }>('/api/catatan-wali-kelas', payload, {
+    defaultUnavailableMessage:
+      'Layanan penyusunan Catatan Wali Kelas Gemini AI belum tersedia saat ini.',
+    notActiveMessage:
+      'Endpoint AI Catatan Wali Kelas belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
+    signal,
+    timeoutMs: 35000,
+  });
 
-  for (const url of candidateUrls) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      lastErrorMessage =
-        'Tidak dapat terhubung ke server AI. Pastikan koneksi internet stabil.';
-      continue;
-    }
-
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-
-    if (
-      contentType.includes('text/html') ||
-      response.status === 404 ||
-      response.status === 405
-    ) {
-      lastErrorMessage =
-        'Endpoint AI Catatan Wali Kelas belum aktif pada domain ini.';
-      continue;
-    }
-
-    if (!response.ok) {
-      if (contentType.includes('application/json')) {
-        try {
-          const errJson = (await response.json()) as { error?: string };
-          if (errJson.error) {
-            throw new Error(errJson.error);
-          }
-        } catch (parsedErr) {
-          if (parsedErr instanceof Error && parsedErr.message) {
-            throw parsedErr;
-          }
-        }
-      }
-      lastErrorMessage = `Server mengembalikan status HTTP ${response.status}.`;
-      continue;
-    }
-
-    if (!contentType.includes('application/json')) {
-      lastErrorMessage = 'Respons server bukan format JSON yang valid.';
-      continue;
-    }
-
-    const data = (await response.json()) as {
-      note?: string;
-      modelUsed?: string;
-      error?: string;
+  if (typeof data.note === 'string' && data.note.trim()) {
+    return {
+      note: data.note.trim(),
+      modelUsed: data.modelUsed,
     };
-    if (data.error) {
-      throw new Error(data.error);
-    }
-    if (typeof data.note === 'string' && data.note.trim()) {
-      return {
-        note: data.note.trim(),
-        modelUsed: data.modelUsed,
-      };
-    }
-
-    lastErrorMessage = 'Server tidak mengembalikan teks Catatan Wali Kelas.';
   }
 
-  throw new Error(lastErrorMessage);
+  throw new Error('Server tidak mengembalikan teks Catatan Wali Kelas.');
 }
 
 async function callSingleCatatanBatchChunk(
   payload: CatatanWaliKelasBatchRequestBody,
   signal?: AbortSignal
 ): Promise<{ items: Array<{ studentId: string; note: string }>; modelUsed?: string }> {
-  const candidateUrls = getCandidateApiUrls('/api/catatan-wali-kelas-batch');
-  let lastErrorMessage =
-    'Layanan penyusunan Catatan Wali Kelas massal Gemini AI belum tersedia saat ini.';
+  const data = await postJsonAiEndpoint<{
+    items?: Array<{ studentId: string; note: string }>;
+    modelUsed?: string;
+    error?: string;
+  }>('/api/catatan-wali-kelas-batch', payload, {
+    defaultUnavailableMessage:
+      'Layanan penyusunan Catatan Wali Kelas massal Gemini AI belum tersedia saat ini.',
+    notActiveMessage:
+      'Endpoint AI Catatan Wali Kelas massal belum aktif pada domain ini. Pastikan server atau Worker Cloudflare & GEMINI_API_KEY sudah dikonfigurasi.',
+    signal,
+    timeoutMs: 45000,
+  });
 
-  for (const url of candidateUrls) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      lastErrorMessage =
-        'Tidak dapat terhubung ke server AI. Pastikan koneksi internet stabil.';
-      continue;
-    }
-
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-
-    if (
-      contentType.includes('text/html') ||
-      response.status === 404 ||
-      response.status === 405
-    ) {
-      lastErrorMessage =
-        'Endpoint AI Catatan Wali Kelas massal belum aktif pada domain ini.';
-      continue;
-    }
-
-    if (!response.ok) {
-      if (contentType.includes('application/json')) {
-        try {
-          const errJson = (await response.json()) as { error?: string };
-          if (errJson.error) {
-            throw new Error(errJson.error);
-          }
-        } catch (parsedErr) {
-          if (parsedErr instanceof Error && parsedErr.message) {
-            throw parsedErr;
-          }
-        }
-      }
-      lastErrorMessage = `Server mengembalikan status HTTP ${response.status}.`;
-      continue;
-    }
-
-    if (!contentType.includes('application/json')) {
-      lastErrorMessage = 'Respons server bukan format JSON yang valid.';
-      continue;
-    }
-
-    const data = (await response.json()) as {
-      items?: Array<{ studentId: string; note: string }>;
-      modelUsed?: string;
-      error?: string;
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    return {
+      items: data.items,
+      modelUsed: data.modelUsed,
     };
-    if (data.error) {
-      throw new Error(data.error);
-    }
-    if (Array.isArray(data.items) && data.items.length > 0) {
-      return {
-        items: data.items,
-        modelUsed: data.modelUsed,
-      };
-    }
-
-    lastErrorMessage = 'Server tidak mengembalikan daftar Catatan Wali Kelas.';
   }
 
-  throw new Error(lastErrorMessage);
+  throw new Error('Server tidak mengembalikan daftar Catatan Wali Kelas.');
 }
 
 export async function callCatatanWaliKelasBatchApi(
@@ -535,13 +353,13 @@ export async function callCatatanWaliKelasBatchApi(
     return { items: [] };
   }
 
-  const chunkSize = 40;
+  const chunkSize = 20;
   const allItems: Array<{ studentId: string; note: string }> = [];
   let modelUsed: string | undefined;
 
   for (let i = 0; i < students.length; i += chunkSize) {
     if (i > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await new Promise((resolve) => setTimeout(resolve, 800));
     }
     const chunk = students.slice(i, i + chunkSize);
     const res = await callSingleCatatanBatchChunk(
@@ -557,5 +375,3 @@ export async function callCatatanWaliKelasBatchApi(
 
   return { items: allItems, modelUsed };
 }
-
-

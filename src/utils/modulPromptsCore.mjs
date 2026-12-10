@@ -706,32 +706,55 @@ ${studentsText}`;
   };
 }
 
-export function sanitizeKokurikulerBatchOutput(raw, allowedStudentIds) {
-  let cleaned = raw.trim();
+function parseBatchJsonPayload(raw) {
+  let cleaned = String(raw || '').trim();
   cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/g, '').trim();
   try {
-    const parsed = JSON.parse(cleaned);
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : typeof parsed === 'object' && parsed !== null && Array.isArray(parsed.items)
-      ? parsed.items
-      : [];
-    const results = [];
-    const seen = new Set();
-    for (const item of arr) {
-      if (typeof item !== 'object' || item === null) continue;
-      const sid = String(item.studentId || '').trim();
-      const rawNar = String(item.narrative || '').trim();
-      if (!sid || !rawNar || !allowedStudentIds.has(sid) || seen.has(sid)) continue;
-      const nar = sanitizeKokurikulerNarrativeOutput(rawNar);
-      if (!nar) continue;
-      seen.add(sid);
-      results.push({ studentId: sid, narrative: nar });
-    }
-    return results;
+    return JSON.parse(cleaned);
   } catch {
-    return [];
+    const arrStart = cleaned.indexOf('[');
+    const arrEnd = cleaned.lastIndexOf(']');
+    if (arrStart !== -1 && arrEnd > arrStart) {
+      try {
+        return JSON.parse(cleaned.slice(arrStart, arrEnd + 1));
+      } catch {
+        // continue
+      }
+    }
+    const objStart = cleaned.indexOf('{');
+    const objEnd = cleaned.lastIndexOf('}');
+    if (objStart !== -1 && objEnd > objStart) {
+      try {
+        return JSON.parse(cleaned.slice(objStart, objEnd + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
+}
+
+export function sanitizeKokurikulerBatchOutput(raw, allowedStudentIds) {
+  const parsed = parseBatchJsonPayload(raw);
+  if (!parsed) return [];
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === 'object' && parsed !== null && Array.isArray(parsed.items)
+    ? parsed.items
+    : [];
+  const results = [];
+  const seen = new Set();
+  for (const item of arr) {
+    if (typeof item !== 'object' || item === null) continue;
+    const sid = String(item.studentId || '').trim();
+    const rawNar = String(item.narrative || '').trim();
+    if (!sid || !rawNar || !allowedStudentIds.has(sid) || seen.has(sid)) continue;
+    const nar = sanitizeKokurikulerNarrativeOutput(rawNar);
+    if (!nar) continue;
+    seen.add(sid);
+    results.push({ studentId: sid, narrative: nar });
+  }
+  return results;
 }
 
 export const CATATAN_WALI_KELAS_SYSTEM_INSTRUCTION = `Anda adalah Wali Kelas Sekolah Dasar (SD) yang berpengalaman, hangat, objektif, dan berpedoman pada Kurikulum Merdeka (Kemendikbudristek RI).
@@ -890,30 +913,25 @@ ${studentsText}`;
 }
 
 export function sanitizeCatatanWaliKelasBatchOutput(raw, allowedStudentIds) {
-  let cleaned = raw.trim();
-  cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/g, '').trim();
-  try {
-    const parsed = JSON.parse(cleaned);
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : typeof parsed === 'object' && parsed !== null && Array.isArray(parsed.items)
-      ? parsed.items
-      : [];
-    const results = [];
-    const seen = new Set();
-    for (const item of arr) {
-      if (typeof item !== 'object' || item === null) continue;
-      const sid = String(item.studentId || '').trim();
-      const rawNote = String(item.note || item.narrative || '').trim();
-      if (!sid || !rawNote || !allowedStudentIds.has(sid) || seen.has(sid)) continue;
-      const note = sanitizeCatatanWaliKelasOutput(rawNote);
-      if (!note) continue;
-      seen.add(sid);
-      results.push({ studentId: sid, note });
-    }
-    return results;
-  } catch {
-    return [];
+  const parsed = parseBatchJsonPayload(raw);
+  if (!parsed) return [];
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === 'object' && parsed !== null && Array.isArray(parsed.items)
+    ? parsed.items
+    : [];
+  const results = [];
+  const seen = new Set();
+  for (const item of arr) {
+    if (typeof item !== 'object' || item === null) continue;
+    const sid = String(item.studentId || '').trim();
+    const rawNote = String(item.note || item.narrative || '').trim();
+    if (!sid || !rawNote || !allowedStudentIds.has(sid) || seen.has(sid)) continue;
+    const note = sanitizeCatatanWaliKelasOutput(rawNote);
+    if (!note) continue;
+    seen.add(sid);
+    results.push({ studentId: sid, note });
   }
+  return results;
 }
 

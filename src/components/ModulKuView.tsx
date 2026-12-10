@@ -646,8 +646,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
     }
 
     const candidateUrls = getCandidateApiUrls('/api/generate-modul');
-    let lastErrorMessage =
-      'Tidak dapat terhubung ke layanan penyusun modul. Periksa koneksi internet lalu coba kembali.';
+    let lastErrorMessage = '';
 
     try {
       for (const apiUrl of candidateUrls) {
@@ -668,8 +667,10 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
           if (isAbortError(fetchErr) || controller.signal.aborted) {
             return;
           }
-          lastErrorMessage =
-            'Gagal terhubung ke server penyusun modul. Jika berjalan di Cloudflare Workers/Pages, pastikan fungsi /api dan secret GEMINI_API_KEY sudah aktif.';
+          if (!lastErrorMessage) {
+            lastErrorMessage =
+              'Gagal terhubung ke server penyusun modul. Jika berjalan di Cloudflare Workers/Pages, pastikan fungsi /api dan secret GEMINI_API_KEY sudah aktif.';
+          }
           continue;
         }
 
@@ -859,7 +860,10 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
         return;
       }
 
-      setApiError(lastErrorMessage);
+      setApiError(
+        lastErrorMessage ||
+          'Tidak dapat terhubung ke layanan penyusun modul. Periksa koneksi internet lalu coba kembali.'
+      );
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) {
         return;
