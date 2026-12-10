@@ -2215,7 +2215,7 @@ export default function App() {
 
   if (!authReady || authVerificationLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div className="flex min-h-screen items-center justify-center bg-[#e9eef5] bg-[linear-gradient(155deg,#e6ecf4_0%,#eef2f7_52%,#e2e8f2_100%)]">
         <div className="text-center">
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-navy-900 border-t-transparent" />
           <p className="mt-3 text-sm font-medium text-slate-600">
@@ -2934,9 +2934,12 @@ export default function App() {
       </aside>
 
       {/* Main Workspace */}
-      <div id="app-main-col" className="flex min-w-0 flex-1 flex-col lg:overflow-hidden">
+      <div
+        id="app-main-col"
+        className="flex min-w-0 flex-1 flex-col bg-[#e9eef5] bg-[linear-gradient(155deg,#e6ecf4_0%,#eef2f7_52%,#e2e8f2_100%)] lg:overflow-hidden print:bg-white"
+      >
         {/* Top Bar (3-Zone Contract) */}
-        <header className="no-print sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 lg:flex-nowrap lg:gap-8">
+        <header className="no-print sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 border-b border-slate-300/75 bg-white/90 px-4 py-3 shadow-[0_1px_2px_rgba(15,41,74,0.04)] backdrop-blur-md sm:px-6 lg:flex-nowrap lg:gap-8">
           {/* Zone 1: Active Class Context */}
           <div className="flex min-w-0 items-center gap-3">
             <button
