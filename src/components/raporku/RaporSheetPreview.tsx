@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import {
   composeKokurikulerNarrative,
@@ -85,8 +85,6 @@ interface RaporBatchPreviewProps {
     withGrades: number;
     all: number;
   };
-  autoPrint?: boolean;
-  onAutoPrintConsumed?: () => void;
   onBack: () => void;
 }
 
@@ -786,32 +784,12 @@ export const RaporBatchPreview: React.FC<RaporBatchPreviewProps> = ({
   batchScope,
   onBatchScopeChange,
   counts,
-  autoPrint = false,
-  onAutoPrintConsumed,
   onBack,
 }) => {
-  const { printDocument } = usePrint();
   const { showToast } = useToast();
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const issueDateDisplay = formatIndonesianDate(issueDateIso);
-
-  useEffect(() => {
-    if (!autoPrint) return;
-    if (items.length === 0) {
-      onAutoPrintConsumed?.();
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      onAutoPrintConsumed?.();
-      printDocument({
-        title: `Rapor_Semua_${className}_${semester}_${items.length}Siswa`,
-        orientation: 'portrait',
-        paperSize: 'A4',
-      });
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [autoPrint, items.length, className, semester, onAutoPrintConsumed, printDocument]);
 
   const handleDownloadBatchPdf = async () => {
     if (items.length === 0) {
@@ -848,18 +826,6 @@ export const RaporBatchPreview: React.FC<RaporBatchPreviewProps> = ({
     } finally {
       setExportingPdf(false);
     }
-  };
-
-  const handlePrintAll = () => {
-    if (items.length === 0) {
-      showToast('Tidak ada rapor siswa pada cakupan yang dipilih.', 'info');
-      return;
-    }
-    printDocument({
-      title: `Rapor_Semua_${className}_${semester}_${items.length}Siswa`,
-      orientation: 'portrait',
-      paperSize: 'A4',
-    });
   };
 
   return (
@@ -911,15 +877,6 @@ export const RaporBatchPreview: React.FC<RaporBatchPreviewProps> = ({
                 ? `Membuat PDF (${items.length})...`
                 : `Simpan Semua PDF (${items.length})`}
             </span>
-          </button>
-          <button
-            type="button"
-            disabled={items.length === 0}
-            onClick={handlePrintAll}
-            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Printer className="h-4 w-4 shrink-0" />
-            <span>Cetak Semua ({items.length})</span>
           </button>
         </div>
       </div>

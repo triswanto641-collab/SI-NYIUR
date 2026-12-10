@@ -52,7 +52,27 @@ export function drawImageDataUrlInPdf(
   if (!clean.startsWith('data:image/')) return false;
   try {
     const fmt = inferJsPdfImageFormat(clean);
-    doc.addImage(clean, fmt, x, y, widthMm, heightMm);
+    let drawX = x;
+    let drawY = y;
+    let drawW = widthMm;
+    let drawH = heightMm;
+
+    try {
+      const props = doc.getImageProperties(clean);
+      const naturalW = Number(props?.width || 0);
+      const naturalH = Number(props?.height || 0);
+      if (naturalW > 0 && naturalH > 0 && widthMm > 0 && heightMm > 0) {
+        const scale = Math.min(widthMm / naturalW, heightMm / naturalH);
+        drawW = naturalW * scale;
+        drawH = naturalH * scale;
+        drawX = x + (widthMm - drawW) / 2;
+        drawY = y + (heightMm - drawH) / 2;
+      }
+    } catch {
+      // Fall back to explicit box dimensions if metadata cannot be parsed
+    }
+
+    doc.addImage(clean, fmt, drawX, drawY, drawW, drawH);
     return true;
   } catch {
     return false;
