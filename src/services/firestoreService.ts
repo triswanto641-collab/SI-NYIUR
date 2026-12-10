@@ -3414,6 +3414,7 @@ export async function renameClassInFirestore(params: {
       raporKelengkapanSnap,
       kokRecSnap,
       kokCfgSnap,
+      journalSnap,
     ] = await Promise.all([
       getDocs(query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID))),
       getDocs(query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))),
@@ -3429,6 +3430,7 @@ export async function renameClassInFirestore(params: {
       getDocs(query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID))),
       getDocs(query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID))),
       getDocs(query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID))),
     ]);
 
     const stuOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
@@ -3629,6 +3631,21 @@ export async function renameClassInFirestore(params: {
       }
     });
     if (kokRecOps.length > 0) await commitBatchedOperations(kokRecOps, 'kokurikuler_records', 5);
+
+    const journalOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    journalSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        journalOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (journalOps.length > 0) await commitBatchedOperations(journalOps, 'teaching_journals', 50);
 
     const existingKokCfgIds = new Set<string>();
     kokCfgSnap.forEach((d) => existingKokCfgIds.add(d.id));
@@ -5085,6 +5102,152 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
       return savedIndividually;
     }
     throw firstFatalErr || batchErr;
+  }
+}
+
+export interface TeachingJournalInput {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  journalDate: string;
+  jamKe: string;
+  learningObjective: string;
+  activitySummary: string;
+  reflectionFollowUp: string;
+  teacherName: string;
+  uid: string;
+}
+
+function buildNormalizedTeachingJournalPayload(params: TeachingJournalInput) {
+  const safeAcademicYear = clampStr(params.academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClassName = normalizeClassLabel(params.className) || 'Kelas 1 A';
+  const safeSubjectName = clampStr(params.subjectName, 120) || 'Bahasa Indonesia';
+  const safeJournalDate = /^\d{4}-\d{2}-\d{2}$/.test(params.journalDate)
+    ? params.journalDate
+    : getLocalDateISO();
+  const safeJamKe = clampStr(params.jamKe, 40) || '1 - 2';
+  const safeObjective = clampStr(params.learningObjective, 600) || '-';
+  const safeSummary = clampStr(params.activitySummary, 1200) || '-';
+  const safeReflection = clampStr(params.reflectionFollowUp, 800);
+  const safeTeacherName = clampStr(params.teacherName, 120);
+
+  return {
+    academicYear: safeAcademicYear,
+    semester: safeSemester,
+    className: safeClassName,
+    subjectName: safeSubjectName,
+    journalDate: safeJournalDate,
+    jamKe: safeJamKe,
+    learningObjective: safeObjective,
+    activitySummary: safeSummary,
+    reflectionFollowUp: safeReflection,
+    teacherName: safeTeacherName,
+  };
+}
+
+export async function createTeachingJournalInFirestore(
+  params: TeachingJournalInput
+): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  const id = generateSafeId('jrn');
+  const path = `teaching_journals/${id}`;
+  const normalized = buildNormalizedTeachingJournalPayload(params);
+
+  try {
+    await setDoc(doc(db, 'teaching_journals', id), {
+      schoolId: SCHOOL_ID,
+      ...normalized,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTeachingJournalInFirestore(
+  params: TeachingJournalInput & { journalId: string }
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  const path = `teaching_journals/${params.journalId}`;
+  const ref = doc(db, 'teaching_journals', params.journalId);
+  const normalized = buildNormalizedTeachingJournalPayload(params);
+
+  try {
+    await updateDoc(ref, {
+      ...normalized,
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (isNotFoundFirestoreError(error)) {
+      await setDoc(ref, {
+        schoolId: SCHOOL_ID,
+        ...normalized,
+        createdBy: effectiveUid,
+        createdAt: serverTimestamp(),
+        updatedBy: effectiveUid,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveTeachingJournalsBatchInFirestore(params: {
+  entries: Array<Omit<TeachingJournalInput, 'uid'>>;
+  uid: string;
+}): Promise<string[]> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  if (params.entries.length === 0) return [];
+
+  const createdIds: string[] = [];
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = params.entries.map(
+    (entry) => {
+      const id = generateSafeId('jrn');
+      createdIds.push(id);
+      const normalized = buildNormalizedTeachingJournalPayload({
+        ...entry,
+        uid: effectiveUid,
+      });
+      return (batch) => {
+        batch.set(doc(db, 'teaching_journals', id), {
+          schoolId: SCHOOL_ID,
+          ...normalized,
+          createdBy: effectiveUid,
+          createdAt: serverTimestamp(),
+          updatedBy: effectiveUid,
+          updatedAt: serverTimestamp(),
+        });
+      };
+    }
+  );
+
+  await commitBatchedOperations(ops, 'teaching_journals', 50);
+  return createdIds;
+}
+
+export async function deleteTeachingJournalInFirestore(journalId: string): Promise<void> {
+  const path = `teaching_journals/${journalId}`;
+  try {
+    await deleteDoc(doc(db, 'teaching_journals', journalId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

@@ -31,6 +31,7 @@ import {
   Maximize2,
   Megaphone,
   Minimize2,
+  NotebookPen,
   PanelLeft,
   Settings,
   Users,
@@ -43,6 +44,7 @@ import { DailyAttendanceView } from './components/DailyAttendanceView';
 import { DocumentationArchiveView } from './components/DocumentationArchiveView';
 import { HomeView } from './components/HomeView';
 import { HomeroomSettingsView } from './components/HomeroomSettingsView';
+import { JurnalKuView } from './components/JurnalKuView';
 import { LessonSchedulesView } from './components/LessonSchedulesView';
 import { LibraryView, type LibrarySubTab } from './components/LibraryView';
 import { LiveClock } from './components/LiveClock';
@@ -138,6 +140,7 @@ import {
   type StudentCase,
   type TeacherAccountItem,
   type TeacherItem,
+  type TeachingJournalEntry,
   type UserProfile,
 } from './types';
 
@@ -226,6 +229,7 @@ export default function App() {
   const [kokurikulerActivities, setKokurikulerActivities] = useState<KokurikulerActivity[]>([]);
   const [kokurikulerRecords, setKokurikulerRecords] = useState<KokurikulerStudentRecord[]>([]);
   const [kokurikulerClassConfigs, setKokurikulerClassConfigs] = useState<KokurikulerClassConfig[]>([]);
+  const [teachingJournals, setTeachingJournals] = useState<TeachingJournalEntry[]>([]);
 
   const syncedStaffRolesFingerprintRef = useRef<string>('');
   const initialAppConfigLoadedRef = useRef(false);
@@ -279,6 +283,7 @@ export default function App() {
         setKokurikulerActivities([]);
         setKokurikulerRecords([]);
         setKokurikulerClassConfigs([]);
+        setTeachingJournals([]);
         initialAppConfigLoadedRef.current = false;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
@@ -1579,6 +1584,51 @@ export default function App() {
       }
     );
 
+    const unsubTeachingJournals = onSnapshot(
+      query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: TeachingJournalEntry[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            subjectName: String(d.subjectName || ''),
+            journalDate: String(d.journalDate || ''),
+            jamKe: String(d.jamKe || ''),
+            learningObjective: String(d.learningObjective || ''),
+            activitySummary: String(d.activitySummary || ''),
+            reflectionFollowUp: String(d.reflectionFollowUp || ''),
+            teacherName: String(d.teacherName || ''),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort(
+          (a, b) =>
+            a.journalDate.localeCompare(b.journalDate) ||
+            a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true }) ||
+            (a.createdAtMs || 0) - (b.createdAtMs || 0)
+        );
+        setTeachingJournals(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'teaching_journals');
+        } catch (wrapped) {
+          console.warn('Gagal memuat data JurnalKu:', wrapped);
+        }
+      }
+    );
+
     return () => {
       unsubAttendance();
       unsubHolidays();
@@ -1601,6 +1651,7 @@ export default function App() {
       unsubKokurikulerActivities();
       unsubKokurikulerRecords();
       unsubKokurikulerClassConfigs();
+      unsubTeachingJournals();
     };
   }, [authReady, firebaseUser, showToast]);
 
@@ -2549,6 +2600,7 @@ export default function App() {
                 activeTab === 'daily' ||
                 activeTab === 'recap' ||
                 activeTab === 'students' ||
+                activeTab === 'jurnalku' ||
                 activeTab === 'cases' ||
                 activeTab === 'modulku' ||
                 activeTab === 'raporku'
@@ -2631,6 +2683,23 @@ export default function App() {
                     </nav>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('jurnalku');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'jurnalku'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <NotebookPen className="h-4 w-4 shrink-0" />
+                  <span className="truncate">JurnalKu</span>
+                </button>
 
                 <button
                   type="button"
@@ -2962,6 +3031,8 @@ export default function App() {
                   ? 'Buku Induk Siswa'
                   : activeTab === 'settings'
                   ? appConfig.settingsLabel
+                  : activeTab === 'jurnalku'
+                  ? 'JurnalKu'
                   : activeTab === 'cases'
                   ? 'Buku Kasus Siswa'
                   : activeTab === 'modulku'
@@ -3001,6 +3072,8 @@ export default function App() {
                   ? `Database Induk Siswa Lintas Kelas · ${settings.schoolName}`
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
+                  : activeTab === 'jurnalku'
+                  ? `Jurnal Harian Mengajar Guru · ${settings.schoolName}`
                   : activeTab === 'raporku'
                   ? `Pengolahan Rapor Kurikulum Merdeka & Kokurikuler · ${settings.schoolName}`
                   : activeTab === 'library-circulation'
@@ -3220,6 +3293,24 @@ export default function App() {
                 teachersByClass={syncedTeachersByClass}
                 existingTeacherClasses={existingTeacherClasses}
                 availableClasses={availableClasses}
+                uid={uid}
+              />
+            )}
+
+            {activeTab === 'jurnalku' && (
+              <JurnalKuView
+                journals={teachingJournals}
+                settings={settings}
+                allStudents={allStudents}
+                availableClasses={availableClasses}
+                teachersByClass={syncedTeachersByClass}
+                allAttendanceRecords={allAttendanceRecords}
+                tpConfigs={raporTpConfigs}
+                activeClass={activeClass}
+                onClassChange={setActiveClass}
+                teacherRestrictedClass={teacherRestrictedClass}
+                teacherDisplayName={userProfile?.displayName || firebaseUser.displayName || ''}
+                isAdmin={isAdmin}
                 uid={uid}
               />
             )}

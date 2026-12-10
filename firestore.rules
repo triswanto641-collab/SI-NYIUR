@@ -976,6 +976,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTeachingJournal(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
+          'journalDate', 'jamKe', 'learningObjective', 'activitySummary',
+          'reflectionFollowUp', 'teacherName',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
+          'journalDate', 'jamKe', 'learningObjective', 'activitySummary',
+          'reflectionFollowUp', 'teacherName',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 120
+        && data.journalDate is string && data.journalDate.size() == 10 && data.journalDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.jamKe is string && data.jamKe.size() >= 1 && data.jamKe.size() <= 40
+        && data.learningObjective is string && data.learningObjective.size() >= 1 && data.learningObjective.size() <= 600
+        && data.activitySummary is string && data.activitySummary.size() >= 1 && data.activitySummary.size() <= 1200
+        && data.reflectionFollowUp is string && data.reflectionFollowUp.size() <= 800
+        && data.teacherName is string && data.teacherName.size() <= 120
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (PII Isolated)
@@ -1948,6 +1978,43 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(configId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
+    }
+
+    // 32. Daily Teacher Teaching Journals / JurnalKu (Shared School Administration)
+    match /teaching_journals/{journalId} {
+      allow get: if isValidId(journalId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(journalId)
+        && isVerified()
+        && isValidTeachingJournal(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(journalId)
+        && isVerified()
+        && isValidTeachingJournal(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'academicYear', 'semester', 'className', 'subjectName',
+            'journalDate', 'jamKe', 'learningObjective', 'activitySummary',
+            'reflectionFollowUp', 'teacherName', 'updatedBy', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(journalId) && isVerified() && (
         resource == null
         || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
         || (!('schoolId' in existing()) && isAdmin())

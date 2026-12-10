@@ -55,7 +55,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -1607,5 +1607,286 @@ export function generateCatatanWaliKelas(params: {
   return sentences.join(' ');
 }
 
+// ==================== JURNALKU (JURNAL HARIAN MENGAJAR GURU) ====================
 
+export interface TeachingJournalEntry {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  journalDate: string; // YYYY-MM-DD
+  jamKe: string;
+  learningObjective: string;
+  activitySummary: string;
+  reflectionFollowUp: string;
+  teacherName: string;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isSampleDraft?: boolean;
+}
 
+export interface JournalAttendanceSummary {
+  sick: number;
+  permission: number;
+  absent: number;
+  present: number;
+  recordedCount: number;
+  classTotal: number;
+  hasAttendanceInput: boolean;
+}
+
+export function resolveSubjectsForClassAndSemester(params: {
+  className: ClassName;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  tpConfigs?: RaporTpConfig[];
+  extraSubjects?: string[];
+}): string[] {
+  const fase = getFaseFromClassName(params.className);
+  const tingkat = getTingkatFromClassName(params.className, fase);
+  const baseSubjects = getBaseSubjectsForFase(fase);
+
+  const configuredSeni = new Set<string>();
+  (params.tpConfigs || []).forEach((cfg) => {
+    if (
+      cfg.academicYear === params.academicYear &&
+      cfg.semester === params.semester &&
+      cfg.tingkat === tingkat &&
+      (cfg.baseSubject === 'Seni' ||
+        (SENI_BRANCH_OPTIONS as readonly string[]).includes(cfg.subjectName))
+    ) {
+      configuredSeni.add(cfg.subjectName);
+    }
+  });
+
+  const orderedSeni =
+    configuredSeni.size > 0
+      ? SENI_BRANCH_OPTIONS.filter((branch) => configuredSeni.has(branch))
+      : ['Seni Rupa', 'Seni Musik'];
+
+  const resolved: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (name: string) => {
+    const clean = String(name || '').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    resolved.push(clean);
+  };
+
+  baseSubjects.forEach((subj) => {
+    if (subj === 'Seni') {
+      orderedSeni.forEach(pushUnique);
+    } else {
+      pushUnique(subj);
+    }
+  });
+
+  (params.tpConfigs || []).forEach((cfg) => {
+    if (
+      cfg.academicYear === params.academicYear &&
+      cfg.semester === params.semester &&
+      cfg.tingkat === tingkat
+    ) {
+      pushUnique(cfg.subjectName);
+    }
+  });
+
+  (params.extraSubjects || []).forEach(pushUnique);
+
+  return resolved;
+}
+
+export function computeJournalAttendanceSummary(params: {
+  attendanceRecords: AttendanceRecord[];
+  allStudents: Student[];
+  className: ClassName;
+  journalDate: string;
+}): JournalAttendanceSummary {
+  const classStudents = params.allStudents.filter((s) => s.className === params.className);
+  const classStudentIds = new Set(classStudents.map((s) => s.id));
+  const matching = params.attendanceRecords.filter(
+    (rec) =>
+      rec.className === params.className &&
+      rec.date === params.journalDate &&
+      (classStudentIds.size === 0 || classStudentIds.has(rec.studentId))
+  );
+
+  let sick = 0;
+  let permission = 0;
+  let absent = 0;
+  let present = 0;
+
+  matching.forEach((rec) => {
+    if (rec.status === 'S') sick += 1;
+    else if (rec.status === 'I') permission += 1;
+    else if (rec.status === 'A') absent += 1;
+    else if (rec.status === 'H') present += 1;
+  });
+
+  return {
+    sick,
+    permission,
+    absent,
+    present,
+    recordedCount: matching.length,
+    classTotal: classStudents.length,
+    hasAttendanceInput: matching.length > 0,
+  };
+}
+
+export function formatJournalDateWithDay(dateIso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateIso || '').trim());
+  if (!match) return dateIso || '-';
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dateObj = new Date(year, month, day);
+  if (Number.isNaN(dateObj.getTime())) return dateIso;
+  const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const monthNames = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+  return `${dayNames[dateObj.getDay()]}, ${String(day).padStart(2, '0')} ${monthNames[month]} ${year}`;
+}
+
+function getRecentWeekdayIsoOffsets(baseIso: string, offsets: number[]): string[] {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(baseIso);
+  const baseDate = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date();
+  return offsets.map((offset) => {
+    const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() - offset);
+    if (d.getDay() === 0) d.setDate(d.getDate() - 2);
+    else if (d.getDay() === 6) d.setDate(d.getDate() - 1);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  });
+}
+
+export function buildSampleTeachingJournalDrafts(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectFilter?: string;
+  teacherName?: string;
+}): TeachingJournalEntry[] {
+  const fase = getFaseFromClassName(params.className);
+  const teacher = params.teacherName || 'Wali Kelas';
+  const todayIso = getLocalDateISO();
+  const [date1, date2, date3] = getRecentWeekdayIsoOffsets(todayIso, [2, 1, 0]);
+  const specificSubject =
+    params.subjectFilter && params.subjectFilter !== 'ALL' ? params.subjectFilter.trim() : '';
+
+  const fallbackSubject3 = fase === 'Fase A' ? 'Pendidikan Pancasila' : 'IPAS';
+
+  const makeEntry = (
+    idx: number,
+    date: string,
+    subjectName: string,
+    jamKe: string,
+    learningObjective: string,
+    activitySummary: string,
+    reflectionFollowUp: string
+  ): TeachingJournalEntry => ({
+    id: `sample_jurnal_${idx}_${slugifyRaporPart(params.className, 'kls')}_${slugifyRaporPart(
+      subjectName,
+      'mpl'
+    )}`,
+    schoolId: SCHOOL_ID,
+    academicYear: params.academicYear,
+    semester: params.semester,
+    className: params.className,
+    subjectName,
+    journalDate: date,
+    jamKe,
+    learningObjective,
+    activitySummary,
+    reflectionFollowUp,
+    teacherName: teacher,
+    isSampleDraft: true,
+  });
+
+  if (specificSubject) {
+    return [
+      makeEntry(
+        1,
+        date1,
+        specificSubject,
+        '1 - 2',
+        `Memahami konsep dasar dan kosakata kunci pada materi awal ${specificSubject} di ${params.className}.`,
+        `Apersepsi bersama siswa, menyimak penjelasan guru melalui media visual, diskusi kelompok kecil, serta latihan terbimbing.`,
+        `Sebagian besar siswa aktif berdiskusi; 2 siswa perlu pendampingan ulang pada latihan mandiri di pertemuan berikutnya.`
+      ),
+      makeEntry(
+        2,
+        date2,
+        specificSubject,
+        '3 - 4',
+        `Menerapkan pemahaman materi ${specificSubject} melalui pemecahan masalah sederhana dalam konteks sehari-hari.`,
+        `Mengulas materi sebelumnya, praktik mengerjakan LKPD berpasangan, presentasi singkat hasil kerja siswa, dan penguatan konsep.`,
+        `Siswa antusias mempresentasikan jawaban; tindak lanjut memberikan soal pengayaan bagi kelompok yang sudah tuntas.`
+      ),
+      makeEntry(
+        3,
+        date3,
+        specificSubject,
+        '1 - 2',
+        `Mengevaluasi ketercapaian tujuan pembelajaran ${specificSubject} melalui asesmen formatif singkat.`,
+        `Tanya jawab interaktif, kuis formatif tertulis, pembahasan bersama di papan tulis, serta refleksi pembelajaran hari ini.`,
+        `Ketuntasan klasikal mencapai target; siswa yang masih keliru diberikan bimbingan remedial selama 15 menit usai jam pelajaran.`
+      ),
+    ];
+  }
+
+  return [
+    makeEntry(
+      1,
+      date1,
+      'Bahasa Indonesia',
+      '1 - 2',
+      fase === 'Fase A'
+        ? 'Membaca dan menulis kata sederhana serta memahami isi teks pendek dengan lafal yang tepat.'
+        : 'Mengidentifikasi gagasan pokok dan informasi penting dari teks bacaan nonfiksi dengan tepat.',
+      `Pembiasaan membaca nyaring 10 menit, tanya jawab isi bacaan, kerja kelompok mengisi LKPD, dan mempresentasikan hasil diskusi.`,
+      `Siswa cukup lancar memahami isi teks; tindak lanjut membimbing 2 siswa dalam merangkai kalimat efektif.`
+    ),
+    makeEntry(
+      2,
+      date2,
+      'Matematika',
+      '3 - 4',
+      fase === 'Fase A'
+        ? 'Melakukan operasi penjumlahan dan pengurangan bilangan cacah menggunakan benda konkret.'
+        : 'Menyelesaikan masalah kontekstual yang berkaitan dengan operasi hitung pecahan dan bilangan cacah.',
+      `Eksplorasi menggunakan alat peraga kelas, demonstrasi langkah penyelesaian di papan tulis, latihan mandiri, dan umpan balik langsung.`,
+      `Siswa terbantu dengan alat peraga konkret; pertemuan berikut perlu tambahan latihan soal cerita bertingkat.`
+    ),
+    makeEntry(
+      3,
+      date3,
+      fallbackSubject3,
+      '5 - 6',
+      fase === 'Fase A'
+        ? 'Mengenal aturan di lingkungan sekolah dan menunjukkan sikap tertib serta saling menghargai.'
+        : 'Mengamati perubahan wujud benda serta keterkaitannya dengan peristiwa dalam kehidupan sehari-hari.',
+      `Pengamatan gambar/video kontekstual, percobaan atau simulasi kelompok di kelas, dan menyimpulkan materi bersama guru.`,
+      `Pembelajaran berlangsung aktif dan kondusif; tindak lanjut memberi proyek mini pengamatan di rumah.`
+    ),
+  ];
+}

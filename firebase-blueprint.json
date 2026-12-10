@@ -2474,6 +2474,100 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "TeachingJournal": {
+      "title": "TeachingJournal",
+      "description": "Daily teacher teaching journal entry (JurnalKu) scoped by school, academic year, semester, class, and subject.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "journalDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "jamKe": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "learningObjective": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "activitySummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "reflectionFollowUp": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "className",
+        "subjectName",
+        "journalDate",
+        "jamKe",
+        "learningObjective",
+        "activitySummary",
+        "reflectionFollowUp",
+        "teacherName",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2604,6 +2698,10 @@
     "/kokurikuler_class_configs/{configId}": {
       "schema": { "$ref": "#/entities/KokurikulerClassConfig" },
       "description": "Per-class multi-selected active Kokurikuler activities."
+    },
+    "/teaching_journals/{journalId}": {
+      "schema": { "$ref": "#/entities/TeachingJournal" },
+      "description": "Daily teacher teaching journal entries (JurnalKu) under Administrasi Kelas."
     }
   }
 }
