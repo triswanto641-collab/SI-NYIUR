@@ -35,13 +35,21 @@ import {
   type SeniBranch,
   type Student,
 } from '../types';
-import { exportRaporStudentPdfA4 } from '../utils/raporPdf';
+import {
+  exportRaporBatchPdfA4,
+  exportRaporStudentPdfA4,
+} from '../utils/raporPdf';
 import { KokurikulerSection } from './raporku/KokurikulerSection';
 import { RaporInputNilaiTab } from './raporku/RaporInputNilaiTab';
 import { RaporKelengkapanTab } from './raporku/RaporKelengkapanTab';
 import { RaporRekapNilaiTab } from './raporku/RaporRekapNilaiTab';
 import { RaporSavedGradesTab } from './raporku/RaporSavedGradesTab';
-import { RaporSheetPreview } from './raporku/RaporSheetPreview';
+import {
+  RaporBatchPreview,
+  RaporSheetPreview,
+  type RaporBatchItemData,
+  type RaporBatchScope,
+} from './raporku/RaporSheetPreview';
 import { RaporTpKkmTab } from './raporku/RaporTpKkmTab';
 import { useToast } from './Toast';
 
@@ -140,9 +148,12 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(settings.semester || 'Ganjil');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [previewStudentId, setPreviewStudentId] = useState<string | null>(null);
+  const [previewBatchMode, setPreviewBatchMode] = useState(false);
+  const [batchScope, setBatchScope] = useState<RaporBatchScope>('completed');
   const [issueCity, setIssueCity] = useState<string>(settings.city || 'Jakarta');
   const [issueDateIso, setIssueDateIso] = useState<string>(getLocalDateISO());
   const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
+  const [downloadingBatchPdf, setDownloadingBatchPdf] = useState(false);
 
   useEffect(() => {
     setSemester(settings.semester || 'Ganjil');
@@ -171,6 +182,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   // Close student print preview if class or semester switches away
   useEffect(() => {
     setPreviewStudentId(null);
+    setPreviewBatchMode(false);
   }, [effectiveClass, semester, academicYear]);
 
   // Dynamically resolve subjects for activeFase + per-class (activeTingkat) TP configs / grades
@@ -339,34 +351,115 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     [classStudents, previewStudentId]
   );
 
+  const completedStudents = useMemo(
+    () =>
+      classStudents.filter((stu) => {
+        const stuGrades = gradesByStudentForClass[stu.id] || [];
+        const stuSup = supplementByStudentForClass[stu.id];
+        return stuGrades.length > 0 && Boolean(stuSup?.homeroomNote?.trim());
+      }),
+    [classStudents, gradesByStudentForClass, supplementByStudentForClass]
+  );
+
+  const studentsWithGrades = useMemo(
+    () =>
+      classStudents.filter((stu) => (gradesByStudentForClass[stu.id] || []).length > 0),
+    [classStudents, gradesByStudentForClass]
+  );
+
+  const selectedBatchStudents = useMemo(() => {
+    if (batchScope === 'completed') return completedStudents;
+    if (batchScope === 'with-grades') return studentsWithGrades;
+    return classStudents;
+  }, [batchScope, completedStudents, studentsWithGrades, classStudents]);
+
+  const buildBatchItem = (stu: Student): RaporBatchItemData => {
+    const stuGrades = gradesByStudentForClass[stu.id] || [];
+    const stuSup = supplementByStudentForClass[stu.id];
+    const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
+    const academicRankLabel = classRankings[stu.id]?.label || '';
+    return {
+      student: stu,
+      grades: stuGrades,
+      kokurikulerRecord: stuKokurikuler,
+      extracurriculars: stuSup?.extracurriculars || [],
+      sick: stuSup?.sick ?? 0,
+      permission: stuSup?.permission ?? 0,
+      absent: stuSup?.absent ?? 0,
+      homeroomNote: stuSup?.homeroomNote || '',
+      heightCm: stuSup?.heightCm || '',
+      weightKg: stuSup?.weightKg || '',
+      healthHearing: stuSup?.healthHearing || '',
+      healthVision: stuSup?.healthVision || '',
+      healthDental: stuSup?.healthDental || '',
+      achievementAcademic: stuSup?.achievementAcademic || '',
+      achievementSports: stuSup?.achievementSports || '',
+      achievementArts: stuSup?.achievementArts || '',
+      academicRankLabel,
+    };
+  };
+
+  const batchItems = useMemo(
+    () =>
+      selectedBatchStudents.map((stu) => {
+        const stuGrades = gradesByStudentForClass[stu.id] || [];
+        const stuSup = supplementByStudentForClass[stu.id];
+        const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
+        const academicRankLabel = classRankings[stu.id]?.label || '';
+        return {
+          student: stu,
+          grades: stuGrades,
+          kokurikulerRecord: stuKokurikuler,
+          extracurriculars: stuSup?.extracurriculars || [],
+          sick: stuSup?.sick ?? 0,
+          permission: stuSup?.permission ?? 0,
+          absent: stuSup?.absent ?? 0,
+          homeroomNote: stuSup?.homeroomNote || '',
+          heightCm: stuSup?.heightCm || '',
+          weightKg: stuSup?.weightKg || '',
+          healthHearing: stuSup?.healthHearing || '',
+          healthVision: stuSup?.healthVision || '',
+          healthDental: stuSup?.healthDental || '',
+          achievementAcademic: stuSup?.achievementAcademic || '',
+          achievementSports: stuSup?.achievementSports || '',
+          achievementArts: stuSup?.achievementArts || '',
+          academicRankLabel,
+        } satisfies RaporBatchItemData;
+      }),
+    [
+      selectedBatchStudents,
+      gradesByStudentForClass,
+      supplementByStudentForClass,
+      kokurikulerByStudentForClass,
+      classRankings,
+    ]
+  );
+
   const handleQuickDownloadPdf = async (stu: Student) => {
     setDownloadingStudentId(stu.id);
     try {
-      const stuGrades = gradesByStudentForClass[stu.id] || [];
-      const stuSup = supplementByStudentForClass[stu.id];
-      const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
-      const academicRankLabel = classRankings[stu.id]?.label || '';
+      const item = buildBatchItem(stu);
       const filename = await exportRaporStudentPdfA4({
-        student: stu,
+        student: item.student,
         className: effectiveClass,
         fase: activeFase,
         academicYear,
         semester,
-        grades: stuGrades,
-        kokurikulerRecord: stuKokurikuler,
-        extracurriculars: stuSup?.extracurriculars || [],
-        sick: stuSup?.sick ?? 0,
-        permission: stuSup?.permission ?? 0,
-        absent: stuSup?.absent ?? 0,
-        homeroomNote: stuSup?.homeroomNote || '',
-        heightCm: stuSup?.heightCm || '',
-        weightKg: stuSup?.weightKg || '',
-        healthHearing: stuSup?.healthHearing || '',
-        healthVision: stuSup?.healthVision || '',
-        healthDental: stuSup?.healthDental || '',
-        achievementAcademic: stuSup?.achievementAcademic?.trim() || academicRankLabel,
-        achievementSports: stuSup?.achievementSports || '',
-        achievementArts: stuSup?.achievementArts || '',
+        grades: item.grades,
+        kokurikulerRecord: item.kokurikulerRecord,
+        extracurriculars: item.extracurriculars,
+        sick: item.sick,
+        permission: item.permission,
+        absent: item.absent,
+        homeroomNote: item.homeroomNote,
+        heightCm: item.heightCm,
+        weightKg: item.weightKg,
+        healthHearing: item.healthHearing,
+        healthVision: item.healthVision,
+        healthDental: item.healthDental,
+        achievementAcademic: item.achievementAcademic?.trim() || item.academicRankLabel || '',
+        achievementSports: item.achievementSports,
+        achievementArts: item.achievementArts,
         settings,
         teacher: activeTeacher,
         issueCity,
@@ -379,6 +472,65 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     } finally {
       setDownloadingStudentId(null);
     }
+  };
+
+  const handleQuickDownloadBatchPdf = async () => {
+    if (batchItems.length === 0) {
+      showToast('Belum ada rapor siswa pada cakupan yang dipilih.', 'info');
+      return;
+    }
+    setDownloadingBatchPdf(true);
+    try {
+      const issueDateDisplay = formatIndonesianDate(issueDateIso);
+      const pdfItems = batchItems.map((item) => ({
+        student: item.student,
+        className: effectiveClass,
+        fase: activeFase,
+        academicYear,
+        semester,
+        grades: item.grades,
+        kokurikulerRecord: item.kokurikulerRecord,
+        extracurriculars: item.extracurriculars.filter((e) => e.name.trim()).slice(0, 5),
+        sick: item.sick,
+        permission: item.permission,
+        absent: item.absent,
+        homeroomNote: item.homeroomNote,
+        heightCm: item.heightCm,
+        weightKg: item.weightKg,
+        healthHearing: item.healthHearing,
+        healthVision: item.healthVision,
+        healthDental: item.healthDental,
+        achievementAcademic:
+          item.achievementAcademic?.trim() || item.academicRankLabel?.trim() || '',
+        achievementSports: item.achievementSports || '',
+        achievementArts: item.achievementArts || '',
+        settings,
+        teacher: activeTeacher,
+        issueCity,
+        issueDateDisplay,
+      }));
+      const { filename, count } = await exportRaporBatchPdfA4({
+        items: pdfItems,
+        className: effectiveClass,
+        semester,
+        settings,
+      });
+      showToast(`PDF gabungan ${count} rapor berhasil diunduh: ${filename}`, 'success');
+    } catch (err) {
+      console.error('Batch export PDF Rapor error:', err);
+      showToast('Gagal membuat file PDF gabungan Rapor. Silakan coba lagi.', 'error');
+    } finally {
+      setDownloadingBatchPdf(false);
+    }
+  };
+
+  const handleOpenBatchPreview = () => {
+    if (batchItems.length === 0) {
+      showToast('Belum ada rapor siswa pada cakupan yang dipilih.', 'info');
+      return;
+    }
+    setPreviewStudentId(null);
+    setPreviewBatchMode(true);
   };
 
   return (
@@ -433,6 +585,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                   setSubTab(id);
                   if (id !== 'cetak-rapor') {
                     setPreviewStudentId(null);
+                    setPreviewBatchMode(false);
                   }
                 }}
                 className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
@@ -579,6 +732,28 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
             issueDateIso={issueDateIso}
             onBack={() => setPreviewStudentId(null)}
           />
+        ) : previewBatchMode ? (
+          <RaporBatchPreview
+            items={batchItems}
+            className={effectiveClass}
+            fase={activeFase}
+            academicYear={academicYear}
+            semester={semester}
+            settings={settings}
+            teacher={activeTeacher}
+            issueCity={issueCity}
+            issueDateIso={issueDateIso}
+            batchScope={batchScope}
+            onBatchScopeChange={setBatchScope}
+            counts={{
+              completed: completedStudents.length,
+              withGrades: studentsWithGrades.length,
+              all: classStudents.length,
+            }}
+            onBack={() => {
+              setPreviewBatchMode(false);
+            }}
+          />
         ) : (
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-white p-5">
@@ -587,7 +762,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                   Cetak Rapor / Simpan PDF (Format A4 Portrait)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Pilih siswa untuk melihat pratinjau format e-Rapor Kurikulum Merdeka, mencetak langsung, atau mengunduh dokumen PDF siap bagikan.
+                  Pilih siswa untuk melihat pratinjau format e-Rapor Kurikulum Merdeka, mencetak langsung, atau mengunduh dokumen PDF satuan maupun gabungan sekaligus.
                 </p>
               </div>
 
@@ -670,6 +845,79 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                     </p>
                   </div>
                 </div>
+              </div>
+
+              {/* Menu Pratinjau Semua / Simpan Semua */}
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-navy-900">
+                      Pratinjau Semua / Simpan Semua Rapor ({effectiveClass})
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                      <span className="font-semibold text-emerald-700">
+                        {completedStudents.length} selesai lengkap
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{studentsWithGrades.length} sudah ada nilai</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{classStudents.length} total siswa</span>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      id="rapor-batch-scope"
+                      aria-label="Pilih cakupan siswa untuk Pratinjau Semua atau Simpan Semua"
+                      value={batchScope}
+                      onChange={(e) => setBatchScope(e.target.value as RaporBatchScope)}
+                      className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-navy-900 focus:outline-none"
+                    >
+                      <option value="completed">
+                        Rapor Selesai / Lengkap ({completedStudents.length} siswa)
+                      </option>
+                      <option value="with-grades">
+                        Sudah Ada Nilai ({studentsWithGrades.length} siswa)
+                      </option>
+                      <option value="all">
+                        Semua Siswa di Kelas ({classStudents.length} siswa)
+                      </option>
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={batchItems.length === 0}
+                      onClick={handleOpenBatchPreview}
+                      className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Eye className="h-4 w-4 shrink-0" />
+                      <span>Pratinjau Semua ({batchItems.length})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={downloadingBatchPdf || batchItems.length === 0}
+                      onClick={handleQuickDownloadBatchPdf}
+                      className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <FileDown className="h-4 w-4 shrink-0" />
+                      <span>
+                        {downloadingBatchPdf
+                          ? `Menyimpan PDF (${batchItems.length})...`
+                          : `Simpan Semua PDF (${batchItems.length})`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {batchScope === 'completed' &&
+                  completedStudents.length === 0 &&
+                  studentsWithGrades.length > 0 && (
+                    <p className="mt-2.5 text-xs text-amber-800">
+                      Belum ada siswa berstatus <strong>Lengkap</strong> (nilai mapel dan catatan wali kelas terisi). Anda dapat memilih{' '}
+                      <strong>Sudah Ada Nilai ({studentsWithGrades.length} siswa)</strong> jika ingin langsung mencetak atau menyimpan rapor yang nilainya sudah masuk.
+                    </p>
+                  )}
               </div>
             </div>
 

@@ -21,7 +21,7 @@ import {
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
 
-export async function exportRaporStudentPdfA4(params: {
+export interface RaporStudentPdfParams {
   student: Student;
   className: ClassName;
   fase: RaporFase;
@@ -46,7 +46,13 @@ export async function exportRaporStudentPdfA4(params: {
   teacher?: HomeroomTeacher;
   issueCity: string;
   issueDateDisplay: string;
-}): Promise<string> {
+}
+
+function appendRaporStudentToPdf(
+  doc: jsPDF,
+  params: RaporStudentPdfParams,
+  logoDataUrl: string | null
+): void {
   const {
     student,
     className,
@@ -74,17 +80,10 @@ export async function exportRaporStudentPdfA4(params: {
     issueDateDisplay,
   } = params;
 
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4',
-  });
-
   const marginX = 14;
   const contentWidth = A4_WIDTH_MM - marginX * 2;
   const centerX = A4_WIDTH_MM / 2;
 
-  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
   drawImageDataUrlInPdf(doc, logoDataUrl, marginX + 2, 10, 15, 15);
 
   doc.setFont('helvetica', 'bold');
@@ -595,10 +594,55 @@ export async function exportRaporStudentPdfA4(params: {
     headY + 25.5 + principalNipOffset,
     { align: 'center' }
   );
+}
 
-  const safeStudent = (student.name || 'Siswa').replace(/[^\w-]+/g, '_').slice(0, 36);
-  const safeClass = className.replace(/[^\w-]+/g, '_');
-  const filename = `Rapor_${safeStudent}_${safeClass}_${semester}.pdf`;
+export async function exportRaporStudentPdfA4(
+  params: RaporStudentPdfParams
+): Promise<string> {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const logoDataUrl = await loadSchoolLogoDataUrl(params.settings);
+  appendRaporStudentToPdf(doc, params, logoDataUrl);
+
+  const safeStudent = (params.student.name || 'Siswa').replace(/[^\w-]+/g, '_').slice(0, 36);
+  const safeClass = params.className.replace(/[^\w-]+/g, '_');
+  const filename = `Rapor_${safeStudent}_${safeClass}_${params.semester}.pdf`;
   doc.save(filename);
   return filename;
+}
+
+export async function exportRaporBatchPdfA4(params: {
+  items: RaporStudentPdfParams[];
+  className: ClassName;
+  semester: 'Ganjil' | 'Genap';
+  settings: SchoolSettings;
+}): Promise<{ filename: string; count: number }> {
+  const { items, className, semester, settings } = params;
+  if (items.length === 0) {
+    throw new Error('Tidak ada rapor siswa yang siap disimpan ke PDF.');
+  }
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const logoDataUrl = await loadSchoolLogoDataUrl(settings);
+
+  items.forEach((item, index) => {
+    if (index > 0) {
+      doc.addPage('a4', 'portrait');
+    }
+    appendRaporStudentToPdf(doc, item, logoDataUrl);
+  });
+
+  const safeClass = className.replace(/[^\w-]+/g, '_');
+  const filename = `Rapor_Semua_${safeClass}_${semester}_${items.length}Siswa.pdf`;
+  doc.save(filename);
+  return { filename, count: items.length };
 }

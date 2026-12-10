@@ -135,6 +135,18 @@ body {
   word-break: break-word !important;
 }
 
+.print-fallback-preview .rapor-sheet-batch-item {
+  margin-bottom: 24px !important;
+  padding-bottom: 20px !important;
+  border-bottom: 1px dashed #cbd5e1 !important;
+}
+
+.print-fallback-preview .rapor-sheet-batch-item:last-child {
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+  border-bottom: none !important;
+}
+
 .print-fallback-preview .print-summary-strip {
   display: grid !important;
   grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
