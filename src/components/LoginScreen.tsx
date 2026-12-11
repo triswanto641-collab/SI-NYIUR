@@ -22,6 +22,7 @@ import { OfflineIndicator } from './OfflineIndicator';
 interface LoginScreenProps {
   onGoogleLogin: () => Promise<void>;
   errorMessage?: string | null;
+  infoMessage?: string | null;
 }
 
 const APP_PILLARS: ReadonlyArray<{
@@ -73,7 +74,11 @@ function formatLastUpdatedIndonesian(): { dateLabel: string; timeLabel: string }
   };
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onGoogleLogin, errorMessage }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({
+  onGoogleLogin,
+  errorMessage,
+  infoMessage,
+}) => {
   const [loading, setLoading] = useState(false);
   const lastUpdated = formatLastUpdatedIndonesian();
 
@@ -290,6 +295,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onGoogleLogin, errorMe
               </div>
             )}
 
+            {!errorMessage && infoMessage && (
+              <div
+                role="status"
+                className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800"
+              >
+                {infoMessage}
+              </div>
+            )}
+
             <div className="mt-6">
               <button
                 type="button"
@@ -298,10 +312,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onGoogleLogin, errorMe
                 className="inline-flex h-12 w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-xl bg-navy-900 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <LogIn className="h-4 w-4 shrink-0" />
-                <span>
-                  {loading ? 'Menghubungkan ke Google...' : 'Masuk dengan Akun Google / belajar.id'}
-                </span>
+                <span>{loading ? 'Menghubungkan ke Google...' : 'Masuk'}</span>
               </button>
+              <p className="mt-2.5 text-center text-xs text-slate-500">
+                Menggunakan akun Google atau belajar.id
+              </p>
             </div>
 
             <div className="mt-5 flex items-center justify-center gap-1.5 border-t border-slate-100 pt-4 text-center text-xs text-slate-500">

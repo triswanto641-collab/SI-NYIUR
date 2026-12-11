@@ -7,6 +7,7 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -17,12 +18,17 @@ export const FIRESTORE_DATABASE_ID =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   'ai-studio-sistemabsensisis-99c199b3-a929-49e8-ab34-13e8dd1acb40';
 
+const LONG_POLLING_SETTINGS = {
+  experimentalForceLongPolling: true,
+  experimentalLongPollingOptions: { timeoutSeconds: 20 },
+} as const;
+
 function createFirestoreInstance(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        ...LONG_POLLING_SETTINGS,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -34,12 +40,25 @@ function createFirestoreInstance(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          ...LONG_POLLING_SETTINGS,
+          localCache: persistentLocalCache({
+            tabManager: persistentSingleTabManager({ forceOwnership: true }),
+          }),
         },
         FIRESTORE_DATABASE_ID
       );
     } catch {
-      return getFirestore(app, FIRESTORE_DATABASE_ID);
+      try {
+        return initializeFirestore(
+          app,
+          {
+            ...LONG_POLLING_SETTINGS,
+          },
+          FIRESTORE_DATABASE_ID
+        );
+      } catch {
+        return getFirestore(app, FIRESTORE_DATABASE_ID);
+      }
     }
   }
 }
@@ -112,26 +131,11 @@ export async function testConnection(): Promise<void> {
       FIRESTORE_DATABASE_ID
   );
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
-      return;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes('the client is offline')) {
-        // Connected to Firestore server (e.g., permission-denied on /test/connection)
-        return;
-      }
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        return;
-      }
-
-      if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        continue;
-      }
-
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    if (msg.includes('the client is offline') || msg.includes('unavailable')) {
       if (!hasValidConfig) {
         console.error('Please check your Firebase configuration.');
       } else {

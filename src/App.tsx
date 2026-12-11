@@ -162,6 +162,52 @@ function saveSeenAnnouncementMs(uid: string, ts: number): void {
   }
 }
 
+function isTransientFirestoreOfflineError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code || '';
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('backend didn\'t respond')
+  );
+}
+
+const IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 jam tidak aktif -> keluar otomatis
+const ACTIVITY_PERSIST_THROTTLE_MS = 15 * 1000;
+const IDLE_CHECK_INTERVAL_MS = 15 * 1000;
+
+function getLastActivityStorageKey(uid: string): string {
+  return `sinyiur_last_activity_${uid}`;
+}
+
+function readLastActivityMs(uid: string): number {
+  try {
+    const raw = localStorage.getItem(getLastActivityStorageKey(uid));
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastActivityMs(uid: string, ts: number): void {
+  try {
+    localStorage.setItem(getLastActivityStorageKey(uid), String(ts));
+  } catch {
+    // Ignore storage errors in restricted iframes
+  }
+}
+
+function clearLastActivityMs(uid?: string | null): void {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(getLastActivityStorageKey(uid));
+  } catch {
+    // Ignore storage errors in restricted iframes
+  }
+}
+
 export default function App() {
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
@@ -173,8 +219,11 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const authCheckSeqRef = useRef(0);
   const justLoggedInRef = useRef(false);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const idleLogoutInFlightRef = useRef(false);
 
   // Navigation & UI State
   const [activeClass, setActiveClass] = useState<ClassName>(CLASS_LIST[0]);
@@ -394,6 +443,36 @@ export default function App() {
 
         if (seq !== authCheckSeqRef.current) return;
 
+        const bootNow = Date.now();
+        if (justLoggedInRef.current) {
+          lastActivityAtRef.current = bootNow;
+          writeLastActivityMs(user.uid, bootNow);
+          setAuthNotice(null);
+        } else {
+          const storedLastActivity = readLastActivityMs(user.uid);
+          if (storedLastActivity > 0 && bootNow - storedLastActivity >= IDLE_TIMEOUT_MS) {
+            clearLastActivityMs(user.uid);
+            setAuthError(null);
+            setAuthNotice(
+              'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 1 jam. Silakan klik Masuk untuk login kembali menggunakan akun Google atau belajar.id yang terdaftar.'
+            );
+            try {
+              await signOut(auth);
+            } catch {
+              // Ignore signOut failure
+            }
+            if (seq === authCheckSeqRef.current) {
+              resetSignedOutState();
+            }
+            return;
+          }
+          const initialActivity = storedLastActivity > 0 ? storedLastActivity : bootNow;
+          lastActivityAtRef.current = initialActivity;
+          if (storedLastActivity === 0) {
+            writeLastActivityMs(user.uid, bootNow);
+          }
+        }
+
         const initialRole: 'admin' | 'user' =
           isBootAdmin || grantedExplicitAdmin ? 'admin' : 'user';
 
@@ -405,6 +484,7 @@ export default function App() {
           role: initialRole,
         });
         setAuthError(null);
+        setAuthNotice(null);
         setLastSeenAnnouncementMs(readSeenAnnouncementMs(user.uid));
         setAuthVerificationLoading(false);
         setAuthReady(true);
@@ -435,6 +515,124 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Auto-logout jika tidak ada aktivitas selama 1 jam
+  useEffect(() => {
+    if (!authReady || authVerificationLoading || !firebaseUser) return;
+
+    const uid = firebaseUser.uid;
+    const storageKey = getLastActivityStorageKey(uid);
+    idleLogoutInFlightRef.current = false;
+
+    const nowInit = Date.now();
+    const storedInit = readLastActivityMs(uid);
+    if (storedInit > 0 && nowInit - storedInit < IDLE_TIMEOUT_MS) {
+      lastActivityAtRef.current = Math.max(lastActivityAtRef.current, storedInit);
+    } else if (storedInit === 0) {
+      lastActivityAtRef.current = nowInit;
+      writeLastActivityMs(uid, nowInit);
+    }
+
+    let lastPersistedAt = lastActivityAtRef.current;
+
+    const performIdleLogout = async () => {
+      if (idleLogoutInFlightRef.current) return;
+      idleLogoutInFlightRef.current = true;
+      justLoggedInRef.current = false;
+      clearLastActivityMs(uid);
+      setAuthError(null);
+      setAuthNotice(
+        'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 1 jam. Silakan klik Masuk untuk login kembali menggunakan akun yang terdaftar.'
+      );
+      setActiveTab('home');
+      setDataMasterOpen(false);
+      setAdministrasiSekolahOpen(false);
+      setAdministrasiKelasOpen(false);
+      setLibraryMenuOpen(false);
+      setAbsensiMenuOpen(false);
+      try {
+        await signOut(auth);
+        showToastRef.current(
+          'Anda keluar otomatis karena aplikasi tidak digunakan selama 1 jam.',
+          'info'
+        );
+      } catch (err) {
+        console.warn('Auto logout error:', err);
+      } finally {
+        idleLogoutInFlightRef.current = false;
+      }
+    };
+
+    const isExpiredAt = (nowMs: number): boolean => {
+      const stored = readLastActivityMs(uid);
+      const effectiveLast = Math.max(lastActivityAtRef.current, stored);
+      return effectiveLast > 0 && nowMs - effectiveLast >= IDLE_TIMEOUT_MS;
+    };
+
+    const checkIdleExpiry = () => {
+      if (idleLogoutInFlightRef.current) return;
+      if (isExpiredAt(Date.now())) {
+        void performIdleLogout();
+      }
+    };
+
+    const recordActivity = () => {
+      if (idleLogoutInFlightRef.current) return;
+      const nowMs = Date.now();
+      if (isExpiredAt(nowMs)) {
+        void performIdleLogout();
+        return;
+      }
+      lastActivityAtRef.current = nowMs;
+      if (nowMs - lastPersistedAt >= ACTIVITY_PERSIST_THROTTLE_MS) {
+        lastPersistedAt = nowMs;
+        writeLastActivityMs(uid, nowMs);
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      checkIdleExpiry();
+    };
+
+    const handleStorageSync = (event: StorageEvent) => {
+      if (event.key !== storageKey || !event.newValue) return;
+      const parsed = Number(event.newValue);
+      if (Number.isFinite(parsed) && parsed > lastActivityAtRef.current) {
+        lastActivityAtRef.current = parsed;
+        lastPersistedAt = parsed;
+      }
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'mousedown',
+      'keydown',
+      'scroll',
+      'touchstart',
+      'mousemove',
+      'click',
+    ];
+
+    activityEvents.forEach((evt) =>
+      window.addEventListener(evt, recordActivity, { passive: true })
+    );
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('storage', handleStorageSync);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const intervalId = window.setInterval(checkIdleExpiry, IDLE_CHECK_INTERVAL_MS);
+
+    return () => {
+      activityEvents.forEach((evt) =>
+        window.removeEventListener(evt, recordActivity)
+      );
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('storage', handleStorageSync);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [authReady, authVerificationLoading, firebaseUser]);
 
   // Subscribe to Core Shared School Collections when Authenticated
   useEffect(() => {
@@ -473,6 +671,10 @@ export default function App() {
         }
       },
       (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi school_settings tertunda (mode offline).');
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.GET, 'school_settings/main');
         } catch (wrapped) {
@@ -503,6 +705,10 @@ export default function App() {
         setExistingTeacherClasses(nextSet);
       },
       (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi homeroom_teachers tertunda (mode offline).');
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.LIST, 'homeroom_teachers');
         } catch (wrapped) {
@@ -532,6 +738,10 @@ export default function App() {
         setAllStudents(list);
       },
       (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi students tertunda (mode offline).');
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.LIST, 'students');
         } catch (wrapped) {
@@ -571,6 +781,10 @@ export default function App() {
         setAllAttendanceRecords(list);
       },
       (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi attendance tertunda (mode offline).');
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.LIST, 'attendance');
         } catch (wrapped) {
@@ -597,6 +811,10 @@ export default function App() {
         setCustomHolidays(list);
       },
       (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi holidays tertunda (mode offline).');
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.LIST, 'holidays');
         } catch (wrapped) {
@@ -1846,6 +2064,7 @@ export default function App() {
 
   const handleGoogleLogin = async () => {
     setAuthError(null);
+    setAuthNotice(null);
     justLoggedInRef.current = true;
     try {
       await signInWithPopup(auth, googleProvider);
@@ -1879,6 +2098,8 @@ export default function App() {
   const handleLogout = async () => {
     try {
       justLoggedInRef.current = false;
+      clearLastActivityMs(firebaseUser?.uid);
+      setAuthNotice(null);
       await signOut(auth);
       setActiveTab('home');
       setDataMasterOpen(false);
@@ -2280,7 +2501,13 @@ export default function App() {
   }
 
   if (!firebaseUser) {
-    return <LoginScreen onGoogleLogin={handleGoogleLogin} errorMessage={authError} />;
+    return (
+      <LoginScreen
+        onGoogleLogin={handleGoogleLogin}
+        errorMessage={authError}
+        infoMessage={authNotice}
+      />
+    );
   }
 
   const uid = firebaseUser.uid;
