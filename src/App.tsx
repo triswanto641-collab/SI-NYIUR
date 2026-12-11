@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   Database,
   ExternalLink,
   FileSpreadsheet,
@@ -53,6 +54,7 @@ import { MasterPtkView } from './components/MasterPtkView';
 import { MasterStudentsView } from './components/MasterStudentsView';
 import { Model8355View } from './components/Model8355View';
 import { ModulKuView } from './components/ModulKuView';
+import { NilaiKuView } from './components/NilaiKuView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -2914,6 +2916,7 @@ export default function App() {
                 activeTab === 'jurnalku' ||
                 activeTab === 'cases' ||
                 activeTab === 'modulku' ||
+                activeTab === 'nilaiku' ||
                 activeTab === 'raporku'
                   ? 'bg-white/10 text-white'
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
@@ -3044,6 +3047,23 @@ export default function App() {
                 >
                   <GraduationCap className="h-4 w-4 shrink-0" />
                   <span className="truncate">ModulKu</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('nilaiku');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'nilaiku'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <ClipboardList className="h-4 w-4 shrink-0" />
+                  <span className="truncate">NilaiKu</span>
                 </button>
 
                 <button
@@ -3348,6 +3368,8 @@ export default function App() {
                   ? 'Buku Kasus Siswa'
                   : activeTab === 'modulku'
                   ? 'ModulKu'
+                  : activeTab === 'nilaiku'
+                  ? 'NilaiKu'
                   : activeTab === 'raporku'
                   ? 'RaporKu'
                   : activeTab === 'model8355'
@@ -3383,6 +3405,8 @@ export default function App() {
                   ? `Database Induk Siswa Lintas Kelas · ${settings.schoolName}`
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
+                  : activeTab === 'nilaiku'
+                  ? `Penginputan Nilai Siswa · ${settings.schoolName}`
                   : activeTab === 'jurnalku'
                   ? `Jurnal Harian Mengajar Guru · ${settings.schoolName}`
                   : activeTab === 'raporku'
@@ -3756,6 +3780,8 @@ export default function App() {
                 uid={uid}
               />
             )}
+
+            {activeTab === 'nilaiku' && <NilaiKuView />}
 
             {activeTab === 'raporku' && (
               <RaporKuView
