@@ -50,6 +50,10 @@ export const PEMDA_SAMBAS_LOGO_URL = '/assets/aistudio/LOGO-KABUPATEN-SAMBAS_c31
 export const APP_LOGO_URL = '/logo-sinyiur.png';
 export const APP_VERSION = '3.0.0';
 export const DEVELOPER_PHOTO_URL = '/assets/aistudio/11111111111111_2b5757cb.png';
+export const DEVELOPER_APP_SINYIUR_LOGO_URL =
+  '/assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg';
+export const DEVELOPER_APP_DIDIKIN_LOGO_URL =
+  '/assets/aistudio/Gemini_Generated_Image_8g6i9i8g6i9i8g6i_256c017e.jpeg';
 export const SCHOOL_VISION_IMAGE_URL = '/assets/aistudio/WhatsApp_Image_2026-11-06_at_10.44.17_e048538d.jpeg';
 export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
