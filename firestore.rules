@@ -1006,6 +1006,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDeveloperProfile(data) {
+      return data.keys().hasAll([
+          'schoolId', 'greeting', 'fullName', 'educations',
+          'roleTitle', 'institution', 'domicile', 'visionNote',
+          'phone', 'email', 'appCreatedDate', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'greeting', 'fullName', 'educations',
+          'roleTitle', 'institution', 'domicile', 'visionNote',
+          'phone', 'email', 'appCreatedDate', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.greeting is string && data.greeting.size() <= 2500
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.educations is list
+        && data.educations.size() <= 10
+        && (data.educations.size() == 0 || (data.educations[0] is string && data.educations[0].size() <= 160))
+        && data.roleTitle is string && data.roleTitle.size() <= 120
+        && data.institution is string && data.institution.size() <= 160
+        && data.domicile is string && data.domicile.size() <= 160
+        && data.visionNote is string && data.visionNote.size() <= 1000
+        && data.phone is string && data.phone.size() <= 40
+        && data.email is string && data.email.size() <= 160
+        && data.appCreatedDate is string && data.appCreatedDate.size() <= 60
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (PII Isolated)
@@ -2019,6 +2047,29 @@ service cloud.firestore {
         || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
         || (!('schoolId' in existing()) && isAdmin())
       );
+    }
+
+    // 33. Developer Greeting & Biodata Profile (Developer-Only Write, Verified Read)
+    match /developer_profile/{profileId} {
+      allow get: if isValidId(profileId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if false;
+
+      allow create: if isValidId(profileId)
+        && profileId == 'main'
+        && isBootstrappedAdmin()
+        && isValidDeveloperProfile(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(profileId)
+        && profileId == 'main'
+        && isBootstrappedAdmin()
+        && isValidDeveloperProfile(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
     }
   }
 }

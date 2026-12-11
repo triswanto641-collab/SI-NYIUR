@@ -44,6 +44,7 @@ import {
   type AttendanceRecord,
   type AttendanceStatus,
   type ClassName,
+  type DeveloperProfile,
   type DocumentationCategory,
   type DocumentationDraftFile,
   type DocumentationFileItem,
@@ -5248,6 +5249,55 @@ export async function deleteTeachingJournalInFirestore(journalId: string): Promi
     await deleteDoc(doc(db, 'teaching_journals', journalId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveDeveloperProfileInFirestore(params: {
+  profile: Omit<DeveloperProfile, 'schoolId' | 'updatedAtMs'>;
+  uid: string;
+}): Promise<void> {
+  const currentUser = auth.currentUser;
+  const callerEmail = (currentUser?.email || '').trim().toLowerCase();
+  if (!currentUser?.emailVerified || callerEmail !== ADMIN_EMAIL) {
+    throw new Error('Hanya akun pengembang yang diizinkan mengubah profil pengembang.');
+  }
+  const effectiveUid = currentUser.uid || params.uid;
+  const ref = doc(db, 'developer_profile', 'main');
+  const cleanEducations = Array.isArray(params.profile.educations)
+    ? params.profile.educations
+        .map((item) => clampStr(item, 160))
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
+
+  const payload = {
+    schoolId: SCHOOL_ID,
+    greeting: clampStr(params.profile.greeting, 2500),
+    fullName: clampStr(params.profile.fullName, 120) || 'TRISWANTO, S.I.P.',
+    educations: cleanEducations,
+    roleTitle: clampStr(params.profile.roleTitle, 120),
+    institution: clampStr(params.profile.institution, 160),
+    domicile: clampStr(params.profile.domicile, 160),
+    visionNote: clampStr(params.profile.visionNote, 1000),
+    phone: clampStr(params.profile.phone, 40),
+    email: clampStr(params.profile.email, 160),
+    appCreatedDate: clampStr(params.profile.appCreatedDate, 60),
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    try {
+      await updateDoc(ref, payload);
+    } catch (updateErr) {
+      if (isNotFoundFirestoreError(updateErr)) {
+        await setDoc(ref, payload);
+      } else {
+        throw updateErr;
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'developer_profile/main');
   }
 }
 

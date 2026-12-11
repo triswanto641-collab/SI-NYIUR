@@ -16,17 +16,24 @@ import {
   type AnnouncementItem,
   type AppConfig,
   type ClassName,
+  type DeveloperProfile,
   type HolidayItem,
   type Model8355Entry,
   type SchoolSettings,
   type Student,
 } from '../types';
 import { getSchoolLogoSrc } from '../utils/schoolMedia';
+import { DeveloperAboutModal } from './DeveloperAboutModal';
 import { DeveloperBanner } from './DeveloperBanner';
 
 interface HomeViewProps {
   settings: SchoolSettings;
   appConfig: AppConfig;
+  developerProfile: DeveloperProfile;
+  isDeveloperAccount: boolean;
+  onSaveDeveloperProfile: (
+    nextProfile: Omit<DeveloperProfile, 'schoolId' | 'updatedAtMs'>
+  ) => Promise<void>;
   allStudents: Student[];
   availableClasses?: ClassName[];
   model8355ByStudent?: Record<string, Model8355Entry>;
@@ -58,6 +65,9 @@ const TUJUAN_SEKOLAH = [
 export const HomeView: React.FC<HomeViewProps> = ({
   settings,
   appConfig,
+  developerProfile,
+  isDeveloperAccount,
+  onSaveDeveloperProfile,
   allStudents,
   availableClasses,
   model8355ByStudent = {},
@@ -65,6 +75,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenAnnouncements,
 }) => {
   const [posterZoomOpen, setPosterZoomOpen] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
 
   const classList = useMemo(
     () => (availableClasses && availableClasses.length > 0 ? availableClasses : [...CLASS_LIST]),
@@ -103,26 +114,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <section className="space-y-6">
       {/* School Welcome Header Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
-            <img
-              src={getSchoolLogoSrc(settings)}
-              alt="Logo Resmi Sekolah"
-              className="h-full w-full object-contain"
-            />
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+              <img
+                src={getSchoolLogoSrc(settings)}
+                alt="Logo Resmi Sekolah"
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">
+                Selamat Datang di Portal {appConfig.appName}
+              </p>
+              <h2 className="mt-0.5 text-lg font-bold text-navy-900 sm:text-xl">
+                {settings.schoolName}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {settings.schoolAddress} · Tahun Pelajaran {settings.academicYear} · Semester{' '}
+                {settings.semester}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">
-              Selamat Datang di Portal {appConfig.appName}
-            </p>
-            <h2 className="mt-0.5 text-lg font-bold text-navy-900 sm:text-xl">
-              {settings.schoolName}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {settings.schoolAddress} · Tahun Pelajaran {settings.academicYear} · Semester{' '}
-              {settings.semester}
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setAboutModalOpen(true)}
+            className="no-print group flex shrink-0 flex-col items-center gap-1 rounded-lg px-1.5 py-1 text-center transition-colors hover:bg-navy-50/70 focus:outline-none focus:ring-2 focus:ring-navy-700/30"
+            title="Lihat Sambutan & Biodata Pengembang Aplikasi SI-NYIUR"
+            aria-label="Tentang Aplikasi"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-navy-700 bg-navy-50 text-base font-extrabold leading-none text-navy-900 shadow-xs transition-transform group-hover:scale-105 group-hover:bg-navy-900 group-hover:text-white">
+              !
+            </span>
+            <span className="whitespace-nowrap text-[10px] font-semibold leading-tight text-navy-800">
+              Tentang Aplikasi
+            </span>
+          </button>
         </div>
       </div>
 
@@ -157,7 +185,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* Sambutan Pengembang Aplikasi (Hanya di Tampilan Awal - Versi Ringkas) */}
-      {appConfig.showDeveloperBanner && <DeveloperBanner compact />}
+      {appConfig.showDeveloperBanner && (
+        <DeveloperBanner compact developerProfile={developerProfile} />
+      )}
 
       {/* Ringkasan Singkat Sekolah */}
       <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
@@ -360,6 +390,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
       )}
+
+      <DeveloperAboutModal
+        open={aboutModalOpen}
+        onClose={() => setAboutModalOpen(false)}
+        developerProfile={developerProfile}
+        isDeveloperAccount={isDeveloperAccount}
+        onSaveDeveloperProfile={onSaveDeveloperProfile}
+      />
     </section>
   );
 };

@@ -1890,3 +1890,34 @@ export function buildSampleTeachingJournalDrafts(params: {
     ),
   ];
 }
+
+export interface DeveloperProfile {
+  schoolId: string;
+  greeting: string;
+  fullName: string;
+  educations: string[];
+  roleTitle: string;
+  institution: string;
+  domicile: string;
+  visionNote: string;
+  phone: string;
+  email: string;
+  appCreatedDate: string;
+  updatedAtMs?: number;
+}
+
+export const DEFAULT_DEVELOPER_PROFILE: DeveloperProfile = {
+  schoolId: SCHOOL_ID,
+  greeting:
+    "Alhamdulillahirabbil'alamin, segala puji bagi Tuhan Yang Maha Esa atas rahmat dan karunia-Nya sehingga pengembangan Aplikasi SI-NYIUR (Sistem Informasi Nyiur Melambai) oleh TRISWANTO, S.I.P. dapat terwujud. Inovasi ini menjadi langkah nyata dalam mendorong transformasi digital administrasi sekolah agar lebih tertib, akurat, cepat, dan terintegrasi. Semoga karya ini membawa manfaat luas bagi kemajuan tata kelola pendidikan serta memudahkan seluruh warga sekolah dalam menjalankan tugas sehari-hari.",
+  fullName: 'TRISWANTO, S.I.P.',
+  educations: ['S1 Ilmu Pemerintahan (S.I.P.)'],
+  roleTitle: 'Pengembang & Admin Sistem Aplikasi SI-NYIUR',
+  institution: 'SD Negeri 06 Nyiur Melambai',
+  domicile: 'Kec. Jawai Selatan, Kab. Sambas, Kalimantan Barat',
+  visionNote:
+    'Mendorong digitalisasi administrasi sekolah dan pembelajaran Kurikulum Merdeka yang cepat, akurat, tertib, dan terpadu.',
+  phone: '-',
+  email: ADMIN_EMAIL,
+  appCreatedDate: '2026',
+};

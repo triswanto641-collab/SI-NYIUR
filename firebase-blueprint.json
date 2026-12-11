@@ -2568,6 +2568,83 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "DeveloperProfile": {
+      "title": "DeveloperProfile",
+      "description": "Developer greeting and biodata shown in the post-login Tentang Aplikasi dialog, editable exclusively by the developer account.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "greeting": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "educations": {
+          "type": "array",
+          "description": "Up to 10 developer education history entries."
+        },
+        "roleTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "institution": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "domicile": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "visionNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "appCreatedDate": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "greeting",
+        "fullName",
+        "educations",
+        "roleTitle",
+        "institution",
+        "domicile",
+        "visionNote",
+        "phone",
+        "email",
+        "appCreatedDate",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2702,6 +2779,10 @@
     "/teaching_journals/{journalId}": {
       "schema": { "$ref": "#/entities/TeachingJournal" },
       "description": "Daily teacher teaching journal entries (JurnalKu) under Administrasi Kelas."
+    },
+    "/developer_profile/{profileId}": {
+      "schema": { "$ref": "#/entities/DeveloperProfile" },
+      "description": "Developer greeting and biodata profile (editable solely by the developer account)."
     }
   }
 }

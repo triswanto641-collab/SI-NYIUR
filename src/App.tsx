@@ -72,6 +72,7 @@ import {
 } from './firebase';
 import {
   ensureUserProfile,
+  saveDeveloperProfileInFirestore,
   syncStaffRolesBatchInFirestore,
 } from './services/firestoreService';
 import {
@@ -81,6 +82,7 @@ import {
   CLASS_LIST,
   CLOUDFLARE_DASHBOARD_URL,
   DEFAULT_APP_CONFIG,
+  DEFAULT_DEVELOPER_PROFILE,
   DEFAULT_SCHOOL_SETTINGS,
   DOCUMENTATION_CATEGORIES,
   getLocalDateISO,
@@ -103,6 +105,7 @@ import {
   type AttendanceStatus,
   type ClassName,
   type CustomMenuItem,
+  type DeveloperProfile,
   type DocumentationCategory,
   type HolidayItem,
   type HomeroomTeacher,
@@ -250,6 +253,9 @@ export default function App() {
   const [hasExistingSettings, setHasExistingSettings] = useState(false);
   const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
   const [hasExistingAppConfig, setHasExistingAppConfig] = useState(false);
+  const [developerProfile, setDeveloperProfile] = useState<DeveloperProfile>(
+    DEFAULT_DEVELOPER_PROFILE
+  );
   const [customMenus, setCustomMenus] = useState<CustomMenuItem[]>([]);
   const [teachersByClass, setTeachersByClass] = useState<Partial<Record<ClassName, HomeroomTeacher>>>({});
   const [existingTeacherClasses, setExistingTeacherClasses] = useState<Set<ClassName>>(new Set());
@@ -308,6 +314,7 @@ export default function App() {
         setHasExistingSettings(false);
         setAppConfig(DEFAULT_APP_CONFIG);
         setHasExistingAppConfig(false);
+        setDeveloperProfile(DEFAULT_DEVELOPER_PROFILE);
         setCustomMenus([]);
         setAnnouncements([]);
         setStudentCases([]);
@@ -931,6 +938,67 @@ export default function App() {
         } catch (wrapped) {
           console.warn('Fallback app_config dipakai:', wrapped);
         }
+      }
+    );
+
+    const unsubDeveloperProfile = onSnapshot(
+      doc(db, 'developer_profile', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          const rawEducations = Array.isArray(d.educations)
+            ? d.educations
+                .map((item: unknown) => (typeof item === 'string' ? item.trim() : ''))
+                .filter(Boolean)
+                .slice(0, 10)
+            : DEFAULT_DEVELOPER_PROFILE.educations;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : undefined;
+          setDeveloperProfile({
+            schoolId: typeof d.schoolId === 'string' && d.schoolId ? d.schoolId : SCHOOL_ID,
+            greeting:
+              typeof d.greeting === 'string'
+                ? d.greeting
+                : DEFAULT_DEVELOPER_PROFILE.greeting,
+            fullName:
+              typeof d.fullName === 'string' && d.fullName.trim()
+                ? d.fullName.trim()
+                : DEFAULT_DEVELOPER_PROFILE.fullName,
+            educations: rawEducations,
+            roleTitle:
+              typeof d.roleTitle === 'string'
+                ? d.roleTitle
+                : DEFAULT_DEVELOPER_PROFILE.roleTitle,
+            institution:
+              typeof d.institution === 'string'
+                ? d.institution
+                : DEFAULT_DEVELOPER_PROFILE.institution,
+            domicile:
+              typeof d.domicile === 'string'
+                ? d.domicile
+                : DEFAULT_DEVELOPER_PROFILE.domicile,
+            visionNote:
+              typeof d.visionNote === 'string'
+                ? d.visionNote
+                : DEFAULT_DEVELOPER_PROFILE.visionNote,
+            phone: typeof d.phone === 'string' ? d.phone : DEFAULT_DEVELOPER_PROFILE.phone,
+            email: typeof d.email === 'string' ? d.email : DEFAULT_DEVELOPER_PROFILE.email,
+            appCreatedDate:
+              typeof d.appCreatedDate === 'string'
+                ? d.appCreatedDate
+                : DEFAULT_DEVELOPER_PROFILE.appCreatedDate,
+            updatedAtMs,
+          });
+        } else {
+          setDeveloperProfile(DEFAULT_DEVELOPER_PROFILE);
+        }
+      },
+      (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi profil pengembang tertunda (mode offline).');
+          return;
+        }
+        console.warn('Fallback profil pengembang dipakai:', error);
       }
     );
 
@@ -1851,6 +1919,7 @@ export default function App() {
       unsubAttendance();
       unsubHolidays();
       unsubAppConfig();
+      unsubDeveloperProfile();
       unsubCustomMenus();
       unsubAnnouncements();
       unsubStudentCases();
@@ -3377,6 +3446,11 @@ export default function App() {
               <HomeView
                 settings={settings}
                 appConfig={appConfig}
+                developerProfile={developerProfile}
+                isDeveloperAccount={isBootstrappedAdmin}
+                onSaveDeveloperProfile={(nextProfile) =>
+                  saveDeveloperProfileInFirestore({ profile: nextProfile, uid })
+                }
                 allStudents={allStudents}
                 availableClasses={availableClasses}
                 model8355ByStudent={model8355ByStudent}

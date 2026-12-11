@@ -12,7 +12,6 @@ import {
   APP_LOGO_URL,
   APP_VERSION,
   LOGIN_SCHOOL_LOGO_URL,
-  MONTH_NAMES,
   PEMDA_SAMBAS_LOGO_URL,
   TUT_WURI_LOGO_URL,
 } from '../types';
@@ -35,7 +34,22 @@ const APP_PILLARS: ReadonlyArray<{
   { label: 'Sistem Terintegrasi', Icon: Layers },
 ];
 
-function formatLastUpdatedIndonesian(): { dateLabel: string; timeLabel: string } {
+const SHORT_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+] as const;
+
+function formatLastUpdatedIndonesian(): string {
   const rawBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
   const parsed = rawBuildId ? new Date(rawBuildId) : new Date();
   const targetDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
@@ -57,21 +71,15 @@ function formatLastUpdatedIndonesian(): { dateLabel: string; timeLabel: string }
     const rawHour = getPart('hour');
     const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
     const minute = getPart('minute').padStart(2, '0');
-    if (year && month && day && MONTH_NAMES[month - 1]) {
-      return {
-        dateLabel: `${day} ${MONTH_NAMES[month - 1]} ${year}`,
-        timeLabel: `Pukul ${hour}:${minute} WIB`,
-      };
+    if (year && month && day && SHORT_MONTH_NAMES[month - 1]) {
+      return `${day} ${SHORT_MONTH_NAMES[month - 1]} ${year}, ${hour}:${minute} WIB`;
     }
   } catch {
     // Fallback to local calendar fields
   }
   const fallbackHour = String(targetDate.getHours()).padStart(2, '0');
   const fallbackMinute = String(targetDate.getMinutes()).padStart(2, '0');
-  return {
-    dateLabel: `${targetDate.getDate()} ${MONTH_NAMES[targetDate.getMonth()]} ${targetDate.getFullYear()}`,
-    timeLabel: `Pukul ${fallbackHour}:${fallbackMinute}`,
-  };
+  return `${targetDate.getDate()} ${SHORT_MONTH_NAMES[targetDate.getMonth()]} ${targetDate.getFullYear()}, ${fallbackHour}:${fallbackMinute}`;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
@@ -80,7 +88,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   infoMessage,
 }) => {
   const [loading, setLoading] = useState(false);
-  const lastUpdated = formatLastUpdatedIndonesian();
+  const lastUpdatedText = formatLastUpdatedIndonesian();
 
   const handleLogin = async () => {
     setLoading(true);
@@ -235,8 +243,48 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </aside>
 
-      {/* Sisi Kanan: Panel Login Terfokus dengan Sentuhan Warna Abu-abu */}
+      {/* Sisi Kanan: Panel Login Terfokus dengan Sentuhan Warna Abu-abu & Nuansa IT */}
       <section className="relative flex flex-col justify-between overflow-hidden bg-slate-200/75 bg-[linear-gradient(160deg,#e2e8f0_0%,#f1f5f9_55%,#dfe6ef_100%)] px-5 py-6 sm:px-10 sm:py-8 lg:col-span-6 lg:px-12">
+        {/* Latar belakang nuansa IT (grid halus, node konektivitas, dan jalur sirkuit ringan) */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 800 800"
+          preserveAspectRatio="xMidYMid slice"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-90"
+        >
+          <defs>
+            <pattern
+              id="sinyiur-right-it-grid"
+              width="44"
+              height="44"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="M 44 0 L 0 0 0 44"
+                fill="none"
+                stroke="rgba(15,41,74,0.055)"
+                strokeWidth="0.75"
+              />
+              <circle cx="0" cy="0" r="1.35" fill="rgba(14,116,144,0.14)" />
+            </pattern>
+          </defs>
+          <rect width="800" height="800" fill="url(#sinyiur-right-it-grid)" />
+          <g fill="none" stroke="rgba(15,41,74,0.095)" strokeWidth="1.25">
+            <path d="M24 112 H152 L192 152 V240" />
+            <circle cx="24" cy="112" r="3.5" fill="rgba(14,116,144,0.15)" />
+            <circle cx="192" cy="240" r="3.5" />
+            <path d="M72 590 H210 L256 544 H352" />
+            <circle cx="72" cy="590" r="3.5" />
+            <circle cx="352" cy="544" r="3.5" fill="rgba(16,185,129,0.22)" />
+            <path d="M510 664 H648 L688 624 H780" />
+            <circle cx="510" cy="664" r="3.5" />
+            <circle cx="780" cy="624" r="3.5" fill="rgba(14,116,144,0.18)" />
+            <path d="M620 430 H710 L746 394 V290" />
+            <circle cx="620" cy="430" r="3" />
+            <circle cx="746" cy="290" r="3.5" />
+          </g>
+        </svg>
+
         {/* Aksen bulat-bulat dekoratif di pojok kanan atas */}
         <div
           aria-hidden="true"
@@ -326,16 +374,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </main>
 
-        {/* Footer Pembaharuan Terakhir */}
-        <footer className="relative z-10 mx-auto flex w-full max-w-md items-center justify-center text-xs text-slate-500">
-          <div className="inline-flex items-start gap-1.5 text-left">
-            <span className="shrink-0">Pembaharuan Terakhir:</span>
-            <div className="flex flex-col items-start leading-snug">
-              <span className="font-semibold text-slate-700">{lastUpdated.dateLabel}</span>
-              <span className="font-semibold tabular-nums text-slate-600">
-                {lastUpdated.timeLabel}
-              </span>
-            </div>
+        {/* Footer Update Terakhir (Pojok Kanan Bawah) */}
+        <footer className="relative z-10 flex w-full items-center justify-end text-right text-xs text-slate-500">
+          <div className="inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-lg border border-slate-300/70 bg-white/65 px-3 py-1.5 backdrop-blur-xs">
+            <span className="text-slate-500">Update Terakhir:</span>
+            <span className="font-semibold tabular-nums text-slate-700">{lastUpdatedText}</span>
           </div>
         </footer>
       </section>
