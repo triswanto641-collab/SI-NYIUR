@@ -5287,15 +5287,7 @@ export async function saveDeveloperProfileInFirestore(params: {
   };
 
   try {
-    try {
-      await updateDoc(ref, payload);
-    } catch (updateErr) {
-      if (isNotFoundFirestoreError(updateErr)) {
-        await setDoc(ref, payload);
-      } else {
-        throw updateErr;
-      }
-    }
+    await setDoc(ref, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'developer_profile/main');
   }
