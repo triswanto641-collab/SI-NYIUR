@@ -98,6 +98,7 @@ import {
   SCHOOL_ID,
   SENI_BRANCH_OPTIONS,
   SI_NYIUR_WEB_URL,
+  splitAppBrandName,
   type AnnouncementItem,
   type AppConfig,
   type AppTab,
@@ -2633,8 +2634,22 @@ export default function App() {
                 />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold leading-snug tracking-tight text-white">{appConfig.appName}</p>
-                <p className="mt-0.5 truncate text-[11px] text-blue-200/80">{settings.schoolName}</p>
+                {(() => {
+                  const brand = splitAppBrandName(appConfig.appName);
+                  return (
+                    <>
+                      <p className="text-base font-extrabold leading-tight tracking-wide text-white">
+                        {brand.title}
+                      </p>
+                      {brand.subtitle && (
+                        <p className="mt-0.5 text-[11px] font-medium leading-tight text-blue-100/95">
+                          {brand.subtitle}
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
+                <p className="mt-1 truncate text-[10.5px] text-blue-200/75">{settings.schoolName}</p>
               </div>
             </div>
           </div>

@@ -13,6 +13,7 @@ import {
   CLASS_LIST,
   getShortClassLabel,
   SCHOOL_VISION_IMAGE_URL,
+  splitAppBrandName,
   type AnnouncementItem,
   type AppConfig,
   type ClassName,
@@ -124,10 +125,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">
-                Selamat Datang di Portal {appConfig.appName}
-              </p>
-              <h2 className="mt-0.5 text-lg font-bold text-navy-900 sm:text-xl">
+              {(() => {
+                const brand = splitAppBrandName(appConfig.appName);
+                return (
+                  <>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-navy-700">
+                      Selamat Datang di Portal
+                    </p>
+                    <p className="mt-0.5 font-display text-sm font-extrabold leading-tight tracking-wide text-navy-900 sm:text-base">
+                      {brand.title}
+                    </p>
+                    {brand.subtitle && (
+                      <p className="text-[11px] font-medium leading-snug text-slate-600">
+                        {brand.subtitle}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
+              <h2 className="mt-1 text-lg font-bold text-navy-900 sm:text-xl">
                 {settings.schoolName}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">

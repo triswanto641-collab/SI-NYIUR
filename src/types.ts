@@ -227,6 +227,24 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   lastNetlifySyncEvent: '',
 };
 
+export function splitAppBrandName(appName: string): {
+  title: string;
+  subtitle: string;
+} {
+  const clean = String(appName || '').trim();
+  const match = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(clean);
+  if (match && match[1].trim() && match[2].trim()) {
+    return {
+      title: match[1].trim(),
+      subtitle: match[2].trim(),
+    };
+  }
+  return {
+    title: clean || 'SI-NYIUR',
+    subtitle: '',
+  };
+}
+
 export interface CustomMenuItem {
   id: string;
   schoolId: string;
