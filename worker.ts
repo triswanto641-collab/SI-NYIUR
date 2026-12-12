@@ -4,6 +4,7 @@ import {
   handleCatatanWaliKelasRequest,
   handleGenerateModulRequest,
   handleHealthRequest,
+  handleKisiSoalGenerateRequest,
   handleKokurikulerBatchNarrativeRequest,
   handleKokurikulerNarrativeRequest,
   handleModulAssistRequest,
@@ -48,6 +49,9 @@ export default {
       }
       if (pathname === '/api/catatan-wali-kelas-batch') {
         return handleCatatanWaliKelasBatchRequest(request, env);
+      }
+      if (pathname === '/api/kisisoal-generate') {
+        return handleKisiSoalGenerateRequest(request, env);
       }
       return jsonResponse({ error: 'Endpoint API tidak ditemukan.' }, 404);
     }

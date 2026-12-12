@@ -4,15 +4,18 @@ import {
   buildCatatanWaliKelasPrompt,
   buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt,
+  buildKisiSoalPrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
   sanitizeCatatanWaliKelasBatchOutput,
   sanitizeCatatanWaliKelasOutput,
   sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput,
+  sanitizeKisiSoalOutput,
   sanitizeModulMarkdown,
   type CatatanWaliKelasBatchRequestBody,
   type CatatanWaliKelasRequestBody,
+  type KisiSoalGenerateRequestBody,
   type KokurikulerBatchNarrativeRequestBody,
   type KokurikulerNarrativeRequestBody,
   type ModulAssistRequestBody,
@@ -30,6 +33,8 @@ const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const KOKURIKULER_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const CATATAN_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const CATATAN_FALLBACK_MODEL = 'gemini-4-hydrogen';
+const KISISOAL_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const KISISOAL_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
 const SHORT_TASK_TIMEOUT_MS = 22000;
@@ -39,6 +44,7 @@ let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
 let catatanPrimaryCooldownUntilMs = 0;
+let kisisoalPrimaryCooldownUntilMs = 0;
 
 function getThinkingLevelForModel(model: string): 'MINIMAL' | 'LOW' {
   return model === 'gemini-3.5-flash-lite' ? 'MINIMAL' : 'LOW';
@@ -1190,4 +1196,130 @@ export async function handleCatatanWaliKelasBatchRequest(
     return jsonResponse({ error: message }, statusCode);
   }
 }
+
+export async function handleKisiSoalGenerateRequest(
+  request: Request,
+  env: CfGeminiEnv
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return createCorsPreflightResponse();
+  }
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Metode harus POST.' }, 405);
+  }
+
+  let body: KisiSoalGenerateRequestBody;
+  try {
+    body = (await request.json()) as KisiSoalGenerateRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Format data JSON tidak valid.' }, 400);
+  }
+
+  const promptData = buildKisiSoalPrompt(body);
+  if (promptData.error) {
+    return jsonResponse({ error: promptData.error }, 400);
+  }
+
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          'Konfigurasi GEMINI_API_KEY di Cloudflare belum tersedia. Tambahkan secret GEMINI_API_KEY di Cloudflare Dashboard > Settings > Variables and Secrets.',
+      },
+      500
+    );
+  }
+
+  const jsonSchema = {
+    type: 'ARRAY',
+    items: {
+      type: 'OBJECT',
+      properties: {
+        learningObjective: { type: 'STRING' },
+        materialTopic: { type: 'STRING' },
+        indicator: { type: 'STRING' },
+        format: { type: 'STRING' },
+        difficulty: { type: 'STRING' },
+        cognitiveLevel: { type: 'STRING' },
+        questionText: { type: 'STRING' },
+        optionA: { type: 'STRING' },
+        optionB: { type: 'STRING' },
+        optionC: { type: 'STRING' },
+        optionD: { type: 'STRING' },
+        answerKey: { type: 'STRING' },
+        scoringRubric: { type: 'STRING' },
+        scoreWeight: { type: 'NUMBER' },
+      },
+      required: ['questionText', 'format', 'difficulty', 'answerKey'],
+    },
+  };
+
+  try {
+    let rawText = '';
+    let modelUsed = KISISOAL_PRIMARY_MODEL;
+
+    if (Date.now() < kisisoalPrimaryCooldownUntilMs) {
+      modelUsed = KISISOAL_FALLBACK_MODEL;
+      rawText = await runCfWithBackoffRetry(() =>
+        generateSingleText(
+          apiKey,
+          KISISOAL_FALLBACK_MODEL,
+          promptData.systemInstruction,
+          promptData.userPrompt,
+          getThinkingLevelForModel(KISISOAL_FALLBACK_MODEL),
+          BATCH_TASK_TIMEOUT_MS,
+          jsonSchema
+        )
+      );
+    } else {
+      try {
+        rawText = await runCfWithBackoffRetry(
+          () =>
+            generateSingleText(
+              apiKey,
+              KISISOAL_PRIMARY_MODEL,
+              promptData.systemInstruction,
+              promptData.userPrompt,
+              getThinkingLevelForModel(KISISOAL_PRIMARY_MODEL),
+              BATCH_TASK_TIMEOUT_MS,
+              jsonSchema
+            ),
+          2
+        );
+      } catch (primaryErr) {
+        if (!shouldFallbackToLite(primaryErr)) {
+          throw primaryErr;
+        }
+        kisisoalPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+        modelUsed = KISISOAL_FALLBACK_MODEL;
+        rawText = await runCfWithBackoffRetry(() =>
+          generateSingleText(
+            apiKey,
+            KISISOAL_FALLBACK_MODEL,
+            promptData.systemInstruction,
+            promptData.userPrompt,
+            getThinkingLevelForModel(KISISOAL_FALLBACK_MODEL),
+            BATCH_TASK_TIMEOUT_MS,
+            jsonSchema
+          )
+        );
+      }
+    }
+
+    const items = sanitizeKisiSoalOutput(rawText, body);
+    if (items.length === 0) {
+      return jsonResponse(
+        { error: 'Gemini tidak menghasilkan butir kisi-kisi & soal yang valid. Silakan coba kembali.' },
+        502
+      );
+    }
+
+    return jsonResponse({ items, modelUsed });
+  } catch (err) {
+    const { message, statusCode } = formatCfGeminiError(err);
+    return jsonResponse({ error: message }, statusCode);
+  }
+}
+
 
