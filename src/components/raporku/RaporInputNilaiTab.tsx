@@ -4,12 +4,18 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Loader2,
   Lock,
   Save,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { saveRaporGradesBatchInFirestore } from '../../services/firestoreService';
+import {
+  deleteRaporGradeInFirestore,
+  deleteRaporGradesBatchInFirestore,
+  saveRaporGradesBatchInFirestore,
+} from '../../services/firestoreService';
 import {
   buildRaporGradeDocId,
   composeRaporCompetenceDescription,
@@ -26,6 +32,7 @@ import {
   parseRaporGradesExcelBuffer,
 } from '../../utils/excelRaporParser';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
+import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
 interface RaporInputNilaiTabProps {
@@ -192,7 +199,15 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
 
   const [drafts, setDrafts] = useState<Record<string, GradeRowDraft>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
+  const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null);
   const [importSummary, setImportSummary] = useState<ImportDiagnosticSummary | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    message: React.ReactNode;
+    buttons: ConfirmModalButton[];
+  }>({ open: false, title: '', message: null, buttons: [] });
 
   const hydratedContextRef = useRef<string>('');
   const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
@@ -530,6 +545,170 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     }
   };
 
+  const savedGradeIdsForSubject = useMemo(() => {
+    const ids = new Set<string>();
+    Object.values(savedByStudentId).forEach((g) => ids.add(g.id));
+    students.forEach((stu) => {
+      const expectedDocId = buildRaporGradeDocId(
+        academicYear,
+        semester,
+        activeClass,
+        selectedSubject,
+        stu.id
+      );
+      if (savedByDocId[expectedDocId]) {
+        ids.add(expectedDocId);
+      }
+    });
+    return Array.from(ids);
+  }, [savedByStudentId, savedByDocId, students, academicYear, semester, activeClass, selectedSubject]);
+
+  const filledDraftCount = useMemo(() => {
+    return students.reduce((count, stu) => {
+      const d = drafts[stu.id];
+      if (!d) return count;
+      const hasContent =
+        d.score.trim() !== '' ||
+        d.optimalTpIds.length > 0 ||
+        d.improvementTpIds.length > 0 ||
+        d.description.trim() !== '';
+      return hasContent ? count + 1 : count;
+    }, 0);
+  }, [students, drafts]);
+
+  const hasDeletableData = savedGradeIdsForSubject.length > 0 || filledDraftCount > 0;
+
+  const handleRequestDeleteRow = (stu: Student) => {
+    const expectedDocId = buildRaporGradeDocId(
+      academicYear,
+      semester,
+      activeClass,
+      selectedSubject,
+      stu.id
+    );
+    const existingSaved = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
+    const d = drafts[stu.id] || makeEmptyDraft();
+    const hasDraftContent =
+      d.score.trim() !== '' ||
+      d.optimalTpIds.length > 0 ||
+      d.improvementTpIds.length > 0 ||
+      d.description.trim() !== '';
+
+    if (!existingSaved && !hasDraftContent) return;
+
+    if (!existingSaved) {
+      dirtyStudentIdsRef.current.delete(stu.id);
+      setDrafts((prev) => ({
+        ...prev,
+        [stu.id]: makeEmptyDraft(),
+      }));
+      showToast(`Isian nilai sementara untuk ${stu.name} dibersihkan.`, 'success');
+      return;
+    }
+
+    setConfirmState({
+      open: true,
+      title: 'Hapus Nilai Siswa',
+      message: (
+        <span>
+          Hapus nilai <strong>{selectedSubject}</strong> milik{' '}
+          <strong>{stu.name}</strong> ({activeClass})? Nilai tersimpan dan isian pada baris ini akan dihapus permanen.
+        </span>
+      ),
+      buttons: [
+        {
+          label: 'Batal',
+          variant: 'secondary',
+        },
+        {
+          label: 'Hapus Nilai',
+          variant: 'danger',
+          onClick: async () => {
+            setDeletingStudentId(stu.id);
+            try {
+              await deleteRaporGradeInFirestore(existingSaved.id);
+              dirtyStudentIdsRef.current.delete(stu.id);
+              setDrafts((prev) => ({
+                ...prev,
+                [stu.id]: makeEmptyDraft(),
+              }));
+              showToast(`Nilai ${stu.name} berhasil dihapus.`, 'success');
+            } catch (err) {
+              console.error('Delete student grade in Input Nilai error:', err);
+              showToast(
+                formatAppErrorMessage(err, 'Gagal menghapus nilai siswa.'),
+                'error'
+              );
+            } finally {
+              setDeletingStudentId(null);
+            }
+          },
+        },
+      ],
+    });
+  };
+
+  const handleRequestDeleteAll = () => {
+    if (!hasDeletableData) return;
+    const savedCount = savedGradeIdsForSubject.length;
+
+    setConfirmState({
+      open: true,
+      title: 'Hapus Semua Nilai Mapel Ini',
+      message:
+        savedCount > 0 ? (
+          <span>
+            Sebanyak <strong>{savedCount} nilai tersimpan</strong> beserta seluruh isian/hasil impor Excel untuk mata pelajaran{' '}
+            <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dihapus. Lanjutkan?
+          </span>
+        ) : (
+          <span>
+            Sebanyak <strong>{filledDraftCount} isian/hasil impor nilai sementara</strong> untuk mata pelajaran{' '}
+            <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dibersihkan. Lanjutkan?
+          </span>
+        ),
+      buttons: [
+        {
+          label: 'Batal',
+          variant: 'secondary',
+        },
+        {
+          label: 'Ya, Hapus Semua',
+          variant: 'danger',
+          onClick: async () => {
+            setIsDeletingAll(true);
+            try {
+              if (savedCount > 0) {
+                await deleteRaporGradesBatchInFirestore(savedGradeIdsForSubject);
+              }
+              dirtyStudentIdsRef.current.clear();
+              const cleared: Record<string, GradeRowDraft> = {};
+              students.forEach((stu) => {
+                cleared[stu.id] = makeEmptyDraft();
+              });
+              setDrafts(cleared);
+              setImportSummary(null);
+              showToast(
+                savedCount > 0
+                  ? `${savedCount} nilai ${selectedSubject} (${activeClass}) berhasil dihapus.`
+                  : `Isian nilai sementara ${selectedSubject} (${activeClass}) berhasil dibersihkan.`,
+                'success'
+              );
+            } catch (err) {
+              console.error('Delete all grades in Input Nilai error:', err);
+              showToast(
+                formatAppErrorMessage(err, 'Gagal menghapus nilai mata pelajaran.'),
+                'error'
+              );
+            } finally {
+              setIsDeletingAll(false);
+            }
+          },
+        },
+      ],
+    });
+  };
+
   return (
     <div className="space-y-4">
       {/* Header Control Card */}
@@ -563,8 +742,9 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
             />
             <button
               type="button"
+              disabled={isSaving || isDeletingAll}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
             >
               <Upload className="h-4 w-4 text-sky-600" />
               <span>Impor Nilai</span>
@@ -572,7 +752,21 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
 
             <button
               type="button"
-              disabled={isSaving}
+              disabled={!hasDeletableData || isSaving || isDeletingAll || deletingStudentId !== null}
+              onClick={handleRequestDeleteAll}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isDeletingAll ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              <span>{isDeletingAll ? 'Menghapus...' : 'Hapus Nilai'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isSaving || isDeletingAll || deletingStudentId !== null}
               onClick={handleSaveAll}
               className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
             >
@@ -743,7 +937,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] border-collapse text-sm">
+            <table className="w-full min-w-[1080px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <th className="w-12 px-3 py-3 text-center">No</th>
@@ -759,6 +953,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                   <th className="min-w-[260px] px-3 py-3 text-left">
                     Deskripsi Capaian Kompetensi
                   </th>
+                  <th className="w-24 px-3 py-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -770,6 +965,21 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                     (numScore === null || !Number.isFinite(numScore) || numScore < 0 || numScore > 100);
                   const belowKkm =
                     numScore !== null && Number.isFinite(numScore) && numScore >= 0 && numScore < kkm;
+                  const expectedDocId = buildRaporGradeDocId(
+                    academicYear,
+                    semester,
+                    activeClass,
+                    selectedSubject,
+                    stu.id
+                  );
+                  const existingSaved = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
+                  const hasDraftContent =
+                    draft.score.trim() !== '' ||
+                    draft.optimalTpIds.length > 0 ||
+                    draft.improvementTpIds.length > 0 ||
+                    draft.description.trim() !== '';
+                  const canDeleteRow = Boolean(existingSaved) || hasDraftContent;
+                  const isRowDeleting = deletingStudentId === stu.id;
 
                   return (
                     <tr key={stu.id} className="align-top hover:bg-slate-50/60">
@@ -888,6 +1098,34 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
                         />
                       </td>
+                      <td className="px-3 py-3 text-center">
+                        <button
+                          type="button"
+                          disabled={
+                            !canDeleteRow ||
+                            isSaving ||
+                            isDeletingAll ||
+                            (deletingStudentId !== null && !isRowDeleting) ||
+                            isRowDeleting
+                          }
+                          onClick={() => handleRequestDeleteRow(stu)}
+                          title={
+                            existingSaved
+                              ? `Hapus nilai tersimpan & isian ${stu.name}`
+                              : hasDraftContent
+                                ? `Bersihkan isian sementara ${stu.name}`
+                                : `Belum ada nilai untuk ${stu.name}`
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300 disabled:hover:bg-white"
+                        >
+                          {isRowDeleting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          <span>Hapus</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -896,6 +1134,14 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        buttons={confirmState.buttons}
+        onClose={() => setConfirmState((p) => ({ ...p, open: false }))}
+      />
     </div>
   );
 };
