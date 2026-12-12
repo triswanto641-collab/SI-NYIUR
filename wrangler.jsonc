@@ -3,6 +3,23 @@
   "name": "si-nyiur",
   "main": "worker.ts",
   "compatibility_date": "2026-03-01",
+  "placement": {
+    "mode": "smart"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "GEMINI_EXIT_PROXY",
+        "class_name": "GeminiExitProxy"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GeminiExitProxy"]
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

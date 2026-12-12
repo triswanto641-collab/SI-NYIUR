@@ -37,6 +37,15 @@ function formatGeminiErrorMessage(err) {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
 
+  if (
+    lower.includes('location is not supported') ||
+    lower.includes('user location')
+  ) {
+    return {
+      message: 'Layanan Gemini API belum didukung dari lokasi server saat ini. Periksa region atau pengaturan API Gemini.',
+      statusCode: 403,
+    };
+  }
   if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
     return {
       message: 'Kunci API Gemini tidak valid atau belum memiliki izin. Periksa pengaturan Secrets aplikasi.',

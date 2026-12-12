@@ -24,6 +24,23 @@ import {
 
 export interface CfGeminiEnv {
   GEMINI_API_KEY?: string;
+  GEMINI_API_BASE_URL?: string;
+}
+
+const DEFAULT_GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com';
+
+function resolveGeminiBaseUrl(env: CfGeminiEnv): string {
+  const raw = env.GEMINI_API_BASE_URL?.trim();
+  if (!raw) return DEFAULT_GEMINI_API_BASE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+    }
+  } catch {
+    // Fallback to official Gemini endpoint
+  }
+  return DEFAULT_GEMINI_API_BASE_URL;
 }
 
 const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
@@ -123,8 +140,18 @@ function isTransientRetryableCfError(err: unknown): boolean {
   );
 }
 
+function isUnsupportedLocationError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  return (
+    lower.includes('location is not supported') ||
+    lower.includes('user location') ||
+    (lower.includes('failed_precondition') && lower.includes('location'))
+  );
+}
+
 function shouldFallbackToLite(err: unknown): boolean {
-  if (isInvalidApiKeyError(err)) {
+  if (isInvalidApiKeyError(err) || isUnsupportedLocationError(err)) {
     return false;
   }
   const status = err instanceof GeminiUpstreamError ? err.statusCode : 0;
@@ -171,6 +198,7 @@ async function runCfWithBackoffRetry<T>(
 function formatCfGeminiError(err: unknown): {
   message: string;
   statusCode: number;
+  errorCode?: string;
 } {
   const status = err instanceof GeminiUpstreamError ? err.statusCode : 0;
   const raw = err instanceof Error ? err.message : String(err);
@@ -181,16 +209,15 @@ function formatCfGeminiError(err: unknown): {
       message:
         'Kunci API Gemini tidak valid, kedaluwarsa, atau belum memiliki izin. Periksa GEMINI_API_KEY pada menu Variables & Secrets Cloudflare.',
       statusCode: 403,
+      errorCode: 'GEMINI_API_KEY_INVALID',
     };
   }
-  if (
-    lower.includes('location is not supported') ||
-    lower.includes('user location')
-  ) {
+  if (isUnsupportedLocationError(err)) {
     return {
       message:
         'Layanan Gemini API belum didukung dari lokasi server saat ini. Periksa region atau pengaturan API Gemini.',
       statusCode: 403,
+      errorCode: 'GEMINI_LOCATION_UNSUPPORTED',
     };
   }
   if (
@@ -268,9 +295,10 @@ async function generateSingleText(
   userPrompt: string,
   thinkingLevel: 'MINIMAL' | 'LOW',
   timeoutMs?: number,
-  jsonSchema?: Record<string, unknown>
+  jsonSchema?: Record<string, unknown>,
+  apiBaseUrl = DEFAULT_GEMINI_API_BASE_URL
 ): Promise<string> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+  const endpoint = `${apiBaseUrl}/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent`;
 
@@ -358,9 +386,10 @@ async function streamModelSse(
   userPrompt: string,
   thinkingLevel: 'MINIMAL' | 'LOW',
   onChunk: (text: string) => void,
-  firstChunkTimeoutMs?: number
+  firstChunkTimeoutMs?: number,
+  apiBaseUrl = DEFAULT_GEMINI_API_BASE_URL
 ): Promise<string> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+  const endpoint = `${apiBaseUrl}/v1beta/models/${encodeURIComponent(
     model
   )}:streamGenerateContent?alt=sse`;
 
@@ -416,7 +445,10 @@ async function streamModelSse(
         model,
         systemInstruction,
         userPrompt,
-        thinkingLevel
+        thinkingLevel,
+        undefined,
+        undefined,
+        apiBaseUrl
       );
       if (single) {
         receivedFirstChunk = true;
@@ -482,6 +514,7 @@ export function handleHealthRequest(env: CfGeminiEnv): Response {
     status: 'ready',
     runtime: 'cloudflare',
     hasGeminiKey: Boolean(env.GEMINI_API_KEY?.trim()),
+    hasCustomBaseUrl: Boolean(env.GEMINI_API_BASE_URL?.trim()),
     modulModel: MODUL_PRIMARY_MODEL,
     assistModel: ASSIST_PRIMARY_MODEL,
     kokurikulerModel: KOKURIKULER_PRIMARY_MODEL,
@@ -535,6 +568,7 @@ export async function handleGenerateModulRequest(
     );
   }
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
   const { systemInstruction, userPrompt } = buildModulPrompt(body);
   const useStreaming = body.stream !== false;
 
@@ -547,7 +581,10 @@ export async function handleGenerateModulRequest(
           FALLBACK_MODEL,
           systemInstruction,
           userPrompt,
-          'MINIMAL'
+          'MINIMAL',
+          undefined,
+          undefined,
+          apiBaseUrl
         );
       } else {
         try {
@@ -557,7 +594,9 @@ export async function handleGenerateModulRequest(
             systemInstruction,
             userPrompt,
             'LOW',
-            25000
+            25000,
+            undefined,
+            apiBaseUrl
           );
         } catch (primaryErr) {
           if (!shouldFallbackToLite(primaryErr)) {
@@ -569,7 +608,10 @@ export async function handleGenerateModulRequest(
             FALLBACK_MODEL,
             systemInstruction,
             userPrompt,
-            'MINIMAL'
+            'MINIMAL',
+            undefined,
+            undefined,
+            apiBaseUrl
           );
         }
       }
@@ -582,8 +624,11 @@ export async function handleGenerateModulRequest(
       }
       return jsonResponse({ markdown: sanitizeModulMarkdown(markdown) });
     } catch (err) {
-      const { message, statusCode } = formatCfGeminiError(err);
-      return jsonResponse({ error: message }, statusCode);
+      const { message, statusCode, errorCode } = formatCfGeminiError(err);
+      return jsonResponse(
+        { error: message, ...(errorCode ? { errorCode } : {}) },
+        statusCode
+      );
     }
   }
 
@@ -610,7 +655,9 @@ export async function handleGenerateModulRequest(
             systemInstruction,
             userPrompt,
             'MINIMAL',
-            appendChunk
+            appendChunk,
+            undefined,
+            apiBaseUrl
           );
         } else {
           try {
@@ -621,7 +668,8 @@ export async function handleGenerateModulRequest(
               userPrompt,
               'LOW',
               appendChunk,
-              25000
+              25000,
+              apiBaseUrl
             );
           } catch (primaryErr) {
             if (!shouldFallbackToLite(primaryErr)) {
@@ -643,7 +691,9 @@ export async function handleGenerateModulRequest(
               systemInstruction,
               promptForFallback,
               'MINIMAL',
-              appendChunk
+              appendChunk,
+              undefined,
+              apiBaseUrl
             );
           }
         }
@@ -709,6 +759,8 @@ export async function handleModulAssistRequest(
     );
   }
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
+
   try {
     let rawText = '';
     let modelUsed = ASSIST_PRIMARY_MODEL;
@@ -722,7 +774,9 @@ export async function handleModulAssistRequest(
           promptData.systemInstruction,
           promptData.userPrompt,
           getThinkingLevelForModel(ASSIST_FALLBACK_MODEL),
-          SHORT_TASK_TIMEOUT_MS
+          SHORT_TASK_TIMEOUT_MS,
+          undefined,
+          apiBaseUrl
         )
       );
     } else {
@@ -735,7 +789,9 @@ export async function handleModulAssistRequest(
               promptData.systemInstruction,
               promptData.userPrompt,
               getThinkingLevelForModel(ASSIST_PRIMARY_MODEL),
-              SHORT_TASK_TIMEOUT_MS
+              SHORT_TASK_TIMEOUT_MS,
+              undefined,
+              apiBaseUrl
             ),
           2
         );
@@ -752,7 +808,9 @@ export async function handleModulAssistRequest(
             promptData.systemInstruction,
             promptData.userPrompt,
             getThinkingLevelForModel(ASSIST_FALLBACK_MODEL),
-            SHORT_TASK_TIMEOUT_MS
+            SHORT_TASK_TIMEOUT_MS,
+            undefined,
+            apiBaseUrl
           )
         );
       }
@@ -768,8 +826,11 @@ export async function handleModulAssistRequest(
 
     return jsonResponse({ text: cleaned, modelUsed });
   } catch (err) {
-    const { message, statusCode } = formatCfGeminiError(err);
-    return jsonResponse({ error: message }, statusCode);
+    const { message, statusCode, errorCode } = formatCfGeminiError(err);
+    return jsonResponse(
+      { error: message, ...(errorCode ? { errorCode } : {}) },
+      statusCode
+    );
   }
 }
 
@@ -807,6 +868,8 @@ export async function handleKokurikulerNarrativeRequest(
     );
   }
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
+
   try {
     let rawText = '';
     let modelUsed = KOKURIKULER_PRIMARY_MODEL;
@@ -820,7 +883,9 @@ export async function handleKokurikulerNarrativeRequest(
           promptData.systemInstruction,
           promptData.userPrompt,
           getThinkingLevelForModel(KOKURIKULER_FALLBACK_MODEL),
-          SHORT_TASK_TIMEOUT_MS
+          SHORT_TASK_TIMEOUT_MS,
+          undefined,
+          apiBaseUrl
         )
       );
     } else {
@@ -833,7 +898,9 @@ export async function handleKokurikulerNarrativeRequest(
               promptData.systemInstruction,
               promptData.userPrompt,
               getThinkingLevelForModel(KOKURIKULER_PRIMARY_MODEL),
-              SHORT_TASK_TIMEOUT_MS
+              SHORT_TASK_TIMEOUT_MS,
+              undefined,
+              apiBaseUrl
             ),
           3
         );
@@ -850,7 +917,9 @@ export async function handleKokurikulerNarrativeRequest(
             promptData.systemInstruction,
             promptData.userPrompt,
             getThinkingLevelForModel(KOKURIKULER_FALLBACK_MODEL),
-            SHORT_TASK_TIMEOUT_MS
+            SHORT_TASK_TIMEOUT_MS,
+            undefined,
+            apiBaseUrl
           )
         );
       }
@@ -866,8 +935,11 @@ export async function handleKokurikulerNarrativeRequest(
 
     return jsonResponse({ narrative, modelUsed });
   } catch (err) {
-    const { message, statusCode } = formatCfGeminiError(err);
-    return jsonResponse({ error: message }, statusCode);
+    const { message, statusCode, errorCode } = formatCfGeminiError(err);
+    return jsonResponse(
+      { error: message, ...(errorCode ? { errorCode } : {}) },
+      statusCode
+    );
   }
 }
 
@@ -917,6 +989,8 @@ export async function handleKokurikulerBatchNarrativeRequest(
     },
   };
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
+
   try {
     let rawText = '';
     let modelUsed = KOKURIKULER_PRIMARY_MODEL;
@@ -931,7 +1005,8 @@ export async function handleKokurikulerBatchNarrativeRequest(
           promptData.userPrompt,
           getThinkingLevelForModel(KOKURIKULER_FALLBACK_MODEL),
           BATCH_TASK_TIMEOUT_MS,
-          jsonSchema
+          jsonSchema,
+          apiBaseUrl
         )
       );
     } else {
@@ -945,7 +1020,8 @@ export async function handleKokurikulerBatchNarrativeRequest(
               promptData.userPrompt,
               getThinkingLevelForModel(KOKURIKULER_PRIMARY_MODEL),
               BATCH_TASK_TIMEOUT_MS,
-              jsonSchema
+              jsonSchema,
+              apiBaseUrl
             ),
           3
         );
@@ -963,7 +1039,8 @@ export async function handleKokurikulerBatchNarrativeRequest(
             promptData.userPrompt,
             getThinkingLevelForModel(KOKURIKULER_FALLBACK_MODEL),
             BATCH_TASK_TIMEOUT_MS,
-            jsonSchema
+            jsonSchema,
+            apiBaseUrl
           )
         );
       }
@@ -980,8 +1057,11 @@ export async function handleKokurikulerBatchNarrativeRequest(
 
     return jsonResponse({ items, modelUsed });
   } catch (err) {
-    const { message, statusCode } = formatCfGeminiError(err);
-    return jsonResponse({ error: message }, statusCode);
+    const { message, statusCode, errorCode } = formatCfGeminiError(err);
+    return jsonResponse(
+      { error: message, ...(errorCode ? { errorCode } : {}) },
+      statusCode
+    );
   }
 }
 
@@ -1019,6 +1099,8 @@ export async function handleCatatanWaliKelasRequest(
     );
   }
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
+
   try {
     let rawText = '';
     let modelUsed = CATATAN_PRIMARY_MODEL;
@@ -1032,7 +1114,9 @@ export async function handleCatatanWaliKelasRequest(
           promptData.systemInstruction,
           promptData.userPrompt,
           getThinkingLevelForModel(CATATAN_FALLBACK_MODEL),
-          SHORT_TASK_TIMEOUT_MS
+          SHORT_TASK_TIMEOUT_MS,
+          undefined,
+          apiBaseUrl
         )
       );
     } else {
@@ -1045,7 +1129,9 @@ export async function handleCatatanWaliKelasRequest(
               promptData.systemInstruction,
               promptData.userPrompt,
               getThinkingLevelForModel(CATATAN_PRIMARY_MODEL),
-              SHORT_TASK_TIMEOUT_MS
+              SHORT_TASK_TIMEOUT_MS,
+              undefined,
+              apiBaseUrl
             ),
           3
         );
@@ -1062,7 +1148,9 @@ export async function handleCatatanWaliKelasRequest(
             promptData.systemInstruction,
             promptData.userPrompt,
             getThinkingLevelForModel(CATATAN_FALLBACK_MODEL),
-            SHORT_TASK_TIMEOUT_MS
+            SHORT_TASK_TIMEOUT_MS,
+            undefined,
+            apiBaseUrl
           )
         );
       }
@@ -1078,8 +1166,11 @@ export async function handleCatatanWaliKelasRequest(
 
     return jsonResponse({ note, modelUsed });
   } catch (err) {
-    const { message, statusCode } = formatCfGeminiError(err);
-    return jsonResponse({ error: message }, statusCode);
+    const { message, statusCode, errorCode } = formatCfGeminiError(err);
+    return jsonResponse(
+      { error: message, ...(errorCode ? { errorCode } : {}) },
+      statusCode
+    );
   }
 }
 
@@ -1129,6 +1220,8 @@ export async function handleCatatanWaliKelasBatchRequest(
     },
   };
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
+
   try {
     let rawText = '';
     let modelUsed = CATATAN_PRIMARY_MODEL;
@@ -1143,7 +1236,8 @@ export async function handleCatatanWaliKelasBatchRequest(
           promptData.userPrompt,
           getThinkingLevelForModel(CATATAN_FALLBACK_MODEL),
           BATCH_TASK_TIMEOUT_MS,
-          jsonSchema
+          jsonSchema,
+          apiBaseUrl
         )
       );
     } else {
@@ -1157,7 +1251,8 @@ export async function handleCatatanWaliKelasBatchRequest(
               promptData.userPrompt,
               getThinkingLevelForModel(CATATAN_PRIMARY_MODEL),
               BATCH_TASK_TIMEOUT_MS,
-              jsonSchema
+              jsonSchema,
+              apiBaseUrl
             ),
           3
         );
@@ -1175,7 +1270,8 @@ export async function handleCatatanWaliKelasBatchRequest(
             promptData.userPrompt,
             getThinkingLevelForModel(CATATAN_FALLBACK_MODEL),
             BATCH_TASK_TIMEOUT_MS,
-            jsonSchema
+            jsonSchema,
+            apiBaseUrl
           )
         );
       }
@@ -1192,8 +1288,11 @@ export async function handleCatatanWaliKelasBatchRequest(
 
     return jsonResponse({ items, modelUsed });
   } catch (err) {
-    const { message, statusCode } = formatCfGeminiError(err);
-    return jsonResponse({ error: message }, statusCode);
+    const { message, statusCode, errorCode } = formatCfGeminiError(err);
+    return jsonResponse(
+      { error: message, ...(errorCode ? { errorCode } : {}) },
+      statusCode
+    );
   }
 }
 
@@ -1255,6 +1354,8 @@ export async function handleKisiSoalGenerateRequest(
     },
   };
 
+  const apiBaseUrl = resolveGeminiBaseUrl(env);
+
   try {
     let rawText = '';
     let modelUsed = KISISOAL_PRIMARY_MODEL;
@@ -1269,7 +1370,8 @@ export async function handleKisiSoalGenerateRequest(
           promptData.userPrompt,
           getThinkingLevelForModel(KISISOAL_FALLBACK_MODEL),
           BATCH_TASK_TIMEOUT_MS,
-          jsonSchema
+          jsonSchema,
+          apiBaseUrl
         )
       );
     } else {
@@ -1283,7 +1385,8 @@ export async function handleKisiSoalGenerateRequest(
               promptData.userPrompt,
               getThinkingLevelForModel(KISISOAL_PRIMARY_MODEL),
               BATCH_TASK_TIMEOUT_MS,
-              jsonSchema
+              jsonSchema,
+              apiBaseUrl
             ),
           2
         );
@@ -1301,7 +1404,8 @@ export async function handleKisiSoalGenerateRequest(
             promptData.userPrompt,
             getThinkingLevelForModel(KISISOAL_FALLBACK_MODEL),
             BATCH_TASK_TIMEOUT_MS,
-            jsonSchema
+            jsonSchema,
+            apiBaseUrl
           )
         );
       }
@@ -1317,8 +1421,11 @@ export async function handleKisiSoalGenerateRequest(
 
     return jsonResponse({ items, modelUsed });
   } catch (err) {
-    const { message, statusCode } = formatCfGeminiError(err);
-    return jsonResponse({ error: message }, statusCode);
+    const { message, statusCode, errorCode } = formatCfGeminiError(err);
+    return jsonResponse(
+      { error: message, ...(errorCode ? { errorCode } : {}) },
+      statusCode
+    );
   }
 }
 
