@@ -53,7 +53,7 @@ export const DEVELOPER_PHOTO_URL = '/assets/aistudio/11111111111111_2b5757cb.png
 export const DEVELOPER_APP_SINYIUR_LOGO_URL =
   '/assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg';
 export const DEVELOPER_APP_DIDIKIN_LOGO_URL =
-  '/assets/aistudio/Gemini_Generated_Image_8g6i9i8g6i9i8g6i_256c017e.jpeg';
+  '/assets/aistudio/Didik.In_f5146a0c.png';
 export const SCHOOL_VISION_IMAGE_URL = '/assets/aistudio/WhatsApp_Image_2026-11-06_at_10.44.17_e048538d.jpeg';
 export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
@@ -2212,4 +2212,233 @@ export function computeKisiSoalSummary(items: KisiSoalQuestionItem[]) {
     totalScore,
   };
 }
+
+export type NilaiKuCalculationMode = 'rata_terisi' | 'bobot_komponen';
+
+export interface NilaiKuTpColumn {
+  id: string;
+  code: string;
+  label: string;
+}
+
+export interface NilaiKuFormativeUnit {
+  id: string;
+  title: string;
+  tps: NilaiKuTpColumn[];
+}
+
+export interface NilaiKuSummativeUnit {
+  id: string;
+  title: string;
+}
+
+export interface NilaiKuConfig {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  formativeUnits: NilaiKuFormativeUnit[];
+  summativeUnits: NilaiKuSummativeUnit[];
+  calculationMode: NilaiKuCalculationMode;
+  formativeWeight: number;
+  summativeWeight: number;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface NilaiKuFormativeScoreItem {
+  unitId: string;
+  tpId: string;
+  score: number;
+}
+
+export interface NilaiKuSummativeScoreItem {
+  unitId: string;
+  score: number;
+}
+
+export interface NilaiKuGradeRecord {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  nisn: string;
+  formativeScores: NilaiKuFormativeScoreItem[];
+  summativeUnitScores: NilaiKuSummativeScoreItem[];
+  stsScore: number | null;
+  sasScore: number | null;
+  finalScore: number | null;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export function buildNilaiKuConfigId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: string,
+  subjectName: string
+): string {
+  return `nkc_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kelas'
+  )}_${slugifyRaporPart(subjectName, 'mapel')}`.slice(0, 120);
+}
+
+export function buildNilaiKuGradeDocId(
+  academicYear: string,
+  semester: 'Ganjil' | 'Genap',
+  className: string,
+  subjectName: string,
+  studentId: string
+): string {
+  return `nkg_${slugifyRaporPart(academicYear, 'ta')}_${semester.toLowerCase()}_${slugifyRaporPart(
+    className,
+    'kelas'
+  )}_${slugifyRaporPart(subjectName, 'mapel')}_${slugifyRaporPart(studentId, 'stu')}`.slice(0, 128);
+}
+
+export function createDefaultNilaiKuColumns(): {
+  formativeUnits: NilaiKuFormativeUnit[];
+  summativeUnits: NilaiKuSummativeUnit[];
+  calculationMode: NilaiKuCalculationMode;
+  formativeWeight: number;
+  summativeWeight: number;
+} {
+  return {
+    formativeUnits: [
+      {
+        id: 'lm_f_1',
+        title: 'Lingkup Materi 1',
+        tps: [
+          {
+            id: 'tp_f_1_1',
+            code: 'TP 1',
+            label: 'Tujuan Pembelajaran 1',
+          },
+        ],
+      },
+    ],
+    summativeUnits: [
+      {
+        id: 'lm_s_1',
+        title: 'LM 1',
+      },
+    ],
+    calculationMode: 'rata_terisi',
+    formativeWeight: 40,
+    summativeWeight: 60,
+  };
+}
+
+function roundScore2(num: number): number {
+  return Math.round(num * 100) / 100;
+}
+
+export function formatNilaiKuScore(score: number | null | undefined): string {
+  if (score === null || score === undefined || !Number.isFinite(score)) return '-';
+  const rounded = roundScore2(score);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, '');
+}
+
+export function computeNilaiKuSummary(params: {
+  formativeUnits: NilaiKuFormativeUnit[];
+  summativeUnits: NilaiKuSummativeUnit[];
+  formativeScores: NilaiKuFormativeScoreItem[];
+  summativeUnitScores: NilaiKuSummativeScoreItem[];
+  stsScore: number | null;
+  sasScore: number | null;
+  calculationMode: NilaiKuCalculationMode;
+  formativeWeight: number;
+  summativeWeight: number;
+}): {
+  avgFormative: number | null;
+  avgSummative: number | null;
+  finalScore: number | null;
+  filledCount: number;
+} {
+  const validTpKeys = new Set<string>();
+  params.formativeUnits.forEach((u) => {
+    u.tps.forEach((tp) => validTpKeys.add(`${u.id}::${tp.id}`));
+  });
+  const validSumUnitIds = new Set(params.summativeUnits.map((u) => u.id));
+
+  const formativeVals: number[] = [];
+  params.formativeScores.forEach((item) => {
+    if (
+      validTpKeys.has(`${item.unitId}::${item.tpId}`) &&
+      typeof item.score === 'number' &&
+      Number.isFinite(item.score)
+    ) {
+      formativeVals.push(Math.max(0, Math.min(100, item.score)));
+    }
+  });
+
+  const summativeVals: number[] = [];
+  params.summativeUnitScores.forEach((item) => {
+    if (
+      validSumUnitIds.has(item.unitId) &&
+      typeof item.score === 'number' &&
+      Number.isFinite(item.score)
+    ) {
+      summativeVals.push(Math.max(0, Math.min(100, item.score)));
+    }
+  });
+  if (typeof params.stsScore === 'number' && Number.isFinite(params.stsScore)) {
+    summativeVals.push(Math.max(0, Math.min(100, params.stsScore)));
+  }
+  if (typeof params.sasScore === 'number' && Number.isFinite(params.sasScore)) {
+    summativeVals.push(Math.max(0, Math.min(100, params.sasScore)));
+  }
+
+  const avgFormative =
+    formativeVals.length > 0
+      ? roundScore2(formativeVals.reduce((s, v) => s + v, 0) / formativeVals.length)
+      : null;
+  const avgSummative =
+    summativeVals.length > 0
+      ? roundScore2(summativeVals.reduce((s, v) => s + v, 0) / summativeVals.length)
+      : null;
+
+  const filledCount = formativeVals.length + summativeVals.length;
+  if (filledCount === 0) {
+    return { avgFormative: null, avgSummative: null, finalScore: null, filledCount: 0 };
+  }
+
+  let finalScore: number | null = null;
+  if (params.calculationMode === 'bobot_komponen') {
+    if (avgFormative !== null && avgSummative !== null) {
+      const fw = Math.max(0, Number.isFinite(params.formativeWeight) ? params.formativeWeight : 40);
+      const sw = Math.max(0, Number.isFinite(params.summativeWeight) ? params.summativeWeight : 60);
+      const totalW = fw + sw;
+      finalScore =
+        totalW > 0
+          ? roundScore2((avgFormative * fw + avgSummative * sw) / totalW)
+          : roundScore2((avgFormative + avgSummative) / 2);
+    } else if (avgFormative !== null) {
+      finalScore = avgFormative;
+    } else if (avgSummative !== null) {
+      finalScore = avgSummative;
+    }
+  } else {
+    const allVals = [...formativeVals, ...summativeVals];
+    finalScore = roundScore2(allVals.reduce((s, v) => s + v, 0) / allVals.length);
+  }
+
+  return {
+    avgFormative,
+    avgSummative,
+    finalScore,
+    filledCount,
+  };
+}
+
 

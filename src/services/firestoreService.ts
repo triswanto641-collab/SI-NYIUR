@@ -32,6 +32,8 @@ import {
   buildRaporTpConfigId,
   buildKokurikulerClassConfigDocId,
   buildKokurikulerRecordDocId,
+  buildNilaiKuConfigId,
+  buildNilaiKuGradeDocId,
   getFaseFromTingkat,
   getSuggestedCognitiveLevel,
   KISI_SOAL_ASSESSMENT_TYPES,
@@ -74,6 +76,13 @@ import {
   type LibraryBorrowerType,
   type LibraryCondition,
   type Model8355Entry,
+  type NilaiKuCalculationMode,
+  type NilaiKuConfig,
+  type NilaiKuFormativeScoreItem,
+  type NilaiKuFormativeUnit,
+  type NilaiKuGradeRecord,
+  type NilaiKuSummativeScoreItem,
+  type NilaiKuSummativeUnit,
   type PromotionOutcome,
   type RaporEkskulItem,
   type RaporFase,
@@ -5526,6 +5535,350 @@ export async function deleteKisiSoalPacketInFirestore(packetId: string): Promise
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+function clampNullableNilaiKuScore(val: number | null | undefined): number | null {
+  if (val === null || val === undefined || !Number.isFinite(val)) return null;
+  const clamped = Math.max(0, Math.min(100, val));
+  return Math.round(clamped * 100) / 100;
+}
+
+export async function saveNilaiKuConfigInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  formativeUnits: NilaiKuFormativeUnit[];
+  summativeUnits: NilaiKuSummativeUnit[];
+  calculationMode: NilaiKuCalculationMode;
+  formativeWeight: number;
+  summativeWeight: number;
+  existingConfig?: NilaiKuConfig;
+  uid: string;
+}): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+
+  const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
+  const safeSubject = clampStr(params.subjectName, 120) || 'Mata Pelajaran';
+  const docId =
+    params.existingConfig?.id ||
+    buildNilaiKuConfigId(safeYear, safeSemester, safeClass, safeSubject);
+  const path = `nilaiku_configs/${docId}`;
+  const ref = doc(db, 'nilaiku_configs', docId);
+
+  const safeFormativeUnits = (params.formativeUnits || [])
+    .slice(0, 12)
+    .map((u, uIdx) => ({
+      id: clampSafeIdToken(u.id, `lm_f_${uIdx + 1}`),
+      title: clampStr(u.title, 160) || `Lingkup Materi ${uIdx + 1}`,
+      tps: (u.tps && u.tps.length > 0
+        ? u.tps
+        : [{ id: `tp_f_${uIdx + 1}_1`, code: 'TP 1', label: 'Tujuan Pembelajaran 1' }]
+      )
+        .slice(0, 15)
+        .map((tp, tIdx) => ({
+          id: clampSafeIdToken(tp.id, `tp_${uIdx + 1}_${tIdx + 1}`),
+          code: clampStr(tp.code, 30) || `TP ${tIdx + 1}`,
+          label: clampStr(tp.label, 200) || `Tujuan Pembelajaran ${tIdx + 1}`,
+        })),
+    }));
+
+  if (safeFormativeUnits.length === 0) {
+    safeFormativeUnits.push({
+      id: 'lm_f_1',
+      title: 'Lingkup Materi 1',
+      tps: [{ id: 'tp_f_1_1', code: 'TP 1', label: 'Tujuan Pembelajaran 1' }],
+    });
+  }
+
+  const safeSummativeUnits = (params.summativeUnits || [])
+    .slice(0, 12)
+    .map((u, uIdx) => ({
+      id: clampSafeIdToken(u.id, `lm_s_${uIdx + 1}`),
+      title: clampStr(u.title, 160) || `LM ${uIdx + 1}`,
+    }));
+
+  if (safeSummativeUnits.length === 0) {
+    safeSummativeUnits.push({ id: 'lm_s_1', title: 'LM 1' });
+  }
+
+  const safeMode: NilaiKuCalculationMode =
+    params.calculationMode === 'bobot_komponen' ? 'bobot_komponen' : 'rata_terisi';
+  const safeFw = Math.max(
+    0,
+    Math.min(100, Math.round((Number.isFinite(params.formativeWeight) ? params.formativeWeight : 40) * 100) / 100)
+  );
+  const safeSw = Math.max(
+    0,
+    Math.min(100, Math.round((Number.isFinite(params.summativeWeight) ? params.summativeWeight : 60) * 100) / 100)
+  );
+
+  const updateFields = {
+    formativeUnits: safeFormativeUnits,
+    summativeUnits: safeSummativeUnits,
+    calculationMode: safeMode,
+    formativeWeight: safeFw,
+    summativeWeight: safeSw,
+    updatedBy: effectiveUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existsOnServer = params.existingConfig
+      ? true
+      : await checkDocExistsOnServer(ref).catch(() => false);
+    if (existsOnServer) {
+      try {
+        await updateDoc(ref, updateFields);
+        return docId;
+      } catch (updateErr) {
+        if (!isNotFoundFirestoreError(updateErr)) throw updateErr;
+      }
+    }
+    await setDoc(ref, {
+      schoolId: SCHOOL_ID,
+      academicYear: safeYear,
+      semester: safeSemester,
+      className: safeClass,
+      subjectName: safeSubject,
+      ...updateFields,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+    });
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface NilaiKuGradeBatchInput {
+  student: Student;
+  formativeScores: NilaiKuFormativeScoreItem[];
+  summativeUnitScores: NilaiKuSummativeScoreItem[];
+  stsScore: number | null;
+  sasScore: number | null;
+  finalScore: number | null;
+  existingRecord?: NilaiKuGradeRecord;
+}
+
+function buildNormalizedNilaiKuGradeFields(params: {
+  className: ClassName;
+  entry: NilaiKuGradeBatchInput;
+  uid: string;
+}) {
+  const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
+  const cleanFormative = (params.entry.formativeScores || [])
+    .slice(0, 60)
+    .map((item) => ({
+      unitId: clampSafeIdToken(item.unitId, 'lm_f_1'),
+      tpId: clampSafeIdToken(item.tpId, 'tp_1'),
+      score: Math.max(0, Math.min(100, Math.round(item.score * 100) / 100)),
+    }))
+    .filter((item) => Number.isFinite(item.score));
+
+  const cleanSummative = (params.entry.summativeUnitScores || [])
+    .slice(0, 20)
+    .map((item) => ({
+      unitId: clampSafeIdToken(item.unitId, 'lm_s_1'),
+      score: Math.max(0, Math.min(100, Math.round(item.score * 100) / 100)),
+    }))
+    .filter((item) => Number.isFinite(item.score));
+
+  return {
+    className: safeClass,
+    studentName: clampStr(params.entry.student.name, 120) || 'Siswa',
+    nis: clampStr(params.entry.student.nis, 30) || '-',
+    nisn: clampStr(params.entry.student.nisn, 30) || '-',
+    formativeScores: cleanFormative,
+    summativeUnitScores: cleanSummative,
+    stsScore: clampNullableNilaiKuScore(params.entry.stsScore),
+    sasScore: clampNullableNilaiKuScore(params.entry.sasScore),
+    finalScore: clampNullableNilaiKuScore(params.entry.finalScore),
+    updatedBy: params.uid,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+async function saveSingleNilaiKuGradeInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  entry: NilaiKuGradeBatchInput;
+  uid: string;
+}): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const safeYear = clampStr(params.academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClass = normalizeClassLabel(params.className) || 'Kelas 1 A';
+  const safeSubject = clampStr(params.subjectName, 120) || 'Mata Pelajaran';
+  const docId =
+    params.entry.existingRecord?.id ||
+    buildNilaiKuGradeDocId(safeYear, safeSemester, safeClass, safeSubject, params.entry.student.id);
+  const path = `nilaiku_grades/${docId}`;
+  const ref = doc(db, 'nilaiku_grades', docId);
+  const commonFields = buildNormalizedNilaiKuGradeFields({
+    className: safeClass,
+    entry: params.entry,
+    uid: effectiveUid,
+  });
+
+  try {
+    const existsOnServer = params.entry.existingRecord
+      ? true
+      : await checkDocExistsOnServer(ref).catch(() => false);
+    if (existsOnServer) {
+      try {
+        await updateDoc(ref, commonFields);
+        return docId;
+      } catch (err) {
+        if (!isNotFoundFirestoreError(err)) throw err;
+      }
+    }
+    await setDoc(ref, {
+      schoolId: SCHOOL_ID,
+      academicYear: safeYear,
+      semester: safeSemester,
+      subjectName: safeSubject,
+      studentId: params.entry.student.id,
+      ...commonFields,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+    });
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveNilaiKuGradesBatchInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  entries: NilaiKuGradeBatchInput[];
+  uid: string;
+}): Promise<number> {
+  const { academicYear, semester, className, subjectName, entries, uid } = params;
+  const effectiveUid = auth.currentUser?.uid || uid;
+  if (entries.length === 0) return 0;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+
+  const safeYear = clampStr(academicYear, 30) || '2026/2027';
+  const safeSemester: 'Ganjil' | 'Genap' = semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const safeClass = normalizeClassLabel(className) || 'Kelas 1 A';
+  const safeSubject = clampStr(subjectName, 120) || 'Mata Pelajaran';
+
+  const existsMap = new Map<string, boolean>();
+  await Promise.all(
+    entries.map(async (entry) => {
+      const docId =
+        entry.existingRecord?.id ||
+        buildNilaiKuGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
+      if (entry.existingRecord) {
+        existsMap.set(docId, true);
+        return;
+      }
+      try {
+        const exists = await checkDocExistsOnServer(doc(db, 'nilaiku_grades', docId));
+        existsMap.set(docId, exists);
+      } catch {
+        existsMap.set(docId, false);
+      }
+    })
+  );
+
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
+    const docId =
+      entry.existingRecord?.id ||
+      buildNilaiKuGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
+    const ref = doc(db, 'nilaiku_grades', docId);
+    const commonFields = buildNormalizedNilaiKuGradeFields({
+      className: safeClass,
+      entry,
+      uid: effectiveUid,
+    });
+
+    const isUpdate = Boolean(existsMap.get(docId));
+    return (batch) => {
+      if (isUpdate) {
+        batch.update(ref, commonFields);
+      } else {
+        batch.set(ref, {
+          schoolId: SCHOOL_ID,
+          academicYear: safeYear,
+          semester: safeSemester,
+          subjectName: safeSubject,
+          studentId: entry.student.id,
+          ...commonFields,
+          createdBy: effectiveUid,
+          createdAt: serverTimestamp(),
+        });
+      }
+    };
+  });
+
+  try {
+    // Chunk size 5 stays well below Firestore's 20-call batch exists() limit
+    await commitBatchedOperations(ops, 'nilaiku_grades', 5);
+    return entries.length;
+  } catch (batchErr) {
+    let savedIndividually = 0;
+    let firstFatalErr: unknown = null;
+
+    for (const entry of entries) {
+      try {
+        try {
+          const studentExists = await checkDocExistsOnServer(doc(db, 'students', entry.student.id));
+          if (!studentExists) continue;
+        } catch {
+          // Proceed if server check fails transiently
+        }
+        await saveSingleNilaiKuGradeInFirestore({
+          academicYear: safeYear,
+          semester: safeSemester,
+          className: safeClass,
+          subjectName: safeSubject,
+          entry,
+          uid: effectiveUid,
+        });
+        savedIndividually += 1;
+      } catch (singleErr) {
+        if (!firstFatalErr) firstFatalErr = singleErr;
+      }
+    }
+
+    if (savedIndividually > 0 && !firstFatalErr) {
+      return savedIndividually;
+    }
+    throw firstFatalErr || batchErr;
+  }
+}
+
+export async function deleteNilaiKuGradeInFirestore(gradeId: string): Promise<void> {
+  const path = `nilaiku_grades/${gradeId}`;
+  try {
+    await deleteDoc(doc(db, 'nilaiku_grades', gradeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteNilaiKuGradesBatchInFirestore(gradeIds: string[]): Promise<number> {
+  if (gradeIds.length === 0) return 0;
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = gradeIds.map((id) => {
+    const ref = doc(db, 'nilaiku_grades', id);
+    return (batch) => batch.delete(ref);
+  });
+  await commitBatchedOperations(ops, 'nilaiku_grades', 200);
+  return gradeIds.length;
 }
 
 export type { HomeroomTeacher };

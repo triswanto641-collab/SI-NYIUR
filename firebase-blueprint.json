@@ -2770,6 +2770,199 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "NilaiKuConfig": {
+      "title": "NilaiKuConfig",
+      "description": "Per-class, per-subject Formative Lingkup Materi & TP columns, Summative Lingkup Materi columns, and automatic final score settings for NilaiKu.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "formativeUnits": {
+          "type": "array",
+          "description": "Ordered list of 1 to 12 Formative Lingkup Materi units, each containing 1 to 15 TP columns."
+        },
+        "summativeUnits": {
+          "type": "array",
+          "description": "Ordered list of 1 to 12 Summative Lingkup Materi columns."
+        },
+        "calculationMode": {
+          "type": "string",
+          "enum": ["rata_terisi", "bobot_komponen"]
+        },
+        "formativeWeight": {
+          "type": "number"
+        },
+        "summativeWeight": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "className",
+        "subjectName",
+        "formativeUnits",
+        "summativeUnits",
+        "calculationMode",
+        "formativeWeight",
+        "summativeWeight",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "NilaiKuGrade": {
+      "title": "NilaiKuGrade",
+      "description": "Per-student Formative TP, Summative Lingkup Materi, STS, SAS, and automatically calculated Final Score record in NilaiKu.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nis": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "nisn": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "formativeScores": {
+          "type": "array",
+          "description": "Up to 60 Formative TP score entries ({ unitId, tpId, score })."
+        },
+        "summativeUnitScores": {
+          "type": "array",
+          "description": "Up to 20 Summative Lingkup Materi score entries ({ unitId, score })."
+        },
+        "stsScore": {
+          "type": "number",
+          "description": "Sumatif Tengah Semester score (0-100) or null when not yet assessed."
+        },
+        "sasScore": {
+          "type": "number",
+          "description": "Sumatif Akhir Semester score (0-100) or null when not yet assessed."
+        },
+        "finalScore": {
+          "type": "number",
+          "description": "Automatically computed Nilai Akhir (0-100) from entered scores, or null when empty."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "className",
+        "subjectName",
+        "studentId",
+        "studentName",
+        "nis",
+        "nisn",
+        "formativeScores",
+        "summativeUnitScores",
+        "stsScore",
+        "sasScore",
+        "finalScore",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2912,6 +3105,14 @@
     "/kisi_soal/{packetId}": {
       "schema": { "$ref": "#/entities/KisiSoalPacket" },
       "description": "Teacher-composed assessment blueprints (Kisi-Kisi) and question sets (PR, Latihan, UH, PTS, SAS)."
+    },
+    "/nilaiku_configs/{configId}": {
+      "schema": { "$ref": "#/entities/NilaiKuConfig" },
+      "description": "NilaiKu per-class, per-subject Formative Lingkup Materi/TP and Summative Lingkup Materi column configurations."
+    },
+    "/nilaiku_grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/NilaiKuGrade" },
+      "description": "NilaiKu per-student Formative TP, Summative Lingkup Materi, STS, SAS, and computed Final Score records."
     }
   }
 }

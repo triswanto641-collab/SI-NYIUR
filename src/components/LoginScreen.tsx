@@ -403,14 +403,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
 
               <div className="flex flex-col items-center gap-0.5" title="Didik.In">
-                <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-slate-300/80 bg-white shadow-xs sm:h-9 sm:w-9">
+                <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-slate-300/80 bg-white p-0.5 shadow-xs sm:h-9 sm:w-9">
                   <img
                     src={DEVELOPER_APP_DIDIKIN_LOGO_URL}
                     alt="Logo Aplikasi Didik.In"
                     width={36}
                     height={36}
                     decoding="async"
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-contain"
                   />
                 </div>
                 <span className="text-[9.5px] font-semibold tracking-tight text-slate-700">

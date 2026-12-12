@@ -1120,6 +1120,124 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNilaiKuTpColumn(tp) {
+      return tp is map
+        && tp.keys().hasAll(['id', 'code', 'label'])
+        && tp.keys().hasOnly(['id', 'code', 'label'])
+        && isValidId(tp.id)
+        && tp.code is string && tp.code.size() >= 1 && tp.code.size() <= 30
+        && tp.label is string && tp.label.size() >= 1 && tp.label.size() <= 200;
+    }
+
+    function isValidNilaiKuFormativeUnit(unit) {
+      return unit is map
+        && unit.keys().hasAll(['id', 'title', 'tps'])
+        && unit.keys().hasOnly(['id', 'title', 'tps'])
+        && isValidId(unit.id)
+        && unit.title is string && unit.title.size() >= 1 && unit.title.size() <= 160
+        && unit.tps is list
+        && unit.tps.size() >= 1
+        && unit.tps.size() <= 15
+        && isValidNilaiKuTpColumn(unit.tps[0]);
+    }
+
+    function isValidNilaiKuSummativeUnit(unit) {
+      return unit is map
+        && unit.keys().hasAll(['id', 'title'])
+        && unit.keys().hasOnly(['id', 'title'])
+        && isValidId(unit.id)
+        && unit.title is string && unit.title.size() >= 1 && unit.title.size() <= 160;
+    }
+
+    function isValidNilaiKuConfig(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
+          'formativeUnits', 'summativeUnits', 'calculationMode',
+          'formativeWeight', 'summativeWeight',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
+          'formativeUnits', 'summativeUnits', 'calculationMode',
+          'formativeWeight', 'summativeWeight',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 120
+        && data.formativeUnits is list
+        && data.formativeUnits.size() >= 1
+        && data.formativeUnits.size() <= 12
+        && isValidNilaiKuFormativeUnit(data.formativeUnits[0])
+        && data.summativeUnits is list
+        && data.summativeUnits.size() >= 1
+        && data.summativeUnits.size() <= 12
+        && isValidNilaiKuSummativeUnit(data.summativeUnits[0])
+        && data.calculationMode is string && data.calculationMode in ['rata_terisi', 'bobot_komponen']
+        && data.formativeWeight is number && data.formativeWeight >= 0 && data.formativeWeight <= 100
+        && data.summativeWeight is number && data.summativeWeight >= 0 && data.summativeWeight <= 100
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNilaiKuFormativeScore(item) {
+      return item is map
+        && item.keys().hasAll(['unitId', 'tpId', 'score'])
+        && item.keys().hasOnly(['unitId', 'tpId', 'score'])
+        && isValidId(item.unitId)
+        && isValidId(item.tpId)
+        && item.score is number && item.score >= 0 && item.score <= 100;
+    }
+
+    function isValidNilaiKuSummativeScore(item) {
+      return item is map
+        && item.keys().hasAll(['unitId', 'score'])
+        && item.keys().hasOnly(['unitId', 'score'])
+        && isValidId(item.unitId)
+        && item.score is number && item.score >= 0 && item.score <= 100;
+    }
+
+    function isValidNilaiKuGrade(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
+          'studentId', 'studentName', 'nis', 'nisn',
+          'formativeScores', 'summativeUnitScores', 'stsScore', 'sasScore', 'finalScore',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
+          'studentId', 'studentName', 'nis', 'nisn',
+          'formativeScores', 'summativeUnitScores', 'stsScore', 'sasScore', 'finalScore',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 120
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.nis is string && data.nis.size() <= 30
+        && data.nisn is string && data.nisn.size() <= 30
+        && data.formativeScores is list
+        && data.formativeScores.size() <= 60
+        && (data.formativeScores.size() == 0 || isValidNilaiKuFormativeScore(data.formativeScores[0]))
+        && data.summativeUnitScores is list
+        && data.summativeUnitScores.size() <= 20
+        && (data.summativeUnitScores.size() == 0 || isValidNilaiKuSummativeScore(data.summativeUnitScores[0]))
+        && (data.stsScore == null || (data.stsScore is number && data.stsScore >= 0 && data.stsScore <= 100))
+        && (data.sasScore == null || (data.sasScore is number && data.sasScore >= 0 && data.sasScore <= 100))
+        && (data.finalScore == null || (data.finalScore is number && data.finalScore >= 0 && data.finalScore <= 100))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (PII Isolated)
@@ -2199,6 +2317,91 @@ service cloud.firestore {
         resource == null
         || isAdmin()
         || (isValidSchoolId(existing().schoolId) && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    // 35. NilaiKu Column & Assessment Structure Configurations
+    match /nilaiku_configs/{configId} {
+      allow get: if isValidId(configId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(configId)
+        && isVerified()
+        && isValidNilaiKuConfig(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(configId)
+        && isVerified()
+        && resource != null
+        && isValidNilaiKuConfig(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().academicYear == existing().academicYear
+        && incoming().semester == existing().semester
+        && incoming().className == existing().className
+        && incoming().subjectName == existing().subjectName
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'formativeUnits', 'summativeUnits', 'calculationMode',
+            'formativeWeight', 'summativeWeight', 'updatedBy', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(configId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
+      );
+    }
+
+    // 36. NilaiKu Student Formative & Summative Grades
+    match /nilaiku_grades/{gradeId} {
+      allow get: if isValidId(gradeId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(gradeId)
+        && isVerified()
+        && isValidNilaiKuGrade(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow update: if isValidId(gradeId)
+        && isVerified()
+        && resource != null
+        && isValidNilaiKuGrade(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().academicYear == existing().academicYear
+        && incoming().semester == existing().semester
+        && incoming().studentId == existing().studentId
+        && incoming().subjectName == existing().subjectName
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'className', 'studentName', 'nis', 'nisn',
+            'formativeScores', 'summativeUnitScores', 'stsScore', 'sasScore', 'finalScore',
+            'updatedBy', 'updatedAt'
+          ])
+        )
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+
+      allow delete: if isValidId(gradeId) && isVerified() && (
+        resource == null
+        || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
+        || (!('schoolId' in existing()) && isAdmin())
       );
     }
   }

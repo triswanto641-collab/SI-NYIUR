@@ -134,6 +134,13 @@ import {
   type LibraryLoanItem,
   type Model8355Entry,
   type ModulArchiveItem,
+  type NilaiKuCalculationMode,
+  type NilaiKuConfig,
+  type NilaiKuFormativeScoreItem,
+  type NilaiKuFormativeUnit,
+  type NilaiKuGradeRecord,
+  type NilaiKuSummativeScoreItem,
+  type NilaiKuSummativeUnit,
   type PromotionOutcome,
   type PromotionRecord,
   type RaporEkskulItem,
@@ -298,6 +305,8 @@ export default function App() {
   const [kokurikulerClassConfigs, setKokurikulerClassConfigs] = useState<KokurikulerClassConfig[]>([]);
   const [teachingJournals, setTeachingJournals] = useState<TeachingJournalEntry[]>([]);
   const [kisiSoalPackets, setKisiSoalPackets] = useState<KisiSoalPacket[]>([]);
+  const [nilaiKuConfigs, setNilaiKuConfigs] = useState<NilaiKuConfig[]>([]);
+  const [nilaiKuGrades, setNilaiKuGrades] = useState<NilaiKuGradeRecord[]>([]);
 
   const syncedStaffRolesFingerprintRef = useRef<string>('');
   const initialAppConfigLoadedRef = useRef(false);
@@ -354,6 +363,8 @@ export default function App() {
         setKokurikulerClassConfigs([]);
         setTeachingJournals([]);
         setKisiSoalPackets([]);
+        setNilaiKuConfigs([]);
+        setNilaiKuGrades([]);
         initialAppConfigLoadedRef.current = false;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
@@ -2015,6 +2026,213 @@ export default function App() {
       }
     );
 
+    const unsubNilaiKuConfigs = onSnapshot(
+      query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: NilaiKuConfig[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const rawFormative = Array.isArray(d.formativeUnits)
+            ? (d.formativeUnits as unknown[])
+            : [];
+          const formativeUnits: NilaiKuFormativeUnit[] = rawFormative
+            .map((rawUnit, uIdx): NilaiKuFormativeUnit | null => {
+              if (!rawUnit || typeof rawUnit !== 'object') return null;
+              const u = rawUnit as Record<string, unknown>;
+              const rawTps = Array.isArray(u.tps) ? (u.tps as unknown[]) : [];
+              const tps = rawTps
+                .map((rawTp, tIdx) => {
+                  if (!rawTp || typeof rawTp !== 'object') return null;
+                  const tp = rawTp as Record<string, unknown>;
+                  return {
+                    id: String(tp.id || `tp_${uIdx + 1}_${tIdx + 1}`),
+                    code: String(tp.code || `TP ${tIdx + 1}`),
+                    label: String(tp.label || `Tujuan Pembelajaran ${tIdx + 1}`),
+                  };
+                })
+                .filter((x): x is { id: string; code: string; label: string } => Boolean(x));
+              return {
+                id: String(u.id || `lm_f_${uIdx + 1}`),
+                title: String(u.title || `Lingkup Materi ${uIdx + 1}`),
+                tps:
+                  tps.length > 0
+                    ? tps
+                    : [
+                        {
+                          id: `tp_${uIdx + 1}_1`,
+                          code: 'TP 1',
+                          label: 'Tujuan Pembelajaran 1',
+                        },
+                      ],
+              };
+            })
+            .filter((x): x is NilaiKuFormativeUnit => Boolean(x));
+
+          const rawSummative = Array.isArray(d.summativeUnits)
+            ? (d.summativeUnits as unknown[])
+            : [];
+          const summativeUnits: NilaiKuSummativeUnit[] = rawSummative
+            .map((rawUnit, uIdx): NilaiKuSummativeUnit | null => {
+              if (!rawUnit || typeof rawUnit !== 'object') return null;
+              const u = rawUnit as Record<string, unknown>;
+              return {
+                id: String(u.id || `lm_s_${uIdx + 1}`),
+                title: String(u.title || `LM ${uIdx + 1}`),
+              };
+            })
+            .filter((x): x is NilaiKuSummativeUnit => Boolean(x));
+
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            subjectName: String(d.subjectName || ''),
+            formativeUnits:
+              formativeUnits.length > 0
+                ? formativeUnits
+                : [
+                    {
+                      id: 'lm_f_1',
+                      title: 'Lingkup Materi 1',
+                      tps: [
+                        {
+                          id: 'tp_f_1_1',
+                          code: 'TP 1',
+                          label: 'Tujuan Pembelajaran 1',
+                        },
+                      ],
+                    },
+                  ],
+            summativeUnits:
+              summativeUnits.length > 0
+                ? summativeUnits
+                : [{ id: 'lm_s_1', title: 'LM 1' }],
+            calculationMode: (d.calculationMode === 'bobot_komponen'
+              ? 'bobot_komponen'
+              : 'rata_terisi') as NilaiKuCalculationMode,
+            formativeWeight: Number.isFinite(Number(d.formativeWeight))
+              ? Number(d.formativeWeight)
+              : 40,
+            summativeWeight: Number.isFinite(Number(d.summativeWeight))
+              ? Number(d.summativeWeight)
+              : 60,
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setNilaiKuConfigs(list);
+      },
+      (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi nilaiku_configs tertunda (mode offline).');
+          return;
+        }
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'nilaiku_configs');
+        } catch (wrapped) {
+          console.warn('Gagal memuat konfigurasi NilaiKu:', wrapped);
+        }
+      }
+    );
+
+    const unsubNilaiKuGrades = onSnapshot(
+      query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: NilaiKuGradeRecord[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+
+          const rawFormative = Array.isArray(d.formativeScores)
+            ? (d.formativeScores as unknown[])
+            : [];
+          const formativeScores: NilaiKuFormativeScoreItem[] = rawFormative
+            .map((item): NilaiKuFormativeScoreItem | null => {
+              if (!item || typeof item !== 'object') return null;
+              const row = item as Record<string, unknown>;
+              const score = Number(row.score);
+              if (!Number.isFinite(score)) return null;
+              return {
+                unitId: String(row.unitId || ''),
+                tpId: String(row.tpId || ''),
+                score,
+              };
+            })
+            .filter((x): x is NilaiKuFormativeScoreItem => Boolean(x));
+
+          const rawSummative = Array.isArray(d.summativeUnitScores)
+            ? (d.summativeUnitScores as unknown[])
+            : [];
+          const summativeUnitScores: NilaiKuSummativeScoreItem[] = rawSummative
+            .map((item): NilaiKuSummativeScoreItem | null => {
+              if (!item || typeof item !== 'object') return null;
+              const row = item as Record<string, unknown>;
+              const score = Number(row.score);
+              if (!Number.isFinite(score)) return null;
+              return {
+                unitId: String(row.unitId || ''),
+                score,
+              };
+            })
+            .filter((x): x is NilaiKuSummativeScoreItem => Boolean(x));
+
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            subjectName: String(d.subjectName || ''),
+            studentId: String(d.studentId || ''),
+            studentName: String(d.studentName || ''),
+            nis: String(d.nis || '-'),
+            nisn: String(d.nisn || '-'),
+            formativeScores,
+            summativeUnitScores,
+            stsScore:
+              d.stsScore !== null && d.stsScore !== undefined && Number.isFinite(Number(d.stsScore))
+                ? Number(d.stsScore)
+                : null,
+            sasScore:
+              d.sasScore !== null && d.sasScore !== undefined && Number.isFinite(Number(d.sasScore))
+                ? Number(d.sasScore)
+                : null,
+            finalScore:
+              d.finalScore !== null &&
+              d.finalScore !== undefined &&
+              Number.isFinite(Number(d.finalScore))
+                ? Number(d.finalScore)
+                : null,
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        setNilaiKuGrades(list);
+      },
+      (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi nilaiku_grades tertunda (mode offline).');
+          return;
+        }
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'nilaiku_grades');
+        } catch (wrapped) {
+          console.warn('Gagal memuat data nilai NilaiKu:', wrapped);
+        }
+      }
+    );
+
     return () => {
       unsubAttendance();
       unsubHolidays();
@@ -2040,6 +2258,8 @@ export default function App() {
       unsubKokurikulerClassConfigs();
       unsubTeachingJournals();
       unsubKisiSoal();
+      unsubNilaiKuConfigs();
+      unsubNilaiKuGrades();
     };
   }, [authReady, firebaseUser, showToast]);
 
@@ -3994,7 +4214,21 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'nilaiku' && <NilaiKuView />}
+            {activeTab === 'nilaiku' && (
+              <NilaiKuView
+                settings={settings}
+                allStudents={allStudents}
+                availableClasses={availableClasses}
+                activeClass={activeClass}
+                onClassChange={setActiveClass}
+                teacherRestrictedClass={teacherRestrictedClass}
+                tpConfigs={raporTpConfigs}
+                nilaiKuConfigs={nilaiKuConfigs}
+                nilaiKuGrades={nilaiKuGrades}
+                isAdmin={isAdmin}
+                uid={uid}
+              />
+            )}
 
             {activeTab === 'raporku' && (
               <RaporKuView
