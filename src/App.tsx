@@ -20,6 +20,7 @@ import {
   ClipboardList,
   Database,
   ExternalLink,
+  FileCheck2,
   FileSpreadsheet,
   FileText,
   FolderArchive,
@@ -46,6 +47,7 @@ import { DocumentationArchiveView } from './components/DocumentationArchiveView'
 import { HomeView } from './components/HomeView';
 import { HomeroomSettingsView } from './components/HomeroomSettingsView';
 import { JurnalKuView } from './components/JurnalKuView';
+import { KisiSoalView } from './components/KisiSoalView';
 import { LessonSchedulesView } from './components/LessonSchedulesView';
 import { LibraryView, type LibrarySubTab } from './components/LibraryView';
 import { LiveClock } from './components/LiveClock';
@@ -112,6 +114,13 @@ import {
   type DocumentationCategory,
   type HolidayItem,
   type HomeroomTeacher,
+  type KisiSoalAssessmentType,
+  type KisiSoalDifficulty,
+  type KisiSoalDifficultyMode,
+  type KisiSoalFormatMode,
+  type KisiSoalPacket,
+  type KisiSoalQuestionFormat,
+  type KisiSoalQuestionItem,
   type KokurikulerActivity,
   type KokurikulerActivityAssessment,
   type KokurikulerClassActivityRef,
@@ -288,6 +297,7 @@ export default function App() {
   const [kokurikulerRecords, setKokurikulerRecords] = useState<KokurikulerStudentRecord[]>([]);
   const [kokurikulerClassConfigs, setKokurikulerClassConfigs] = useState<KokurikulerClassConfig[]>([]);
   const [teachingJournals, setTeachingJournals] = useState<TeachingJournalEntry[]>([]);
+  const [kisiSoalPackets, setKisiSoalPackets] = useState<KisiSoalPacket[]>([]);
 
   const syncedStaffRolesFingerprintRef = useRef<string>('');
   const initialAppConfigLoadedRef = useRef(false);
@@ -343,6 +353,7 @@ export default function App() {
         setKokurikulerRecords([]);
         setKokurikulerClassConfigs([]);
         setTeachingJournals([]);
+        setKisiSoalPackets([]);
         initialAppConfigLoadedRef.current = false;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
@@ -1918,6 +1929,92 @@ export default function App() {
       }
     );
 
+    const unsubKisiSoal = onSnapshot(
+      query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID)),
+      (snap) => {
+        const list: KisiSoalPacket[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const rawItems = Array.isArray(d.items) ? (d.items as unknown[]) : [];
+          const items: KisiSoalQuestionItem[] = rawItems
+            .map((rawItem, idx): KisiSoalQuestionItem | null => {
+              if (!rawItem || typeof rawItem !== 'object') return null;
+              const row = rawItem as Record<string, unknown>;
+              const formatRaw = String(row.format || 'Pilihan Ganda');
+              const format: KisiSoalQuestionFormat =
+                formatRaw === 'Isian' || formatRaw === 'Essay' ? formatRaw : 'Pilihan Ganda';
+              const diffRaw = String(row.difficulty || 'Sedang');
+              const difficulty: KisiSoalDifficulty =
+                diffRaw === 'Mudah' || diffRaw === 'Sulit' ? diffRaw : 'Sedang';
+              return {
+                id: String(row.id || `item_${idx + 1}`),
+                orderNumber: Number(row.orderNumber) || idx + 1,
+                learningObjective: String(row.learningObjective || ''),
+                materialTopic: String(row.materialTopic || ''),
+                indicator: String(row.indicator || ''),
+                format,
+                difficulty,
+                cognitiveLevel: String(row.cognitiveLevel || 'L2 (C3)'),
+                questionText: String(row.questionText || ''),
+                optionA: String(row.optionA || ''),
+                optionB: String(row.optionB || ''),
+                optionC: String(row.optionC || ''),
+                optionD: String(row.optionD || ''),
+                answerKey: String(row.answerKey || ''),
+                scoringRubric: String(row.scoringRubric || ''),
+                scoreWeight: Number(row.scoreWeight) || 1,
+              };
+            })
+            .filter((x): x is KisiSoalQuestionItem => Boolean(x));
+
+          const rawTopics = Array.isArray(d.learningTopics)
+            ? d.learningTopics.map((t: unknown) => String(t || '').trim()).filter(Boolean)
+            : undefined;
+
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            title: String(d.title || ''),
+            assessmentType: String(d.assessmentType || 'Ulangan Harian') as KisiSoalAssessmentType,
+            formatMode: String(d.formatMode || 'Campuran') as KisiSoalFormatMode,
+            difficultyMode: String(d.difficultyMode || 'Campuran') as KisiSoalDifficultyMode,
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            className: normalizeClassLabel(String(d.className || '')),
+            subjectName: String(d.subjectName || ''),
+            learningMaterial: String(d.learningMaterial || ''),
+            learningTopics: rawTopics && rawTopics.length > 0 ? rawTopics : undefined,
+            learningObjective: String(d.learningObjective || ''),
+            durationMinutes: Number(d.durationMinutes) || 60,
+            teacherName: String(d.teacherName || ''),
+            teacherNip: String(d.teacherNip || ''),
+            items,
+            createdBy: d.createdBy,
+            updatedBy: d.updatedBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
+        setKisiSoalPackets(list);
+      },
+      (error) => {
+        if (isTransientFirestoreOfflineError(error)) {
+          console.warn('Sinkronisasi kisi_soal tertunda (mode offline).');
+          return;
+        }
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'kisi_soal');
+        } catch (wrapped) {
+          console.warn('Gagal memuat data KisiSoal:', wrapped);
+        }
+      }
+    );
+
     return () => {
       unsubAttendance();
       unsubHolidays();
@@ -1942,6 +2039,7 @@ export default function App() {
       unsubKokurikulerRecords();
       unsubKokurikulerClassConfigs();
       unsubTeachingJournals();
+      unsubKisiSoal();
     };
   }, [authReady, firebaseUser, showToast]);
 
@@ -2479,6 +2577,71 @@ export default function App() {
 
   const activeTeacher = syncedTeachersByClass[activeClass];
 
+  const loggedInTeacherIdentity = useMemo<{ name: string; nip: string }>(() => {
+    const cleanEmail = (firebaseUser?.email || '').trim().toLowerCase();
+    const matchedAcc = cleanEmail
+      ? teacherAccounts.find((a) => a.email.trim().toLowerCase() === cleanEmail && a.isActive) ||
+        teacherAccounts.find((a) => a.email.trim().toLowerCase() === cleanEmail)
+      : undefined;
+
+    const cleanSpace = (val: string) => val.trim().replace(/\s+/g, ' ').toLowerCase();
+    const baseName = (val: string) =>
+      val.split(',')[0].trim().replace(/\s+/g, ' ').toLowerCase();
+
+    const candidateNames = [
+      matchedAcc?.teacherName || '',
+      userProfile?.displayName && userProfile.displayName !== 'Pengguna'
+        ? userProfile.displayName
+        : '',
+      firebaseUser?.displayName || '',
+    ]
+      .map((n) => n.trim())
+      .filter(Boolean);
+
+    let matchedPtk: TeacherItem | undefined;
+    for (const candidate of candidateNames) {
+      const exact = cleanSpace(candidate);
+      const base = baseName(candidate);
+      matchedPtk =
+        teachersList.find((t) => cleanSpace(t.name) === exact) ||
+        teachersList.find((t) => base && baseName(t.name) === base);
+      if (matchedPtk) break;
+    }
+
+    const assignedClass =
+      normalizeClassLabel(matchedAcc?.assignedClass || '') || teacherRestrictedClass;
+    const homeroomForUser = assignedClass ? syncedTeachersByClass[assignedClass] : undefined;
+    if (!matchedPtk && homeroomForUser?.name) {
+      matchedPtk = teachersList.find(
+        (t) => cleanSpace(t.name) === cleanSpace(homeroomForUser.name)
+      );
+    }
+
+    const resolvedName =
+      matchedAcc?.teacherName?.trim() ||
+      matchedPtk?.name?.trim() ||
+      candidateNames[0] ||
+      homeroomForUser?.name?.trim() ||
+      '';
+
+    const resolvedNip =
+      matchedPtk?.nip?.trim() ||
+      homeroomForUser?.nip?.trim() ||
+      '';
+
+    return {
+      name: resolvedName,
+      nip: resolvedNip,
+    };
+  }, [
+    firebaseUser,
+    teacherAccounts,
+    userProfile?.displayName,
+    teachersList,
+    teacherRestrictedClass,
+    syncedTeachersByClass,
+  ]);
+
   const visibleCustomMenus = useMemo(
     () => customMenus.filter((m) => m.isVisible),
     [customMenus]
@@ -2916,6 +3079,7 @@ export default function App() {
                 activeTab === 'jurnalku' ||
                 activeTab === 'cases' ||
                 activeTab === 'modulku' ||
+                activeTab === 'kisisoal' ||
                 activeTab === 'nilaiku' ||
                 activeTab === 'raporku'
                   ? 'bg-white/10 text-white'
@@ -3047,6 +3211,23 @@ export default function App() {
                 >
                   <GraduationCap className="h-4 w-4 shrink-0" />
                   <span className="truncate">ModulKu</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('kisisoal');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'kisisoal'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <FileCheck2 className="h-4 w-4 shrink-0" />
+                  <span className="truncate">KisiSoal</span>
                 </button>
 
                 <button
@@ -3368,6 +3549,8 @@ export default function App() {
                   ? 'Buku Kasus Siswa'
                   : activeTab === 'modulku'
                   ? 'ModulKu'
+                  : activeTab === 'kisisoal'
+                  ? 'KisiSoal'
                   : activeTab === 'nilaiku'
                   ? 'NilaiKu'
                   : activeTab === 'raporku'
@@ -3405,6 +3588,8 @@ export default function App() {
                   ? `Database Induk Siswa Lintas Kelas · ${settings.schoolName}`
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
+                  : activeTab === 'kisisoal'
+                  ? `Penyusun Kisi-Kisi & Soal (Tahap Uji Coba) · ${settings.schoolName}`
                   : activeTab === 'nilaiku'
                   ? `Penginputan Nilai Siswa · ${settings.schoolName}`
                   : activeTab === 'jurnalku'
@@ -3774,8 +3959,36 @@ export default function App() {
                 settings={settings}
                 hasExistingSettings={hasExistingSettings}
                 teachersList={teachersList}
-                defaultTeacherName={userProfile?.displayName || firebaseUser.displayName || ''}
+                defaultTeacherName={
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  ''
+                }
                 modulArchives={modulArchives}
+                isAdmin={isAdmin}
+                uid={uid}
+              />
+            )}
+
+            {activeTab === 'kisisoal' && (
+              <KisiSoalView
+                packets={kisiSoalPackets}
+                settings={settings}
+                availableClasses={availableClasses}
+                teachersByClass={syncedTeachersByClass}
+                teachersList={teachersList}
+                tpConfigs={raporTpConfigs}
+                activeClass={activeClass}
+                onClassChange={setActiveClass}
+                teacherRestrictedClass={teacherRestrictedClass}
+                defaultTeacherName={
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  ''
+                }
+                defaultTeacherNip={loggedInTeacherIdentity.nip}
                 isAdmin={isAdmin}
                 uid={uid}
               />

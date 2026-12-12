@@ -59,7 +59,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'nilaiku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -1943,3 +1943,273 @@ export const DEFAULT_DEVELOPER_PROFILE: DeveloperProfile = {
   email: ADMIN_EMAIL,
   appCreatedDate: '2026',
 };
+
+// ==================== KISISOAL (PENYUSUN KISI-KISI & SOAL) ====================
+
+export const KISI_SOAL_ASSESSMENT_TYPES = [
+  'PR',
+  'Latihan',
+  'Ulangan Harian',
+  'Penilaian Tengah Semester',
+  'Sumatif Akhir Semester',
+] as const;
+
+export type KisiSoalAssessmentType = (typeof KISI_SOAL_ASSESSMENT_TYPES)[number];
+
+export const KISI_SOAL_QUESTION_FORMATS = [
+  'Pilihan Ganda',
+  'Isian',
+  'Essay',
+] as const;
+
+export type KisiSoalQuestionFormat = (typeof KISI_SOAL_QUESTION_FORMATS)[number];
+
+export const KISI_SOAL_FORMAT_MODES = [
+  'Pilihan Ganda',
+  'Isian',
+  'Essay',
+  'Campuran',
+] as const;
+
+export type KisiSoalFormatMode = (typeof KISI_SOAL_FORMAT_MODES)[number];
+
+export const KISI_SOAL_DIFFICULTIES = [
+  'Mudah',
+  'Sedang',
+  'Sulit',
+] as const;
+
+export type KisiSoalDifficulty = (typeof KISI_SOAL_DIFFICULTIES)[number];
+
+export const KISI_SOAL_DIFFICULTY_MODES = [
+  'Mudah',
+  'Sedang',
+  'Sulit',
+  'Campuran',
+] as const;
+
+export type KisiSoalDifficultyMode = (typeof KISI_SOAL_DIFFICULTY_MODES)[number];
+
+export const KISI_SOAL_COGNITIVE_LEVELS = [
+  'L1 (C1-C2)',
+  'L2 (C3)',
+  'L3 (C4-C6)',
+] as const;
+
+export interface KisiSoalQuestionItem {
+  id: string;
+  orderNumber: number;
+  learningObjective: string;
+  materialTopic: string;
+  indicator: string;
+  format: KisiSoalQuestionFormat;
+  difficulty: KisiSoalDifficulty;
+  cognitiveLevel: string;
+  questionText: string;
+  optionA: string;
+  optionB: string;
+  optionC: string;
+  optionD: string;
+  answerKey: string;
+  scoringRubric: string;
+  scoreWeight: number;
+}
+
+export interface KisiSoalPacket {
+  id: string;
+  schoolId: string;
+  title: string;
+  assessmentType: KisiSoalAssessmentType;
+  formatMode: KisiSoalFormatMode;
+  difficultyMode: KisiSoalDifficultyMode;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  learningMaterial: string;
+  learningTopics?: string[];
+  learningObjective: string;
+  durationMinutes: number;
+  teacherName: string;
+  teacherNip: string;
+  items: KisiSoalQuestionItem[];
+  createdBy?: string;
+  updatedBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export function getSuggestedCognitiveLevel(difficulty: KisiSoalDifficulty): string {
+  if (difficulty === 'Mudah') return 'L1 (C1-C2)';
+  if (difficulty === 'Sedang') return 'L2 (C3)';
+  return 'L3 (C4-C6)';
+}
+
+export function getDefaultScoreWeight(format: KisiSoalQuestionFormat): number {
+  if (format === 'Pilihan Ganda') return 1;
+  if (format === 'Isian') return 2;
+  return 5;
+}
+
+export function createEmptyKisiSoalItem(params: {
+  orderNumber: number;
+  format?: KisiSoalQuestionFormat;
+  difficulty?: KisiSoalDifficulty;
+  materialTopic?: string;
+  learningObjective?: string;
+}): KisiSoalQuestionItem {
+  const format: KisiSoalQuestionFormat = params.format || 'Pilihan Ganda';
+  const difficulty: KisiSoalDifficulty = params.difficulty || 'Sedang';
+  const suffix = Math.random().toString(36).slice(2, 7);
+  return {
+    id: `item_${params.orderNumber}_${suffix}`,
+    orderNumber: params.orderNumber,
+    learningObjective: (params.learningObjective || '').trim().slice(0, 400),
+    materialTopic: (params.materialTopic || '').trim().slice(0, 200),
+    indicator: '',
+    format,
+    difficulty,
+    cognitiveLevel: getSuggestedCognitiveLevel(difficulty),
+    questionText: '',
+    optionA: '',
+    optionB: '',
+    optionC: '',
+    optionD: '',
+    answerKey: format === 'Pilihan Ganda' ? 'A' : '',
+    scoringRubric:
+      format === 'Pilihan Ganda'
+        ? 'Jawaban benar mendapat skor penuh; jawaban salah/kosong skor 0.'
+        : format === 'Isian'
+        ? 'Jawaban tepat sesuai kunci mendapat skor penuh; mendekati konsep mendapat setengah skor.'
+        : 'Penilaian berdasarkan ketepatan konsep, kelengkapan alasan, dan keruntutan uraian.',
+    scoreWeight: getDefaultScoreWeight(format),
+  };
+}
+
+export function buildStarterKisiSoalItems(params: {
+  count: number;
+  formatMode: KisiSoalFormatMode;
+  difficultyMode: KisiSoalDifficultyMode;
+  subjectName: string;
+  learningMaterial: string;
+  learningTopics?: string[];
+  learningObjective: string;
+  className: string;
+}): KisiSoalQuestionItem[] {
+  const safeCount = Math.max(1, Math.min(50, Math.round(params.count) || 5));
+  const cleanTopics = Array.isArray(params.learningTopics)
+    ? params.learningTopics.map((t) => String(t || '').trim()).filter(Boolean)
+    : [];
+  const fallbackTopic =
+    params.learningMaterial.trim() ||
+    cleanTopics[0] ||
+    params.subjectName.trim() ||
+    'Materi Pembelajaran';
+  const topicsPool = cleanTopics.length > 0 ? cleanTopics : [fallbackTopic];
+
+  const resolveFormat = (idx: number): KisiSoalQuestionFormat => {
+    if (params.formatMode !== 'Campuran') return params.formatMode;
+    const ratio = idx / safeCount;
+    if (ratio < 0.6) return 'Pilihan Ganda';
+    if (ratio < 0.85) return 'Isian';
+    return 'Essay';
+  };
+
+  const resolveDifficulty = (idx: number): KisiSoalDifficulty => {
+    if (params.difficultyMode !== 'Campuran') return params.difficultyMode;
+    const ratio = idx / safeCount;
+    if (ratio < 0.35) return 'Mudah';
+    if (ratio < 0.75) return 'Sedang';
+    return 'Sulit';
+  };
+
+  return Array.from({ length: safeCount }, (_, idx) => {
+    const orderNumber = idx + 1;
+    const format = resolveFormat(idx);
+    const difficulty = resolveDifficulty(idx);
+    const itemTopic =
+      topicsPool[Math.floor((idx * topicsPool.length) / safeCount)] || fallbackTopic;
+    const tp =
+      params.learningObjective.trim() ||
+      `Peserta didik mampu memahami dan menerapkan konsep ${itemTopic} pada mata pelajaran ${params.subjectName || 'SD'} (${params.className}).`;
+    const indicatorVerb =
+      difficulty === 'Mudah'
+        ? 'mengidentifikasi pengertian atau contoh dasar'
+        : difficulty === 'Sedang'
+        ? 'menerapkan atau menentukan penyelesaian masalah sederhana terkait'
+        : 'menganalisis permasalahan kontekstual dan menyimpulkan langkah tepat mengenai';
+
+    const questionText =
+      format === 'Pilihan Ganda'
+        ? `[Butir PG #${orderNumber} - ${difficulty}] Perhatikan pernyataan mengenai ${itemTopic} berikut. Manakah jawaban yang paling tepat? (Silakan sesuaikan redaksi soal sesuai materi yang diajarkan)`
+        : format === 'Isian'
+        ? `[Butir Isian #${orderNumber} - ${difficulty}] Tuliskan istilah atau jawaban singkat yang tepat berkaitan dengan ${itemTopic} pada bagian berikut: ..........`
+        : `[Butir Essay #${orderNumber} - ${difficulty}] Jelaskan secara runtut pemahaman atau penyelesaian masalahmu mengenai ${itemTopic} beserta alasan/contohnya!`;
+
+    return {
+      id: `item_${orderNumber}_${Math.random().toString(36).slice(2, 7)}`,
+      orderNumber,
+      learningObjective: tp.slice(0, 400),
+      materialTopic: itemTopic.slice(0, 200),
+      indicator: `Disajikan konteks ${itemTopic}, peserta didik dapat ${indicatorVerb} materi dengan tepat.`.slice(
+        0,
+        500
+      ),
+      format,
+      difficulty,
+      cognitiveLevel: getSuggestedCognitiveLevel(difficulty),
+      questionText,
+      optionA: format === 'Pilihan Ganda' ? 'Pilihan jawaban A (sesuaikan)' : '',
+      optionB: format === 'Pilihan Ganda' ? 'Pilihan jawaban B (sesuaikan)' : '',
+      optionC: format === 'Pilihan Ganda' ? 'Pilihan jawaban C (sesuaikan)' : '',
+      optionD: format === 'Pilihan Ganda' ? 'Pilihan jawaban D (sesuaikan)' : '',
+      answerKey:
+        format === 'Pilihan Ganda'
+          ? 'A'
+          : format === 'Isian'
+          ? `Kata kunci jawaban ${itemTopic} (sesuaikan)`
+          : `Poin kunci jawaban uraian ${itemTopic}: 1) Konsep utama, 2) Penjelasan/contoh tepat.`,
+      scoringRubric:
+        format === 'Pilihan Ganda'
+          ? 'Skor penuh jika pilihan jawaban benar; skor 0 jika salah.'
+          : format === 'Isian'
+          ? 'Skor penuh jika jawaban tepat sesuai kunci; skor sebagian jika mendekati.'
+          : 'Skor maksimal bila konsep, contoh/langkah penyelesaian, dan simpulan tepat.',
+      scoreWeight: getDefaultScoreWeight(format),
+    };
+  });
+}
+
+export function computeKisiSoalSummary(items: KisiSoalQuestionItem[]) {
+  let pgCount = 0;
+  let isianCount = 0;
+  let essayCount = 0;
+  let mudahCount = 0;
+  let sedangCount = 0;
+  let sulitCount = 0;
+  let totalScore = 0;
+
+  items.forEach((item) => {
+    if (item.format === 'Pilihan Ganda') pgCount += 1;
+    else if (item.format === 'Isian') isianCount += 1;
+    else essayCount += 1;
+
+    if (item.difficulty === 'Mudah') mudahCount += 1;
+    else if (item.difficulty === 'Sedang') sedangCount += 1;
+    else sulitCount += 1;
+
+    totalScore += Number.isFinite(item.scoreWeight) ? item.scoreWeight : 1;
+  });
+
+  return {
+    totalItems: items.length,
+    pgCount,
+    isianCount,
+    essayCount,
+    mudahCount,
+    sedangCount,
+    sulitCount,
+    totalScore,
+  };
+}
+

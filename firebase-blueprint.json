@@ -1154,7 +1154,7 @@
         },
         "fileDataUrl": {
           "type": "string",
-          "maxLength": 550000
+          "maxLength": 940000
         },
         "archivedByName": {
           "type": "string",
@@ -2645,6 +2645,131 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "KisiSoalPacket": {
+      "title": "KisiSoalPacket",
+      "description": "Structured assessment blueprint (Kisi-Kisi) and question set (PR, Latihan, Ulangan Harian, PTS, SAS) composed by teachers.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sd_utama"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "assessmentType": {
+          "type": "string",
+          "enum": [
+            "PR",
+            "Latihan",
+            "Ulangan Harian",
+            "Penilaian Tengah Semester",
+            "Sumatif Akhir Semester"
+          ]
+        },
+        "formatMode": {
+          "type": "string",
+          "enum": ["Pilihan Ganda", "Isian", "Essay", "Campuran"]
+        },
+        "difficultyMode": {
+          "type": "string",
+          "enum": ["Mudah", "Sedang", "Sulit", "Campuran"]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "learningMaterial": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "learningTopics": {
+          "type": "array",
+          "description": "Ordered list of 1 to 20 teaching topics/materials covered in the assessment."
+        },
+        "learningObjective": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 300
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "teacherNip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "items": {
+          "type": "array",
+          "description": "Ordered list of 1 to 50 synchronized Kisi-Kisi and Question items."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "title",
+        "assessmentType",
+        "formatMode",
+        "difficultyMode",
+        "academicYear",
+        "semester",
+        "className",
+        "subjectName",
+        "learningMaterial",
+        "learningObjective",
+        "durationMinutes",
+        "teacherName",
+        "teacherNip",
+        "items",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2783,6 +2908,10 @@
     "/developer_profile/{profileId}": {
       "schema": { "$ref": "#/entities/DeveloperProfile" },
       "description": "Developer greeting and biodata profile (editable solely by the developer account)."
+    },
+    "/kisi_soal/{packetId}": {
+      "schema": { "$ref": "#/entities/KisiSoalPacket" },
+      "description": "Teacher-composed assessment blueprints (Kisi-Kisi) and question sets (PR, Latihan, UH, PTS, SAS)."
     }
   }
 }

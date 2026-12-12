@@ -109,12 +109,28 @@ export interface CatatanWaliKelasBatchRequestBody {
   students?: CatatanBatchStudentInput[];
 }
 
+export interface KisiSoalGenerateRequestBody {
+  assessmentType?: string;
+  formatMode?: string;
+  difficultyMode?: string;
+  className?: string;
+  semester?: string;
+  subjectName?: string;
+  learningMaterial?: string;
+  learningTopics?: string[];
+  learningObjective?: string;
+  questionCount?: number;
+  startOrderNumber?: number;
+  totalQuestionCount?: number;
+}
+
 import {
   buildAssistPrompt as _buildAssistPrompt,
   buildCatatanWaliKelasBatchPrompt as _buildCatatanWaliKelasBatchPrompt,
   buildCatatanWaliKelasPrompt as _buildCatatanWaliKelasPrompt,
   buildKokurikulerBatchNarrativePrompt as _buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt as _buildKokurikulerNarrativePrompt,
+  buildKisiSoalPrompt as _buildKisiSoalPrompt,
   buildModulPrompt as _buildModulPrompt,
   getFaseGuidance as _getFaseGuidance,
   sanitizeAssistOutput as _sanitizeAssistOutput,
@@ -122,6 +138,7 @@ import {
   sanitizeCatatanWaliKelasOutput as _sanitizeCatatanWaliKelasOutput,
   sanitizeKokurikulerBatchOutput as _sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput as _sanitizeKokurikulerNarrativeOutput,
+  sanitizeKisiSoalOutput as _sanitizeKisiSoalOutput,
   sanitizeModulMarkdown as _sanitizeModulMarkdown,
 } from './modulPromptsCore.mjs';
 
@@ -219,5 +236,20 @@ export function sanitizeCatatanWaliKelasBatchOutput(
   allowedStudentIds: Set<string>
 ): Array<{ studentId: string; note: string }> {
   return _sanitizeCatatanWaliKelasBatchOutput(raw, allowedStudentIds);
+}
+
+export function buildKisiSoalPrompt(body: KisiSoalGenerateRequestBody): {
+  systemInstruction: string;
+  userPrompt: string;
+  error?: string;
+} {
+  return _buildKisiSoalPrompt(body);
+}
+
+export function sanitizeKisiSoalOutput(
+  raw: string,
+  fallbackMeta?: Partial<KisiSoalGenerateRequestBody>
+) {
+  return _sanitizeKisiSoalOutput(raw, fallbackMeta);
 }
 

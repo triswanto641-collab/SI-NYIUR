@@ -3,8 +3,10 @@ import type {
   CatatanWaliKelasRequestBody,
   KokurikulerBatchNarrativeRequestBody,
   KokurikulerNarrativeRequestBody,
+  KisiSoalGenerateRequestBody,
   ModulAssistRequestBody,
 } from './modulPrompts';
+import type { KisiSoalQuestionItem } from '../types';
 
 export type AiEndpointPath =
   | '/api/generate-modul'
@@ -12,7 +14,8 @@ export type AiEndpointPath =
   | '/api/kokurikuler-narrative'
   | '/api/kokurikuler-narrative-batch'
   | '/api/catatan-wali-kelas'
-  | '/api/catatan-wali-kelas-batch';
+  | '/api/catatan-wali-kelas-batch'
+  | '/api/kisisoal-generate';
 
 export function getCandidateApiUrls(endpointPath: AiEndpointPath): string[] {
   const urls: string[] = [endpointPath];
@@ -471,3 +474,155 @@ export async function callCatatanWaliKelasBatchApi(
 
   return { items: allItems, modelUsed, partialError };
 }
+
+async function callSingleKisiSoalChunk(
+  payload: KisiSoalGenerateRequestBody,
+  signal?: AbortSignal
+): Promise<{ items: KisiSoalQuestionItem[]; modelUsed?: string }> {
+  const attemptRequest = async () => {
+    const data = await postJsonAiEndpoint<{
+      items?: KisiSoalQuestionItem[];
+      modelUsed?: string;
+      error?: string;
+    }>('/api/kisisoal-generate', payload, {
+      defaultUnavailableMessage:
+        'Layanan penyusunan KisiSoal Gemini AI belum tersedia saat ini.',
+      notActiveMessage:
+        'Endpoint AI KisiSoal belum aktif pada domain ini. Anda tetap dapat menyusun butir soal secara manual atau lewat kerangka template.',
+      signal,
+      timeoutMs: 48000,
+    });
+
+    if (Array.isArray(data.items) && data.items.length > 0) {
+      return {
+        items: data.items,
+        modelUsed: data.modelUsed,
+      };
+    }
+
+    throw new Error('Server tidak mengembalikan draf kisi-kisi & soal yang valid.');
+  };
+
+  try {
+    return await attemptRequest();
+  } catch (err) {
+    if (!isRetryableChunkClientError(err) || signal?.aborted) {
+      throw err;
+    }
+    await waitWithAbort(1000, signal);
+    return await attemptRequest();
+  }
+}
+
+export async function callKisiSoalGenerateApi(
+  payload: KisiSoalGenerateRequestBody,
+  signal?: AbortSignal,
+  onProgress?: (generatedCount: number, totalCount: number) => void
+): Promise<{ items: KisiSoalQuestionItem[]; modelUsed?: string; partialError?: string }> {
+  const totalCount = Math.max(1, Math.min(50, Math.round(Number(payload.questionCount) || 5)));
+  const cleanTopics = Array.isArray(payload.learningTopics)
+    ? payload.learningTopics.map((t) => String(t || '').trim()).filter(Boolean)
+    : [];
+
+  if (totalCount <= 15) {
+    onProgress?.(0, totalCount);
+    const single = await callSingleKisiSoalChunk(
+      {
+        ...payload,
+        questionCount: totalCount,
+        startOrderNumber: 1,
+        totalQuestionCount: totalCount,
+        learningTopics: cleanTopics.length > 0 ? cleanTopics : undefined,
+      },
+      signal
+    );
+    const normalized = single.items.slice(0, totalCount).map((it, idx) => ({
+      ...it,
+      orderNumber: idx + 1,
+      id: it.id || `item_${idx + 1}_${Math.random().toString(36).slice(2, 7)}`,
+    }));
+    onProgress?.(normalized.length, totalCount);
+    return {
+      items: normalized,
+      modelUsed: single.modelUsed,
+    };
+  }
+
+  // Bagi permintaan 16..50 butir soal ke beberapa kloter seimbang maks 15 butir agar JSON stabil
+  const numBatches = Math.ceil(totalCount / 15);
+  const baseBatchSize = Math.floor(totalCount / numBatches);
+  const remainder = totalCount % numBatches;
+  const batchSizes: number[] = Array.from(
+    { length: numBatches },
+    (_, i) => baseBatchSize + (i < remainder ? 1 : 0)
+  );
+
+  const allItems: KisiSoalQuestionItem[] = [];
+  let modelUsed: string | undefined;
+  let partialError: string | undefined;
+  let cursor = 1;
+
+  for (let bIdx = 0; bIdx < batchSizes.length; bIdx++) {
+    const batchCount = batchSizes[bIdx];
+    if (bIdx > 0) {
+      await waitWithAbort(450, signal);
+    }
+
+    onProgress?.(allItems.length, totalCount);
+
+    let batchTopics: string[] | undefined = cleanTopics.length > 0 ? cleanTopics : undefined;
+    if (cleanTopics.length >= batchSizes.length) {
+      const startT = Math.floor((bIdx * cleanTopics.length) / batchSizes.length);
+      const endT = Math.max(
+        startT + 1,
+        Math.floor(((bIdx + 1) * cleanTopics.length) / batchSizes.length)
+      );
+      batchTopics = cleanTopics.slice(startT, endT);
+    }
+
+    try {
+      const res = await callSingleKisiSoalChunk(
+        {
+          ...payload,
+          questionCount: batchCount,
+          startOrderNumber: cursor,
+          totalQuestionCount: totalCount,
+          learningTopics: batchTopics,
+          learningMaterial:
+            batchTopics && batchTopics.length > 0
+              ? batchTopics.join(' • ')
+              : payload.learningMaterial,
+        },
+        signal
+      );
+
+      res.items.slice(0, batchCount).forEach((it) => {
+        const nextOrder = allItems.length + 1;
+        allItems.push({
+          ...it,
+          orderNumber: nextOrder,
+          id: `item_${nextOrder}_${Math.random().toString(36).slice(2, 7)}`,
+        });
+      });
+      if (res.modelUsed) modelUsed = res.modelUsed;
+      onProgress?.(allItems.length, totalCount);
+      cursor += batchCount;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (allItems.length === 0) {
+        throw err;
+      }
+      partialError =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Sebagian kloter gagal tersambung ke server AI.';
+      break;
+    }
+  }
+
+  return { items: allItems, modelUsed, partialError };
+}
+
+

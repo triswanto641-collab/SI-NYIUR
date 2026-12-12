@@ -14,12 +14,14 @@ import {
   buildCatatanWaliKelasPrompt,
   buildKokurikulerBatchNarrativePrompt,
   buildKokurikulerNarrativePrompt,
+  buildKisiSoalPrompt,
   buildModulPrompt,
   sanitizeAssistOutput,
   sanitizeCatatanWaliKelasBatchOutput,
   sanitizeCatatanWaliKelasOutput,
   sanitizeKokurikulerBatchOutput,
   sanitizeKokurikulerNarrativeOutput,
+  sanitizeKisiSoalOutput,
   sanitizeModulMarkdown,
 } from './src/utils/modulPromptsCore.mjs';
 
@@ -78,6 +80,8 @@ const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const KOKURIKULER_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const CATATAN_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const CATATAN_FALLBACK_MODEL = 'gemini-4-hydrogen';
+const KISISOAL_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const KISISOAL_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const PRIMARY_COOLDOWN_MS = 15 * 60 * 1000;
 const SHORT_TASK_TIMEOUT_MS = 22000;
@@ -86,6 +90,7 @@ let modulPrimaryCooldownUntilMs = 0;
 let assistPrimaryCooldownUntilMs = 0;
 let kokurikulerPrimaryCooldownUntilMs = 0;
 let catatanPrimaryCooldownUntilMs = 0;
+let kisisoalPrimaryCooldownUntilMs = 0;
 
 function getThinkingLevelForModel(model, ThinkingLevel) {
   return model === 'gemini-3.5-flash-lite'
@@ -759,6 +764,107 @@ async function createApp() {
       res.json({ items, modelUsed });
     } catch (err) {
       console.error('[catatan-wali-kelas-batch] error:', err);
+      const { message, statusCode } = formatGeminiErrorMessage(err);
+      res.status(statusCode).json({ error: message });
+    }
+  });
+
+  app.post('/api/kisisoal-generate', async (req, res) => {
+    const body = req.body ?? {};
+    const promptData = buildKisiSoalPrompt(body);
+    if (promptData.error) {
+      res.status(400).json({ error: promptData.error });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(500).json({
+        error: 'Konfigurasi API Gemini di server belum tersedia. Periksa pengaturan Secrets aplikasi.',
+      });
+      return;
+    }
+
+    const { GoogleGenAI, ThinkingLevel } = await loadGenAiModule();
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const runWithModel = async (model, timeoutMs = BATCH_TASK_TIMEOUT_MS) => {
+      const thinkingConfig = {
+        thinkingLevel: getThinkingLevelForModel(model, ThinkingLevel),
+      };
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, timeoutMs)
+          : undefined;
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: promptData.userPrompt,
+          config: {
+            systemInstruction: promptData.systemInstruction,
+            responseMimeType: 'application/json',
+            abortSignal: controller.signal,
+            thinkingConfig,
+          },
+        });
+        return response.text || '';
+      } catch (err) {
+        if (timedOut) {
+          throw new Error('primary_first_chunk_timeout');
+        }
+        throw err;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    try {
+      let rawText = '';
+      let modelUsed = KISISOAL_PRIMARY_MODEL;
+
+      if (Date.now() < kisisoalPrimaryCooldownUntilMs) {
+        modelUsed = KISISOAL_FALLBACK_MODEL;
+        rawText = await runWithBackoffRetry(() => runWithModel(KISISOAL_FALLBACK_MODEL));
+      } else {
+        try {
+          rawText = await runWithBackoffRetry(() => runWithModel(KISISOAL_PRIMARY_MODEL), {
+            maxAttempts: 2,
+          });
+        } catch (err) {
+          if (!isFallbackEligibleError(err)) {
+            throw err;
+          }
+          if (isQuotaOrMissingModelError(err)) {
+            kisisoalPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
+          }
+          modelUsed = KISISOAL_FALLBACK_MODEL;
+          rawText = await runWithBackoffRetry(() => runWithModel(KISISOAL_FALLBACK_MODEL));
+        }
+      }
+
+      const items = sanitizeKisiSoalOutput(rawText, body);
+      if (items.length === 0) {
+        res.status(502).json({
+          error: 'Gemini tidak menghasilkan butir kisi-kisi & soal yang valid. Silakan coba kembali.',
+        });
+        return;
+      }
+
+      res.json({ items, modelUsed });
+    } catch (err) {
+      console.error('[kisisoal-generate] error:', err);
       const { message, statusCode } = formatGeminiErrorMessage(err);
       res.status(statusCode).json({ error: message });
     }

@@ -479,7 +479,7 @@ service cloud.firestore {
         && data.fileName is string && data.fileName.size() <= 200
         && data.fileMimeType is string && data.fileMimeType.size() <= 120
         && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 52428800
-        && data.fileDataUrl is string && data.fileDataUrl.size() <= 550000
+        && data.fileDataUrl is string && data.fileDataUrl.size() <= 940000
         && (data.fileDataUrl == '' || data.fileDataUrl.matches('^data:[a-zA-Z0-9.+/-]*(;[a-zA-Z0-9.=_+-]+)*;base64,[A-Za-z0-9+/=]+$'))
         && data.archivedByName is string && data.archivedByName.size() >= 1 && data.archivedByName.size() <= 120
         && isValidId(data.createdBy)
@@ -1030,6 +1030,92 @@ service cloud.firestore {
         && data.phone is string && data.phone.size() <= 40
         && data.email is string && data.email.size() <= 160
         && data.appCreatedDate is string && data.appCreatedDate.size() <= 60
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKisiSoalItem(item) {
+      return item is map
+        && item.keys().hasAll([
+          'id', 'orderNumber', 'learningObjective', 'materialTopic', 'indicator',
+          'format', 'difficulty', 'cognitiveLevel', 'questionText',
+          'optionA', 'optionB', 'optionC', 'optionD',
+          'answerKey', 'scoringRubric', 'scoreWeight'
+        ])
+        && item.keys().hasOnly([
+          'id', 'orderNumber', 'learningObjective', 'materialTopic', 'indicator',
+          'format', 'difficulty', 'cognitiveLevel', 'questionText',
+          'optionA', 'optionB', 'optionC', 'optionD',
+          'answerKey', 'scoringRubric', 'scoreWeight'
+        ])
+        && isValidId(item.id)
+        && item.orderNumber is number && item.orderNumber >= 1 && item.orderNumber <= 50
+        && item.learningObjective is string && item.learningObjective.size() <= 400
+        && item.materialTopic is string && item.materialTopic.size() <= 200
+        && item.indicator is string && item.indicator.size() <= 500
+        && item.format is string && item.format in ['Pilihan Ganda', 'Isian', 'Essay']
+        && item.difficulty is string && item.difficulty in ['Mudah', 'Sedang', 'Sulit']
+        && item.cognitiveLevel is string && item.cognitiveLevel.size() <= 30
+        && item.questionText is string && item.questionText.size() >= 1 && item.questionText.size() <= 1500
+        && item.optionA is string && item.optionA.size() <= 400
+        && item.optionB is string && item.optionB.size() <= 400
+        && item.optionC is string && item.optionC.size() <= 400
+        && item.optionD is string && item.optionD.size() <= 400
+        && item.answerKey is string && item.answerKey.size() <= 1000
+        && item.scoringRubric is string && item.scoringRubric.size() <= 600
+        && item.scoreWeight is number && item.scoreWeight >= 1 && item.scoreWeight <= 100;
+    }
+
+    function isValidKisiSoalPacket(data) {
+      return data.keys().hasAll([
+          'schoolId', 'title', 'assessmentType', 'formatMode', 'difficultyMode',
+          'academicYear', 'semester', 'className', 'subjectName',
+          'learningMaterial', 'learningObjective', 'durationMinutes',
+          'teacherName', 'teacherNip', 'items',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'title', 'assessmentType', 'formatMode', 'difficultyMode',
+          'academicYear', 'semester', 'className', 'subjectName',
+          'learningMaterial', 'learningTopics', 'learningObjective', 'durationMinutes',
+          'teacherName', 'teacherNip', 'items',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.assessmentType is string && data.assessmentType in [
+          'PR', 'Latihan', 'Ulangan Harian',
+          'Penilaian Tengah Semester', 'Sumatif Akhir Semester'
+        ]
+        && data.formatMode is string && data.formatMode in [
+          'Pilihan Ganda', 'Isian', 'Essay', 'Campuran'
+        ]
+        && data.difficultyMode is string && data.difficultyMode in [
+          'Mudah', 'Sedang', 'Sulit', 'Campuran'
+        ]
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && isValidClassName(data.className)
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 120
+        && data.learningMaterial is string && data.learningMaterial.size() >= 1 && data.learningMaterial.size() <= 1200
+        && (!('learningTopics' in data) || (
+          data.learningTopics is list
+          && data.learningTopics.size() >= 1
+          && data.learningTopics.size() <= 20
+          && data.learningTopics[0] is string
+          && data.learningTopics[0].size() >= 1
+          && data.learningTopics[0].size() <= 200
+        ))
+        && data.learningObjective is string && data.learningObjective.size() <= 800
+        && data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 300
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120
+        && data.teacherNip is string && data.teacherNip.size() <= 40
+        && data.items is list
+        && data.items.size() >= 1
+        && data.items.size() <= 50
+        && isValidKisiSoalItem(data.items[0])
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
@@ -2071,6 +2157,49 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if false;
+    }
+
+    // 34. KisiSoal (Teacher Assessment Blueprints & Question Sets)
+    match /kisi_soal/{packetId} {
+      allow get: if isValidId(packetId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isVerified() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(packetId)
+        && isVerified()
+        && isValidKisiSoalPacket(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(packetId)
+        && isVerified()
+        && resource != null
+        && isValidKisiSoalPacket(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().createdBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'assessmentType', 'formatMode', 'difficultyMode',
+              'academicYear', 'semester', 'className', 'subjectName',
+              'learningMaterial', 'learningTopics', 'learningObjective', 'durationMinutes',
+              'teacherName', 'teacherNip', 'items',
+              'updatedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(packetId) && isVerified() && (
+        resource == null
+        || isAdmin()
+        || (isValidSchoolId(existing().schoolId) && existing().createdBy == request.auth.uid)
+      );
     }
   }
 }

@@ -33,6 +33,12 @@ import {
   buildKokurikulerClassConfigDocId,
   buildKokurikulerRecordDocId,
   getFaseFromTingkat,
+  getSuggestedCognitiveLevel,
+  KISI_SOAL_ASSESSMENT_TYPES,
+  KISI_SOAL_DIFFICULTIES,
+  KISI_SOAL_DIFFICULTY_MODES,
+  KISI_SOAL_FORMAT_MODES,
+  KISI_SOAL_QUESTION_FORMATS,
   normalizeClassLabel,
   PROFIL_LULUSAN_DIMENSI,
   SARPRAS_SPECIAL_ROOMS,
@@ -49,6 +55,12 @@ import {
   type DocumentationDraftFile,
   type DocumentationFileItem,
   type HomeroomTeacher,
+  type KisiSoalAssessmentType,
+  type KisiSoalDifficulty,
+  type KisiSoalDifficultyMode,
+  type KisiSoalFormatMode,
+  type KisiSoalQuestionFormat,
+  type KisiSoalQuestionItem,
   type KokurikulerActivity,
   type KokurikulerActivityAssessment,
   type KokurikulerClassActivityRef,
@@ -2096,7 +2108,7 @@ function normalizeLetterType(raw: string): LetterType {
 
 function normalizeFileDataUrl(raw: string): string {
   const trimmed = String(raw || '').trim();
-  if (!trimmed || trimmed.length > 550000) return '';
+  if (!trimmed || trimmed.length > 940000) return '';
   return /^data:[a-zA-Z0-9.+/-]*(;[a-zA-Z0-9.=_+-]+)*;base64,[A-Za-z0-9+/=]+$/.test(trimmed) ? trimmed : '';
 }
 
@@ -3416,6 +3428,7 @@ export async function renameClassInFirestore(params: {
       kokRecSnap,
       kokCfgSnap,
       journalSnap,
+      kisiSoalSnap,
     ] = await Promise.all([
       getDocs(query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID))),
       getDocs(query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))),
@@ -3432,6 +3445,7 @@ export async function renameClassInFirestore(params: {
       getDocs(query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID))),
       getDocs(query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID))),
       getDocs(query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID))),
+      getDocs(query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID))),
     ]);
 
     const stuOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
@@ -3647,6 +3661,21 @@ export async function renameClassInFirestore(params: {
       }
     });
     if (journalOps.length > 0) await commitBatchedOperations(journalOps, 'teaching_journals', 50);
+
+    const kisiSoalOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    kisiSoalSnap.forEach((d) => {
+      if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
+        updatedDocs++;
+        kisiSoalOps.push((b) =>
+          b.update(d.ref, {
+            className: newCls,
+            updatedBy: effectiveUid,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+    if (kisiSoalOps.length > 0) await commitBatchedOperations(kisiSoalOps, 'kisi_soal', 20);
 
     const existingKokCfgIds = new Set<string>();
     kokCfgSnap.forEach((d) => existingKokCfgIds.add(d.id));
@@ -5290,6 +5319,212 @@ export async function saveDeveloperProfileInFirestore(params: {
     await setDoc(ref, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'developer_profile/main');
+  }
+}
+
+// ==================== KISISOAL FIRESTORE SERVICES ====================
+
+export interface KisiSoalPacketInput {
+  title: string;
+  assessmentType: KisiSoalAssessmentType;
+  formatMode: KisiSoalFormatMode;
+  difficultyMode: KisiSoalDifficultyMode;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  learningMaterial: string;
+  learningTopics?: string[];
+  learningObjective: string;
+  durationMinutes: number;
+  teacherName: string;
+  teacherNip: string;
+  items: KisiSoalQuestionItem[];
+  uid: string;
+}
+
+function normalizeKisiSoalAssessmentType(raw: string): KisiSoalAssessmentType {
+  return (KISI_SOAL_ASSESSMENT_TYPES as readonly string[]).includes(raw)
+    ? (raw as KisiSoalAssessmentType)
+    : 'Ulangan Harian';
+}
+
+function normalizeKisiSoalFormatMode(raw: string): KisiSoalFormatMode {
+  return (KISI_SOAL_FORMAT_MODES as readonly string[]).includes(raw)
+    ? (raw as KisiSoalFormatMode)
+    : 'Campuran';
+}
+
+function normalizeKisiSoalDifficultyMode(raw: string): KisiSoalDifficultyMode {
+  return (KISI_SOAL_DIFFICULTY_MODES as readonly string[]).includes(raw)
+    ? (raw as KisiSoalDifficultyMode)
+    : 'Campuran';
+}
+
+function normalizeKisiSoalItemFormat(raw: string): KisiSoalQuestionFormat {
+  return (KISI_SOAL_QUESTION_FORMATS as readonly string[]).includes(raw)
+    ? (raw as KisiSoalQuestionFormat)
+    : 'Pilihan Ganda';
+}
+
+function normalizeKisiSoalItemDifficulty(raw: string): KisiSoalDifficulty {
+  return (KISI_SOAL_DIFFICULTIES as readonly string[]).includes(raw)
+    ? (raw as KisiSoalDifficulty)
+    : 'Sedang';
+}
+
+function buildNormalizedKisiSoalPayload(params: KisiSoalPacketInput) {
+  const safeTitle = clampStr(params.title, 160);
+  if (!safeTitle) {
+    throw new Error('Judul paket kisi-kisi & soal wajib diisi.');
+  }
+  const safeSubject = clampStr(params.subjectName, 120);
+  if (!safeSubject) {
+    throw new Error('Mata pelajaran wajib diisi.');
+  }
+  const rawTopics = Array.isArray(params.learningTopics) ? params.learningTopics : [];
+  const cleanTopics = rawTopics
+    .map((topic) => clampStr(topic, 200))
+    .filter(Boolean)
+    .slice(0, 20);
+  const safeMaterial =
+    clampStr(params.learningMaterial, 1200) ||
+    clampStr(cleanTopics.join(' • '), 1200);
+  if (!safeMaterial) {
+    throw new Error('Topik / materi pembelajaran wajib diisi.');
+  }
+  const finalTopics = cleanTopics.length > 0 ? cleanTopics : [clampStr(safeMaterial, 200)];
+  const safeTeacherName = clampStr(params.teacherName, 120) || 'Guru Kelas / Mapel';
+
+  const rawItems = Array.isArray(params.items) ? params.items : [];
+  const validItems = rawItems
+    .map((item, idx) => {
+      const qText = clampStr(item.questionText, 1500);
+      if (!qText) return null;
+      const format = normalizeKisiSoalItemFormat(item.format);
+      const difficulty = normalizeKisiSoalItemDifficulty(item.difficulty);
+      const rawWeight = Number(item.scoreWeight);
+      const scoreWeight = Number.isFinite(rawWeight)
+        ? Math.max(1, Math.min(100, Math.round(rawWeight)))
+        : 1;
+      const cleanId = clampSafeIdToken(item.id, `item_${idx + 1}`);
+      return {
+        id: cleanId,
+        orderNumber: idx + 1,
+        learningObjective: clampStr(item.learningObjective, 400),
+        materialTopic: clampStr(item.materialTopic, 200),
+        indicator: clampStr(item.indicator, 500),
+        format,
+        difficulty,
+        cognitiveLevel:
+          clampStr(item.cognitiveLevel, 30) || getSuggestedCognitiveLevel(difficulty),
+        questionText: qText,
+        optionA: format === 'Pilihan Ganda' ? clampStr(item.optionA, 400) : '',
+        optionB: format === 'Pilihan Ganda' ? clampStr(item.optionB, 400) : '',
+        optionC: format === 'Pilihan Ganda' ? clampStr(item.optionC, 400) : '',
+        optionD: format === 'Pilihan Ganda' ? clampStr(item.optionD, 400) : '',
+        answerKey: clampStr(item.answerKey, 1000),
+        scoringRubric: clampStr(item.scoringRubric, 600),
+        scoreWeight,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .slice(0, 50)
+    .map((item, idx) => ({ ...item, orderNumber: idx + 1 }));
+
+  if (validItems.length === 0) {
+    throw new Error('Tambahkan minimal 1 butir soal dengan teks pertanyaan yang terisi.');
+  }
+
+  const rawDuration = Number(params.durationMinutes);
+  const safeDuration = Number.isFinite(rawDuration)
+    ? Math.max(5, Math.min(300, Math.round(rawDuration)))
+    : 60;
+
+  return {
+    title: safeTitle,
+    assessmentType: normalizeKisiSoalAssessmentType(params.assessmentType),
+    formatMode: normalizeKisiSoalFormatMode(params.formatMode),
+    difficultyMode: normalizeKisiSoalDifficultyMode(params.difficultyMode),
+    academicYear: clampStr(params.academicYear, 30) || '2026/2027',
+    semester: params.semester === 'Genap' ? ('Genap' as const) : ('Ganjil' as const),
+    className: normalizeClassLabel(params.className) || 'Kelas 1 A',
+    subjectName: safeSubject,
+    learningMaterial: safeMaterial,
+    learningTopics: finalTopics,
+    learningObjective: clampStr(params.learningObjective, 800),
+    durationMinutes: safeDuration,
+    teacherName: safeTeacherName,
+    teacherNip: clampStr(params.teacherNip, 40),
+    items: validItems,
+  };
+}
+
+export async function createKisiSoalPacketInFirestore(
+  params: KisiSoalPacketInput
+): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  const id = generateSafeId('ks');
+  const path = `kisi_soal/${id}`;
+  const normalized = buildNormalizedKisiSoalPayload(params);
+
+  try {
+    await setDoc(doc(db, 'kisi_soal', id), {
+      schoolId: SCHOOL_ID,
+      ...normalized,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateKisiSoalPacketInFirestore(
+  params: KisiSoalPacketInput & { packetId: string }
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+  const path = `kisi_soal/${params.packetId}`;
+  const ref = doc(db, 'kisi_soal', params.packetId);
+  const normalized = buildNormalizedKisiSoalPayload(params);
+
+  try {
+    await updateDoc(ref, {
+      ...normalized,
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (isNotFoundFirestoreError(error)) {
+      await setDoc(ref, {
+        schoolId: SCHOOL_ID,
+        ...normalized,
+        createdBy: effectiveUid,
+        createdAt: serverTimestamp(),
+        updatedBy: effectiveUid,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteKisiSoalPacketInFirestore(packetId: string): Promise<void> {
+  const path = `kisi_soal/${packetId}`;
+  try {
+    await deleteDoc(doc(db, 'kisi_soal', packetId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

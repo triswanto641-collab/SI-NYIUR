@@ -935,3 +935,231 @@ export function sanitizeCatatanWaliKelasBatchOutput(raw, allowedStudentIds) {
   return results;
 }
 
+const KISI_SOAL_SYSTEM_INSTRUCTION = `Anda adalah Guru Penggerak SD dan Pakar Penyusunan Asesmen Kurikulum Merdeka (Kemendikbudristek RI).
+TUGAS:
+Susun Kisi-Kisi Penulisan Soal sekaligus Naskah Soal, Pilihan Jawaban, Kunci Jawaban, dan Pedoman Penskoran yang 100% sesuai jenjang SD, materi pembelajaran, tujuan pembelajaran, jenis penilaian, bentuk soal, dan tingkat kesulitan yang diminta guru.
+
+ATURAN KETAT:
+1. Kembalikan HANYA JSON array valid (tanpa teks pengantar, tanpa penutup, tanpa blok markdown \`\`\`json) dengan jumlah item PERSIS sesuai jumlah soal yang diminta.
+2. Struktur setiap objek di array:
+{
+  "learningObjective": "Tujuan Pembelajaran singkat yang diukur butir soal",
+  "materialTopic": "Submateri pokok butir soal",
+  "indicator": "Disajikan ..., peserta didik mampu ... dengan tepat.",
+  "format": "Pilihan Ganda" | "Isian" | "Essay",
+  "difficulty": "Mudah" | "Sedang" | "Sulit",
+  "cognitiveLevel": "L1 (C1-C2)" | "L2 (C3)" | "L3 (C4-C6)",
+  "questionText": "Teks pertanyaan jelas & ramah anak SD",
+  "optionA": "Opsi A (kosongkan string jika bukan Pilihan Ganda)",
+  "optionB": "Opsi B (kosongkan string jika bukan Pilihan Ganda)",
+  "optionC": "Opsi C (kosongkan string jika bukan Pilihan Ganda)",
+  "optionD": "Opsi D (kosongkan string jika bukan Pilihan Ganda)",
+  "answerKey": "Untuk Pilihan Ganda isi HANYA huruf A/B/C/D; untuk Isian/Essay isi kunci jawaban lengkap & akurat",
+  "scoringRubric": "Pedoman penskoran / penjelasan singkat",
+  "scoreWeight": 1
+}
+3. ATURAN PENULISAN MATEMATIKA & SAINS: DILARANG menggunakan sintaks LaTeX ($...$, \\frac, \\times). Gunakan simbol Unicode langsung: ×, ÷, ², ³, √, °, ≤, ≥, atau pecahan bersih seperti 1/2.
+4. Verifikasi keakuratan jawaban dan keselarasan antara Indikator Soal di Kisi-Kisi dengan Teks Soal serta Kunci Jawabannya.
+5. Jangan sertakan awalan huruf "A. ", "B. ", "C. ", "D. " di dalam nilai optionA..optionD karena aplikasi menambah label opsi secara otomatis.`;
+
+export function buildKisiSoalPrompt(body) {
+  const subjectName = typeof body.subjectName === 'string' ? body.subjectName.trim() : '';
+  const topicsList = Array.isArray(body.learningTopics)
+    ? body.learningTopics.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 20)
+    : [];
+  const rawMaterial =
+    typeof body.learningMaterial === 'string' ? body.learningMaterial.trim() : '';
+  const learningMaterial = rawMaterial || topicsList.join(' • ');
+
+  if (!subjectName || !learningMaterial) {
+    return {
+      systemInstruction: '',
+      userPrompt: '',
+      error: 'Isi Mata Pelajaran dan Materi Pembelajaran terlebih dahulu.',
+    };
+  }
+
+  const className = safeStr(body.className, 'Kelas 4 A');
+  const semester = safeStr(body.semester, 'Ganjil');
+  const assessmentType = safeStr(body.assessmentType, 'Ulangan Harian');
+  const formatMode = safeStr(body.formatMode, 'Campuran');
+  const difficultyMode = safeStr(body.difficultyMode, 'Campuran');
+  const rawCount = Number(body.questionCount);
+  const questionCount = Number.isFinite(rawCount)
+    ? Math.max(1, Math.min(25, Math.round(rawCount)))
+    : 5;
+  const rawStart = Number(body.startOrderNumber);
+  const startOrderNumber =
+    Number.isFinite(rawStart) && rawStart >= 1 ? Math.round(rawStart) : 1;
+  const rawTotal = Number(body.totalQuestionCount);
+  const totalQuestionCount =
+    Number.isFinite(rawTotal) && rawTotal >= questionCount
+      ? Math.min(50, Math.round(rawTotal))
+      : questionCount;
+  const endOrderNumber = startOrderNumber + questionCount - 1;
+
+  const learningObjective = safeStr(
+    body.learningObjective,
+    `Peserta didik mampu memahami dan menerapkan konsep ${learningMaterial} pada mata pelajaran ${subjectName}.`
+  );
+
+  const faseHint = /^[Kk]elas\s*[12]\b/.test(className)
+    ? 'Fase A (Kelas 1-2 SD): Gunakan kalimat pendek, konkret, dekat dengan keseharian anak.'
+    : /^[Kk]elas\s*[34]\b/.test(className)
+    ? 'Fase B (Kelas 3-4 SD): Gunakan konteks nyata, soal cerita sederhana, dan penalaran dasar.'
+    : 'Fase C (Kelas 5-6 SD): Gunakan studi kasus singkat, analisis konsep, dan penalaran bertahap.';
+
+  const formatInstruction =
+    formatMode === 'Campuran'
+      ? 'Kombinasikan bentuk soal Pilihan Ganda (~60%), Isian (~20%), dan Essay (~20%).'
+      : `Semua butir soal WAJIB berbentuk "${formatMode}".`;
+
+  const difficultyInstruction =
+    difficultyMode === 'Campuran'
+      ? 'Distribusikan tingkat kesulitan secara proporsional: ~30% Mudah (L1), ~45% Sedang (L2), dan ~25% Sulit (L3).'
+      : `Semua butir soal WAJIB memiliki tingkat kesulitan "${difficultyMode}".`;
+
+  const topicsBlock =
+    topicsList.length > 1
+      ? `- Daftar Topik / Materi yang Diajarkan (${topicsList.length} materi — WAJIB distribusikan butir soal secara merata pada kolom "materialTopic"):\n${topicsList
+          .map((t, idx) => `  ${idx + 1}. ${t}`)
+          .join('\n')}`
+      : `- Topik / Materi Pembelajaran: ${topicsList[0] || learningMaterial}`;
+
+  const rangeNote =
+    totalQuestionCount > questionCount
+      ? ` (Butir nomor ${startOrderNumber} s.d. ${endOrderNumber} dari total ${totalQuestionCount} soal paket ${assessmentType})`
+      : '';
+
+  const userPrompt = `Susunlah TEPAT ${questionCount} butir Kisi-Kisi & Soal Asesmen SD${rangeNote} dengan ketentuan berikut:
+- Kelas / Karakteristik: ${className} (${faseHint})
+- Semester: ${semester}
+- Mata Pelajaran: ${subjectName}
+- Jenis Penilaian: ${assessmentType}
+${topicsBlock}
+- Tujuan Pembelajaran Acuan: ${learningObjective}
+- Pengaturan Bentuk Soal: ${formatInstruction}
+- Pengaturan Tingkat Kesulitan: ${difficultyInstruction}
+- Jumlah Butir Soal yang Harus Dihasilkan Sekarang: ${questionCount} butir
+
+Pastikan setiap soal berbeda, kontekstual, sesuai topik yang diajarkan, dan langsung siap dipakai guru SD.`;
+
+  return {
+    systemInstruction: KISI_SOAL_SYSTEM_INSTRUCTION,
+    userPrompt,
+  };
+}
+
+function cleanKisiSoalOptionText(val) {
+  return String(val || '')
+    .replace(/^[A-Da-d]\s*[.)]\s+/, '')
+    .trim()
+    .slice(0, 400);
+}
+
+export function sanitizeKisiSoalOutput(raw, fallbackMeta = {}) {
+  const parsed = parseBatchJsonPayload(raw);
+  if (!parsed) return [];
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === 'object' && parsed !== null && Array.isArray(parsed.items)
+    ? parsed.items
+    : [];
+
+  const allowedFormats = new Set(['Pilihan Ganda', 'Isian', 'Essay']);
+  const allowedDifficulties = new Set(['Mudah', 'Sedang', 'Sulit']);
+  const topicsPool = Array.isArray(fallbackMeta.learningTopics)
+    ? fallbackMeta.learningTopics.map((t) => String(t || '').trim()).filter(Boolean)
+    : [];
+  const defaultTopic =
+    topicsPool[0] || String(fallbackMeta.learningMaterial || '').trim().slice(0, 200);
+  const defaultTp = String(fallbackMeta.learningObjective || '').trim().slice(0, 400);
+  const rawStart = Number(fallbackMeta.startOrderNumber);
+  const startOrder = Number.isFinite(rawStart) && rawStart >= 1 ? Math.round(rawStart) : 1;
+  const expectedCount = Math.max(
+    1,
+    Number(fallbackMeta.questionCount) || arr.length || 1
+  );
+
+  const items = [];
+  for (let i = 0; i < arr.length && items.length < 50; i++) {
+    const row = arr[i];
+    if (!row || typeof row !== 'object') continue;
+    const questionText = String(row.questionText || '').trim().slice(0, 1500);
+    if (!questionText) continue;
+
+    let format = String(row.format || '').trim();
+    if (!allowedFormats.has(format)) {
+      format =
+        fallbackMeta.formatMode && allowedFormats.has(fallbackMeta.formatMode)
+          ? fallbackMeta.formatMode
+          : 'Pilihan Ganda';
+    }
+
+    let difficulty = String(row.difficulty || '').trim();
+    if (!allowedDifficulties.has(difficulty)) {
+      difficulty =
+        fallbackMeta.difficultyMode && allowedDifficulties.has(fallbackMeta.difficultyMode)
+          ? fallbackMeta.difficultyMode
+          : 'Sedang';
+    }
+
+    const cognitiveLevel =
+      String(row.cognitiveLevel || '').trim().slice(0, 30) ||
+      (difficulty === 'Mudah'
+        ? 'L1 (C1-C2)'
+        : difficulty === 'Sedang'
+        ? 'L2 (C3)'
+        : 'L3 (C4-C6)');
+
+    const optionA = format === 'Pilihan Ganda' ? cleanKisiSoalOptionText(row.optionA) : '';
+    const optionB = format === 'Pilihan Ganda' ? cleanKisiSoalOptionText(row.optionB) : '';
+    const optionC = format === 'Pilihan Ganda' ? cleanKisiSoalOptionText(row.optionC) : '';
+    const optionD = format === 'Pilihan Ganda' ? cleanKisiSoalOptionText(row.optionD) : '';
+
+    let answerKey = String(row.answerKey || '').trim().slice(0, 1000);
+    if (format === 'Pilihan Ganda') {
+      const letterMatch = /^([A-Da-d])\b/.exec(answerKey);
+      answerKey = letterMatch ? letterMatch[1].toUpperCase() : 'A';
+    }
+
+    const rawWeight = Number(row.scoreWeight);
+    const defaultWeight = format === 'Pilihan Ganda' ? 1 : format === 'Isian' ? 2 : 5;
+    const scoreWeight =
+      Number.isFinite(rawWeight) && rawWeight >= 1 && rawWeight <= 100
+        ? Math.round(rawWeight)
+        : defaultWeight;
+
+    const fallbackItemTopic =
+      topicsPool.length > 0
+        ? topicsPool[Math.floor((items.length * topicsPool.length) / expectedCount)] || defaultTopic
+        : defaultTopic;
+    const orderNumber = startOrder + items.length;
+    items.push({
+      id: `item_${orderNumber}_${Math.random().toString(36).slice(2, 7)}`,
+      orderNumber,
+      learningObjective: String(row.learningObjective || defaultTp).trim().slice(0, 400),
+      materialTopic: String(row.materialTopic || fallbackItemTopic).trim().slice(0, 200),
+      indicator: String(row.indicator || '').trim().slice(0, 500),
+      format,
+      difficulty,
+      cognitiveLevel,
+      questionText,
+      optionA,
+      optionB,
+      optionC,
+      optionD,
+      answerKey,
+      scoringRubric:
+        String(row.scoringRubric || '').trim().slice(0, 600) ||
+        (format === 'Pilihan Ganda'
+          ? 'Jawaban benar mendapat skor penuh; salah/kosong skor 0.'
+          : 'Penilaian berdasarkan ketepatan jawaban dan kelengkapan konsep.'),
+      scoreWeight,
+    });
+  }
+
+  return items;
+}
+
+

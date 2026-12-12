@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2,
+  AlertCircle,
   Download,
   Eye,
   FileCheck2,
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  Image as ImageIcon,
   Inbox,
+  Loader2,
   Mail,
   Pencil,
   Plus,
@@ -19,6 +21,8 @@ import {
   Trash2,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -44,6 +48,18 @@ import {
   extractLetterMetadataFromFilenameOnly,
   type LetterNumberSource,
 } from '../utils/letterExtractor';
+import {
+  compressImageDataUrlForLetter,
+  decodeDataUrlToBytes,
+  extractLetterBodyPreviewText,
+  isImageLetterAttachment,
+  isPdfLetterAttachment,
+  MAX_LETTER_DATA_URL_LENGTH,
+  rasterizeLargePdfToJpegDataUrl,
+  readFileAsDataUrl,
+  renderAllPdfPagesAsImages,
+  renderPdfPage1Thumbnail,
+} from '../utils/letterAttachmentPreview';
 import { buildLetterArchivePdfBlob } from '../utils/letterPdf';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
 import { usePrint } from './PrintProvider';
@@ -56,8 +72,6 @@ interface AdministrasiSuratViewProps {
   archivedByName: string;
   uid: string;
 }
-
-const MAX_EMBEDDED_DATA_URL_LENGTH = 540000;
 
 function buildArchiveFilename(params: {
   letterType: LetterType;
@@ -79,90 +93,85 @@ function buildArchiveFilename(params: {
   return `${typePrefix}_${safeAgenda}_${safeDate}_${safeSubject || 'Arsip'}.${params.ext || 'pdf'}`;
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(new Error('Gagal membaca file lampiran.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function compressImageDataUrl(file: File): Promise<{ dataUrl: string; mimeType: string }> {
-  const rawUrl = await readFileAsDataUrl(file);
-  if (rawUrl.length <= MAX_EMBEDDED_DATA_URL_LENGTH) {
-    return { dataUrl: rawUrl, mimeType: file.type || 'image/jpeg' };
-  }
-
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxDim = 1280;
-      let width = img.naturalWidth || 1000;
-      let height = img.naturalHeight || 1000;
-      if (width > maxDim || height > maxDim) {
-        const ratio = Math.min(maxDim / width, maxDim / height);
-        width = Math.max(1, Math.round(width * ratio));
-        height = Math.max(1, Math.round(height * ratio));
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve({ dataUrl: '', mimeType: file.type || '' });
-        return;
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
-      ctx.drawImage(img, 0, 0, width, height);
-
-      for (const quality of [0.78, 0.62, 0.45]) {
-        const compressed = canvas.toDataURL('image/jpeg', quality);
-        if (compressed.length <= MAX_EMBEDDED_DATA_URL_LENGTH) {
-          resolve({ dataUrl: compressed, mimeType: 'image/jpeg' });
-          return;
-        }
-      }
-      resolve({ dataUrl: '', mimeType: file.type || '' });
-    };
-    img.onerror = () => resolve({ dataUrl: '', mimeType: file.type || '' });
-    img.src = rawUrl;
-  });
-}
-
 async function prepareEmbeddedAttachment(file: File): Promise<{
   fileName: string;
   fileMimeType: string;
   fileSizeBytes: number;
   fileDataUrl: string;
   embeddedInApp: boolean;
+  convertedPdfScan: boolean;
+  rasterInfo?: { renderedPages: number; pageCount: number };
 }> {
   const fileName = file.name.slice(0, 200);
   const fileSizeBytes = file.size || 0;
   const fileMimeType = (file.type || 'application/octet-stream').slice(0, 120);
+  const lowerName = fileName.toLowerCase();
+  const lowerMime = fileMimeType.toLowerCase();
 
-  if (fileMimeType.startsWith('image/')) {
-    const compressed = await compressImageDataUrl(file);
+  if (lowerMime.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(lowerName)) {
+    const compressed = await compressImageDataUrlForLetter(file, MAX_LETTER_DATA_URL_LENGTH);
     return {
       fileName,
       fileMimeType: compressed.mimeType || fileMimeType,
       fileSizeBytes,
       fileDataUrl: compressed.dataUrl,
       embeddedInApp: Boolean(compressed.dataUrl),
+      convertedPdfScan: false,
     };
   }
 
-  // Only read small binary files cleanly under Firestore 1 MB document budget
-  if (fileSizeBytes <= 385000) {
+  const isPdf = lowerMime.includes('pdf') || lowerName.endsWith('.pdf');
+  if (isPdf) {
+    if (fileSizeBytes <= 665000) {
+      const dataUrl = await readFileAsDataUrl(file);
+      if (dataUrl && dataUrl.length <= MAX_LETTER_DATA_URL_LENGTH) {
+        return {
+          fileName,
+          fileMimeType: 'application/pdf',
+          fileSizeBytes,
+          fileDataUrl: dataUrl,
+          embeddedInApp: true,
+          convertedPdfScan: false,
+        };
+      }
+    }
+
+    // PDF berukuran besar (> 665 KB) dikonversi ke gambar scan halaman JPEG terkompresi agar tetap tampil di aplikasi
+    const raster = await rasterizeLargePdfToJpegDataUrl(file, MAX_LETTER_DATA_URL_LENGTH);
+    if (raster?.dataUrl) {
+      const scanName = fileName.replace(/\.pdf$/i, '_scan.jpg').slice(0, 200);
+      return {
+        fileName: scanName,
+        fileMimeType: 'image/jpeg',
+        fileSizeBytes,
+        fileDataUrl: raster.dataUrl,
+        embeddedInApp: true,
+        convertedPdfScan: true,
+        rasterInfo: { renderedPages: raster.renderedPages, pageCount: raster.pageCount },
+      };
+    }
+
+    return {
+      fileName,
+      fileMimeType,
+      fileSizeBytes,
+      fileDataUrl: '',
+      embeddedInApp: false,
+      convertedPdfScan: false,
+    };
+  }
+
+  // Dokumen Word / Excel / Teks <= ~665 KB disimpan langsung
+  if (fileSizeBytes <= 665000) {
     const dataUrl = await readFileAsDataUrl(file);
-    if (dataUrl.length <= MAX_EMBEDDED_DATA_URL_LENGTH) {
+    if (dataUrl && dataUrl.length <= MAX_LETTER_DATA_URL_LENGTH) {
       return {
         fileName,
         fileMimeType,
         fileSizeBytes,
         fileDataUrl: dataUrl,
         embeddedInApp: true,
+        convertedPdfScan: false,
       };
     }
   }
@@ -173,8 +182,142 @@ async function prepareEmbeddedAttachment(file: File): Promise<{
     fileSizeBytes,
     fileDataUrl: '',
     embeddedInApp: false,
+    convertedPdfScan: false,
   };
 }
+
+const LetterAttachmentCell: React.FC<{
+  letter: SchoolLetter;
+  onView: () => void;
+  onDownload: () => void;
+  onAttachFile: () => void;
+}> = ({ letter, onView, onDownload, onAttachFile }) => {
+  const isImage = isImageLetterAttachment(letter);
+  const isPdf = isPdfLetterAttachment(letter);
+  const [pdfThumb, setPdfThumb] = useState<string>('');
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPdfThumb('');
+    setThumbFailed(false);
+
+    if (!letter.fileDataUrl || !isPdf) return;
+    const cacheKey = `${letter.id}_${letter.fileDataUrl.length}`;
+    renderPdfPage1Thumbnail(cacheKey, letter.fileDataUrl).then((url) => {
+      if (cancelled) return;
+      if (url) {
+        setPdfThumb(url);
+      } else {
+        setThumbFailed(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [letter.id, letter.fileDataUrl, isPdf]);
+
+  if (!letter.fileDataUrl) {
+    return (
+      <div className="space-y-1.5">
+        <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+          <AlertCircle className="h-3 w-3 shrink-0" />
+          <span>File Surat Belum Dilampirkan</span>
+        </span>
+        {letter.fileName && (
+          <p className="max-w-[190px] truncate text-[11px] text-slate-400" title={letter.fileName}>
+            {letter.fileName}
+          </p>
+        )}
+        <div className="no-print flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onAttachFile}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+          >
+            <Upload className="h-3 w-3 shrink-0" />
+            <span>Lampirkan</span>
+          </button>
+          <button
+            type="button"
+            onClick={onView}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <Eye className="h-3 w-3 shrink-0" />
+            <span>Arsip</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-start gap-2.5">
+      <button
+        type="button"
+        onClick={onView}
+        title="Klik untuk melihat isi surat"
+        className="no-print group relative h-16 w-12 shrink-0 overflow-hidden rounded-md border border-slate-300 bg-white shadow-xs transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-navy-700/30"
+      >
+        {isImage ? (
+          <img
+            src={letter.fileDataUrl}
+            alt={letter.fileName || letter.subject}
+            className="h-full w-full object-cover object-top"
+          />
+        ) : isPdf && pdfThumb ? (
+          <img
+            src={pdfThumb}
+            alt={letter.fileName || letter.subject}
+            className="h-full w-full object-cover object-top"
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center bg-slate-50 px-1 text-center">
+            <FileText className={`h-5 w-5 ${thumbFailed ? 'text-slate-400' : 'text-navy-700'}`} />
+            <span className="mt-0.5 text-[8px] font-bold uppercase text-slate-600">
+              {isPdf ? 'PDF' : letter.fileName.split('.').pop()?.slice(0, 4) || 'DOK'}
+            </span>
+          </div>
+        )}
+      </button>
+
+      <div className="min-w-0 flex-1 space-y-1">
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+          {isImage ? (
+            <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
+          )}
+          <span>Surat Tersimpan</span>
+        </span>
+        {letter.fileName && (
+          <p className="max-w-[145px] truncate text-[11px] text-slate-500" title={letter.fileName}>
+            {letter.fileName}
+          </p>
+        )}
+        <div className="no-print flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={onView}
+            className="inline-flex h-6 items-center gap-1 rounded border border-navy-200 bg-navy-50 px-2 text-[10px] font-semibold text-navy-900 transition-colors hover:bg-navy-100"
+          >
+            <Eye className="h-3 w-3 shrink-0" />
+            <span>Lihat Surat</span>
+          </button>
+          <button
+            type="button"
+            onClick={onDownload}
+            className="inline-flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-navy-900"
+          >
+            <Download className="h-3 w-3 shrink-0" />
+            <span>Unduh</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   letters,
@@ -210,6 +353,11 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [viewingLetter, setViewingLetter] = useState<SchoolLetter | null>(null);
   const [viewingBlobUrl, setViewingBlobUrl] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'attachment' | 'archive_sheet'>('attachment');
+  const [zoomed, setZoomed] = useState(false);
+  const [pdfPreviewPages, setPdfPreviewPages] = useState<string[]>([]);
+  const [pdfPreviewTotalPages, setPdfPreviewTotalPages] = useState(0);
+  const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
 
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -219,41 +367,66 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   }>({ open: false, title: '', message: null, buttons: [] });
 
   useEffect(() => {
-    if (!viewingLetter?.fileDataUrl) {
+    setZoomed(false);
+    if (!viewingLetter) {
       setViewingBlobUrl(null);
+      setPdfPreviewPages([]);
+      setPdfPreviewTotalPages(0);
+      setPdfPreviewLoading(false);
       return;
     }
-    const isPdf =
-      viewingLetter.fileMimeType.toLowerCase().includes('pdf') ||
-      viewingLetter.fileName.toLowerCase().endsWith('.pdf') ||
-      viewingLetter.fileDataUrl.startsWith('data:application/pdf');
-    if (!isPdf) {
+
+    setViewMode(viewingLetter.fileDataUrl ? 'attachment' : 'archive_sheet');
+
+    if (!viewingLetter.fileDataUrl || !isPdfLetterAttachment(viewingLetter)) {
       setViewingBlobUrl(null);
+      setPdfPreviewPages([]);
+      setPdfPreviewTotalPages(0);
+      setPdfPreviewLoading(false);
       return;
     }
 
     let createdUrl: string | null = null;
-    try {
-      const commaIdx = viewingLetter.fileDataUrl.indexOf(',');
-      if (commaIdx !== -1) {
-        const base64 = viewingLetter.fileDataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
-        const binaryStr = atob(base64);
-        const len = binaryStr.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-          bytes[i] = binaryStr.charCodeAt(i);
-        }
-        const blob = new Blob([bytes], { type: 'application/pdf' });
-        createdUrl = URL.createObjectURL(blob);
-        setViewingBlobUrl(createdUrl);
-      }
-    } catch {
+    const decoded = decodeDataUrlToBytes(viewingLetter.fileDataUrl);
+    if (decoded) {
+      const blob = new Blob([decoded.bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+      createdUrl = URL.createObjectURL(blob);
+      setViewingBlobUrl(createdUrl);
+    } else {
       setViewingBlobUrl(null);
     }
 
+    let cancelled = false;
+    setPdfPreviewLoading(true);
+    setPdfPreviewPages([]);
+    setPdfPreviewTotalPages(0);
+    renderAllPdfPagesAsImages(
+      `${viewingLetter.id}_${viewingLetter.fileDataUrl.length}`,
+      viewingLetter.fileDataUrl
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setPdfPreviewPages(res.pages);
+        setPdfPreviewTotalPages(res.totalPages);
+      })
+      .finally(() => {
+        if (!cancelled) setPdfPreviewLoading(false);
+      });
+
     return () => {
+      cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
+  }, [viewingLetter]);
+
+  const extractedDocPreviewText = useMemo(() => {
+    if (!viewingLetter?.fileDataUrl) return '';
+    if (isImageLetterAttachment(viewingLetter) || isPdfLetterAttachment(viewingLetter)) return '';
+    return extractLetterBodyPreviewText({
+      fileDataUrl: viewingLetter.fileDataUrl,
+      fileName: viewingLetter.fileName,
+      fileMimeType: viewingLetter.fileMimeType,
+    });
   }, [viewingLetter]);
 
   const todayIso = useMemo(() => getLocalDateISO(), []);
@@ -268,7 +441,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       if (l.letterType === 'Surat Masuk') incoming++;
       else if (l.letterType === 'Surat Keluar') outgoing++;
       else other++;
-      if (l.fileDataUrl || l.fileName) withAttachment++;
+      if (l.fileDataUrl) withAttachment++;
     });
     return {
       total: letters.length,
@@ -565,6 +738,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       let fileSizeBytes = editingLetter?.fileSizeBytes || 0;
       let fileDataUrl = editingLetter?.fileDataUrl || '';
       let largeFileNotice = false;
+      let convertedPdfNotice = '';
 
       if (selectedFile) {
         const prepared = await prepareEmbeddedAttachment(selectedFile);
@@ -573,6 +747,9 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
         fileSizeBytes = prepared.fileSizeBytes;
         fileDataUrl = prepared.fileDataUrl;
         largeFileNotice = !prepared.embeddedInApp;
+        if (prepared.convertedPdfScan && prepared.rasterInfo) {
+          convertedPdfNotice = `PDF berukuran besar telah dikonversi otomatis menjadi gambar surat (${prepared.rasterInfo.renderedPages} dari ${prepared.rasterInfo.pageCount} halaman) agar tetap dapat dilihat langsung di aplikasi.`;
+        }
       } else if (!fileName) {
         fileName = buildArchiveFilename({
           letterType: formType,
@@ -624,11 +801,13 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       setModalOpen(false);
       if (largeFileNotice) {
         showToast(
-          `Surat "${cleanSubject}" berhasil diarsipkan di aplikasi. Ukuran berkas > 385 KB sehingga hanya identitas arsip yang disimpan (Anda tetap dapat mengunduh Lembar Arsip PDF).`,
+          `Surat "${cleanSubject}" berhasil diarsipkan. Ukuran berkas > 665 KB sehingga file asli belum tersimpan di database (gunakan PDF lebih kecil atau foto/scan surat).`,
           'info'
         );
+      } else if (convertedPdfNotice) {
+        showToast(`Surat "${cleanSubject}" disimpan. ${convertedPdfNotice}`, 'success');
       } else {
-        showToast(`Surat "${cleanSubject}" berhasil diarsipkan dan disimpan di aplikasi.`, 'success');
+        showToast(`Surat "${cleanSubject}" dan berkas suratnya berhasil disimpan di aplikasi.`, 'success');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Gagal menyimpan arsip surat.', 'error');
@@ -706,23 +885,11 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   const handleDownloadAttachedOrPdf = async (letter: SchoolLetter) => {
     if (letter.fileDataUrl) {
       let blobUrl: string | null = null;
-      try {
-        const commaIdx = letter.fileDataUrl.indexOf(',');
-        if (commaIdx !== -1) {
-          const header = letter.fileDataUrl.slice(0, commaIdx);
-          const mimeMatch = header.match(/data:([^;]+)/i);
-          const mime = letter.fileMimeType || mimeMatch?.[1] || 'application/octet-stream';
-          const base64 = letter.fileDataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
-          const binaryStr = atob(base64);
-          const bytes = new Uint8Array(binaryStr.length);
-          for (let i = 0; i < binaryStr.length; i++) {
-            bytes[i] = binaryStr.charCodeAt(i);
-          }
-          const blob = new Blob([bytes], { type: mime });
-          blobUrl = URL.createObjectURL(blob);
-        }
-      } catch {
-        blobUrl = null;
+      const decoded = decodeDataUrlToBytes(letter.fileDataUrl);
+      if (decoded) {
+        const mime = letter.fileMimeType || decoded.mimeType || 'application/octet-stream';
+        const blob = new Blob([decoded.bytes.buffer as ArrayBuffer], { type: mime });
+        blobUrl = URL.createObjectURL(blob);
       }
 
       const link = document.createElement('a');
@@ -862,38 +1029,70 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       {/* Stats & Filter Bar */}
       <div className="no-print space-y-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
+          <button
+            type="button"
+            onClick={() => setTypeFilter('ALL')}
+            className={`rounded-xl border px-4 py-3.5 text-left transition-all ${
+              typeFilter === 'ALL'
+                ? 'border-navy-900 bg-white ring-2 ring-navy-900/15'
+                : 'border-slate-200 bg-white hover:border-slate-300'
+            }`}
+          >
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Total Arsip
             </p>
             <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-navy-900">
               {stats.total}
             </p>
-          </div>
-          <div className="rounded-xl border border-sky-200 bg-sky-50/50 px-4 py-3.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => setTypeFilter('Surat Masuk')}
+            className={`rounded-xl border px-4 py-3.5 text-left transition-all ${
+              typeFilter === 'Surat Masuk'
+                ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-600/20'
+                : 'border-sky-200 bg-sky-50/50 hover:border-sky-300'
+            }`}
+          >
             <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-700">
               Surat Masuk
             </p>
             <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-sky-900">
               {stats.incoming}
             </p>
-          </div>
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 px-4 py-3.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => setTypeFilter('Surat Keluar')}
+            className={`rounded-xl border px-4 py-3.5 text-left transition-all ${
+              typeFilter === 'Surat Keluar'
+                ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-600/20'
+                : 'border-indigo-200 bg-indigo-50/50 hover:border-indigo-300'
+            }`}
+          >
             <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">
               Surat Keluar
             </p>
             <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-indigo-900">
               {stats.outgoing}
             </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => setTypeFilter('Surat Lainnya')}
+            className={`rounded-xl border px-4 py-3.5 text-left transition-all ${
+              typeFilter === 'Surat Lainnya'
+                ? 'border-slate-700 bg-slate-100 ring-2 ring-slate-700/15'
+                : 'border-slate-200 bg-slate-50/80 hover:border-slate-300'
+            }`}
+          >
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
               Surat Lainnya
             </p>
             <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
               {stats.other}
             </p>
-          </div>
+          </button>
           <div className="col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-4 py-3.5 sm:col-span-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
               Berkas Tersimpan
@@ -1000,7 +1199,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                   <th className="w-28 px-3 py-3">Tgl Surat</th>
                   <th className="min-w-[150px] px-3 py-3">Pengirim / Tujuan</th>
                   <th className="min-w-[200px] px-3 py-3">Perihal &amp; Keterangan</th>
-                  <th className="w-44 px-3 py-3">Arsip Berkas</th>
+                  <th className="w-60 px-3 py-3">Tampilan Berkas Surat</th>
                   <th className="no-print w-28 px-3 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -1053,35 +1252,12 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                           )}
                         </td>
                         <td className="px-3 py-3">
-                          <div className="space-y-1.5">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                              <span>Tersimpan di Aplikasi</span>
-                            </span>
-                            {letter.fileName && (
-                              <p className="max-w-[170px] truncate text-[11px] text-slate-500" title={letter.fileName}>
-                                {letter.fileName}
-                              </p>
-                            )}
-                            <div className="no-print flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setViewingLetter(letter)}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-navy-200 bg-navy-50 px-2 text-[11px] font-semibold text-navy-900 transition-colors hover:bg-navy-100"
-                              >
-                                <Eye className="h-3 w-3 shrink-0" />
-                                <span>Lihat</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDownloadAttachedOrPdf(letter)}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-navy-900"
-                              >
-                                <Download className="h-3 w-3 shrink-0" />
-                                <span>{letter.fileDataUrl ? 'Unduh' : 'PDF'}</span>
-                              </button>
-                            </div>
-                          </div>
+                          <LetterAttachmentCell
+                            letter={letter}
+                            onView={() => setViewingLetter(letter)}
+                            onDownload={() => handleDownloadAttachedOrPdf(letter)}
+                            onAttachFile={() => openEditModal(letter)}
+                          />
                         </td>
                         <td className="no-print px-3 py-2.5 text-right">
                           <div className="inline-flex items-center gap-1">
@@ -1210,7 +1386,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.webp"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0] || null;
@@ -1556,24 +1732,172 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                 )}
               </div>
 
-              {/* Document Preview Stage */}
+              {/* Mode Toggle + Document Preview Stage */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('attachment')}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                      viewMode === 'attachment'
+                        ? 'bg-navy-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-navy-900'
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Tampilan File Surat</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('archive_sheet')}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                      viewMode === 'archive_sheet'
+                        ? 'bg-navy-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-navy-900'
+                    }`}
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>Lembar Arsip</span>
+                  </button>
+                </div>
+
+                {viewMode === 'attachment' &&
+                  Boolean(viewingLetter.fileDataUrl) &&
+                  (isImageLetterAttachment(viewingLetter) || pdfPreviewPages.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setZoomed((prev) => !prev)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      {zoomed ? (
+                        <>
+                          <ZoomOut className="h-3.5 w-3.5" />
+                          <span>Sesuaikan Layar</span>
+                        </>
+                      ) : (
+                        <>
+                          <ZoomIn className="h-3.5 w-3.5" />
+                          <span>Perbesar Dokumen</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+              </div>
+
               <div className="rounded-xl border border-slate-200 bg-slate-100 p-4">
-                {viewingLetter.fileDataUrl &&
-                (viewingLetter.fileMimeType.startsWith('image/') ||
-                  viewingLetter.fileDataUrl.startsWith('data:image/')) ? (
-                  <div className="flex justify-center">
-                    <img
-                      src={viewingLetter.fileDataUrl}
-                      alt={viewingLetter.fileName || viewingLetter.subject}
-                      className="max-h-[60vh] w-auto rounded-lg border border-slate-200 bg-white object-contain shadow-sm"
-                    />
-                  </div>
-                ) : viewingBlobUrl ? (
-                  <iframe
-                    src={viewingBlobUrl}
-                    title={viewingLetter.fileName || viewingLetter.subject}
-                    className="h-[60vh] w-full rounded-lg border border-slate-200 bg-white"
-                  />
+                {viewMode === 'attachment' ? (
+                  !viewingLetter.fileDataUrl ? (
+                    <div className="mx-auto max-w-lg rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
+                      <AlertCircle className="mx-auto h-9 w-9 text-amber-600" />
+                      <h4 className="mt-2.5 text-sm font-bold text-amber-950">
+                        File Surat Asli Belum Tersimpan
+                      </h4>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                        Arsip ini baru menyimpan keterangan surat. Silakan unggah/lampirkan file surat (PDF, foto/scan surat, Word, atau Excel) agar isi surat tampil langsung di sini.
+                      </p>
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = viewingLetter;
+                            setViewingLetter(null);
+                            openEditModal(target);
+                          }}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white hover:bg-navy-800"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>Lampirkan File Surat</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('archive_sheet')}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/50"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>Lihat Lembar Arsip</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : isImageLetterAttachment(viewingLetter) ? (
+                    <div className="overflow-auto rounded-lg bg-slate-200/70 p-2 text-center">
+                      <img
+                        src={viewingLetter.fileDataUrl}
+                        alt={viewingLetter.fileName || viewingLetter.subject}
+                        className={`mx-auto rounded-lg border border-slate-300 bg-white object-contain shadow-sm transition-all ${
+                          zoomed ? 'w-[140%] max-w-none' : 'max-h-[62vh] w-auto max-w-full'
+                        }`}
+                      />
+                    </div>
+                  ) : isPdfLetterAttachment(viewingLetter) ? (
+                    pdfPreviewLoading ? (
+                      <div className="flex flex-col items-center justify-center py-12 text-slate-600">
+                        <Loader2 className="h-7 w-7 animate-spin text-navy-800" />
+                        <p className="mt-2.5 text-xs font-semibold">
+                          Memuat tampilan halaman surat PDF...
+                        </p>
+                      </div>
+                    ) : pdfPreviewPages.length > 0 ? (
+                      <div className="space-y-4 overflow-auto">
+                        {pdfPreviewPages.map((pageUrl, pageIdx) => (
+                          <div key={pageIdx} className="space-y-1.5 text-center">
+                            <div className="inline-block rounded-full bg-slate-200 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              Halaman {pageIdx + 1} dari {pdfPreviewTotalPages || pdfPreviewPages.length}
+                            </div>
+                            <img
+                              src={pageUrl}
+                              alt={`Halaman ${pageIdx + 1} - ${viewingLetter.subject}`}
+                              className={`mx-auto rounded-lg border border-slate-300 bg-white shadow-sm ${
+                                zoomed ? 'w-[135%] max-w-none' : 'w-full max-w-2xl'
+                              }`}
+                            />
+                          </div>
+                        ))}
+                        {pdfPreviewTotalPages > pdfPreviewPages.length && (
+                          <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-center text-[11px] text-sky-900">
+                            Menampilkan {pdfPreviewPages.length} dari {pdfPreviewTotalPages} halaman. Klik{' '}
+                            <strong>Unduh File Asli</strong> di bawah untuk membuka seluruh halaman.
+                          </p>
+                        )}
+                      </div>
+                    ) : viewingBlobUrl ? (
+                      <iframe
+                        src={viewingBlobUrl}
+                        title={viewingLetter.fileName || viewingLetter.subject}
+                        className="h-[62vh] w-full rounded-lg border border-slate-200 bg-white"
+                      />
+                    ) : (
+                      <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-5 text-center">
+                        <FileText className="mx-auto h-8 w-8 text-navy-700" />
+                        <p className="mt-2 text-xs text-slate-700">
+                          File PDF ({viewingLetter.fileName}) tersimpan di aplikasi. Silakan unduh untuk membuka.
+                        </p>
+                      </div>
+                    )
+                  ) : extractedDocPreviewText ? (
+                    <div className="mx-auto max-w-2xl rounded-lg border border-slate-300 bg-white p-6 shadow-sm">
+                      <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2 text-xs text-slate-500">
+                        <span className="font-semibold text-navy-900">
+                          Isi Dokumen: {viewingLetter.fileName}
+                        </span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                          Pratinjau Teks
+                        </span>
+                      </div>
+                      <pre className="max-h-[54vh] overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-800">
+                        {extractedDocPreviewText}
+                      </pre>
+                    </div>
+                  ) : (
+                    <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center">
+                      <FileText className="mx-auto h-8 w-8 text-navy-700" />
+                      <p className="mt-2 text-xs font-semibold text-slate-800">
+                        {viewingLetter.fileName || viewingLetter.subject}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        Berkas lampiran tersimpan di aplikasi. Klik <strong>Unduh File Asli</strong> di bawah untuk membukanya.
+                      </p>
+                    </div>
+                  )
                 ) : (
                   /* Official Formatted Archive Sheet Preview */
                   <div className="mx-auto max-w-2xl rounded-lg border border-slate-300 bg-white p-6 text-slate-900 shadow-sm">
@@ -1622,13 +1946,6 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                         <dd className="col-span-2 font-mono text-[11px]">{viewingLetter.fileName || '-'}</dd>
                       </div>
                     </dl>
-
-                    {viewingLetter.fileDataUrl && (
-                      <p className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
-                        Berkas lampiran asli ({viewingLetter.fileName}) tersimpan di aplikasi. Klik{' '}
-                        <strong>Unduh File Asli</strong> di bawah untuk membukanya di perangkat Anda.
-                      </p>
-                    )}
                   </div>
                 )}
               </div>
