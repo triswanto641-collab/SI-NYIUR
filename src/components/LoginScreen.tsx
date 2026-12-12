@@ -329,10 +329,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-navy-900 sm:text-2xl [text-wrap:balance]">
                 Masuk ke Aplikasi SI-NYIUR
               </h2>
-              <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
-                Kepala Sekolah, Guru, dan Admin Sekolah dapat masuk menggunakan akun Google atau
-                akun <span className="font-mono font-medium text-slate-800">belajar.id</span>{' '}
-                masing-masing untuk langsung mengakses Aplikasi SI-NYIUR secara otomatis.
+              <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
+                Kepala Sekolah, Guru, Admin Sekolah dapat masuk otomatis menggunakan akun yang sudah
+                terdaftar.
               </p>
             </div>
 
@@ -369,9 +368,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </p>
             </div>
 
-            <div className="mt-5 flex items-center justify-center gap-1.5 border-t border-slate-100 pt-4 text-center text-xs text-slate-500">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-              <span>Data tersimpan aman di cloud &amp; tetap dapat diakses saat offline.</span>
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              <div className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50 px-3.5 py-2 text-center text-xs font-medium text-slate-600">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span>Data tersimpan aman di cloud</span>
+              </div>
+              <p className="mt-3 text-center text-[11px] font-medium tabular-nums tracking-wide text-slate-500">
+                © 2026 SI-NYIUR
+              </p>
             </div>
           </div>
         </main>
