@@ -94,13 +94,49 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function extractErrorText(error: unknown): string {
+  if (error instanceof Error) {
+    const extra = error as { code?: unknown; details?: unknown; hint?: unknown };
+    const parts = [
+      error.message,
+      typeof extra.code === 'string' ? extra.code : '',
+      typeof extra.details === 'string' ? extra.details : '',
+      typeof extra.hint === 'string' ? extra.hint : '',
+    ].filter(Boolean);
+    return parts.join(' ').trim() || error.name || 'Error';
+  }
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object') {
+    const obj = error as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof obj.code === 'string' && obj.code.trim()) parts.push(obj.code.trim());
+    if (typeof obj.message === 'string' && obj.message.trim()) parts.push(obj.message.trim());
+    if (typeof obj.error === 'string' && obj.error.trim()) {
+      parts.push(obj.error.trim());
+    } else if (obj.error && typeof obj.error === 'object') {
+      const nested = extractErrorText(obj.error);
+      if (nested) parts.push(nested);
+    }
+    if (typeof obj.details === 'string' && obj.details.trim()) parts.push(obj.details.trim());
+    if (typeof obj.hint === 'string' && obj.hint.trim()) parts.push(obj.hint.trim());
+    if (typeof obj.statusText === 'string' && obj.statusText.trim()) parts.push(obj.statusText.trim());
+    if (parts.length > 0) return parts.join(' ');
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return 'Unknown object error';
+    }
+  }
+  return String(error ?? '');
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: extractErrorText(error),
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -121,25 +157,30 @@ export function handleFirestoreError(
 }
 
 export function isTransientFirestoreOfflineError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code || '';
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  const code = String((error as { code?: unknown } | null)?.code || '').toLowerCase();
+  const msg = extractErrorText(error).toLowerCase();
   return (
     code === 'unavailable' ||
+    code === 'aborted' ||
+    code === 'deadline-exceeded' ||
     msg.includes('client is offline') ||
     msg.includes('unavailable') ||
     msg.includes("backend didn't respond") ||
     msg.includes('failed to fetch') ||
     msg.includes('fetch failed') ||
     msg.includes('networkerror') ||
+    msg.includes('network-request-failed') ||
+    msg.includes('network request failed') ||
     msg.includes('load failed')
   );
 }
 
 export function isFirestoreQuotaExceededError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code || '';
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  const code = String((error as { code?: unknown } | null)?.code || '').toLowerCase();
+  const msg = extractErrorText(error).toLowerCase();
   return (
     code === 'resource-exhausted' ||
+    code === 'resource_exhausted' ||
     msg.includes('quota limit exceeded') ||
     msg.includes('quota exceeded') ||
     msg.includes('free daily read units') ||
@@ -166,7 +207,7 @@ export async function testConnection(): Promise<void> {
       console.warn('Kuota harian Firestore penuh; aplikasi berjalan menggunakan cache lokal.');
       return;
     }
-    const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    const msg = extractErrorText(error).toLowerCase();
     if (msg.includes('the client is offline') || msg.includes('unavailable')) {
       if (!hasValidConfig) {
         console.error('Please check your Firebase configuration.');

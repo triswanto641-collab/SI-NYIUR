@@ -30,7 +30,6 @@ export default defineConfig(() => {
           'assets/aistudio/Didik.In_f5146a0c.png',
           'assets/aistudio/Gemini_Generated_Image_8jror08jror08jro_fca0fa24.jpeg',
           'assets/aistudio/11111111111111_2b5757cb.png',
-          'assets/aistudio/WhatsApp_Image_2026-11-06_at_10.44.17_e048538d.jpeg',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',

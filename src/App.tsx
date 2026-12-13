@@ -264,7 +264,17 @@ export default function App() {
   const [activeClass, setActiveClass] = useState<ClassName>(CLASS_LIST[0]);
   const [activeSarprasRoom, setActiveSarprasRoom] = useState<SarprasRoom>(SARPRAS_ROOMS[0]);
   const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [visitedTabs, setVisitedTabs] = useState<Set<AppTab>>(() => new Set<AppTab>(['home']));
   const [activeCustomMenuId, setActiveCustomMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
   const [dataMasterOpen, setDataMasterOpen] = useState(false);
   const [administrasiSekolahOpen, setAdministrasiSekolahOpen] = useState(false);
   const [administrasiKelasOpen, setAdministrasiKelasOpen] = useState(false);
@@ -458,6 +468,7 @@ export default function App() {
         setAllStudents([]);
         setAllAttendanceRecords([]);
         setCustomHolidays([]);
+        setVisitedTabs(new Set<AppTab>(['home']));
         setAuthVerificationLoading(false);
         setAuthReady(true);
       };
@@ -801,15 +812,15 @@ export default function App() {
         }
       },
       onError: (error) => {
-        handleListenerErrorRef.current(error, OperationType.GET, 'school_settings/main', true);
+        handleListenerErrorRef.current(error, OperationType.GET, 'school_settings/main', false);
       },
     });
 
     const unsubTeachers = subscribeFirestoreQuery({
       collectionName: 'homeroom_teachers',
-      q: query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID), limit(100)),
+      q: query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID), limit(200)),
       schoolId: SCHOOL_ID,
-      limitCount: 100,
+      limitCount: 200,
       onNext: (snap) => {
         const nextMap: Partial<Record<ClassName, HomeroomTeacher>> = {};
         const nextSet = new Set<ClassName>();
@@ -830,23 +841,24 @@ export default function App() {
         setExistingTeacherClasses(nextSet);
       },
       onError: (error) => {
-        handleListenerErrorRef.current(error, OperationType.LIST, 'homeroom_teachers', true);
+        handleListenerErrorRef.current(error, OperationType.LIST, 'homeroom_teachers', false);
       },
     });
 
     const unsubStudents = subscribeFirestoreQuery({
       collectionName: 'students',
-      q: query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      q: query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1500,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: Student[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
+          const cls = normalizeClassLabel(String(d.className || ''));
           list.push({
             id: docSnap.id,
             schoolId: d.schoolId,
-            className: d.className as ClassName,
+            className: cls || (String(d.className || '') as ClassName),
             nis: String(d.nis || ''),
             nisn: String(d.nisn || ''),
             name: String(d.name || ''),
@@ -858,7 +870,7 @@ export default function App() {
         setAllStudents(list);
       },
       onError: (error) => {
-        handleListenerErrorRef.current(error, OperationType.LIST, 'students', true);
+        handleListenerErrorRef.current(error, OperationType.LIST, 'students', false);
       },
     });
 
@@ -872,26 +884,27 @@ export default function App() {
   // Tab-Scoped Listener: Attendance Records (only when viewing absensi/jurnal/rapor/settings)
   useEffect(() => {
     const needAttendance =
-      activeTab === 'daily' ||
-      activeTab === 'recap' ||
-      activeTab === 'jurnalku' ||
-      activeTab === 'raporku' ||
-      activeTab === 'settings';
+      visitedTabs.has('daily') ||
+      visitedTabs.has('recap') ||
+      visitedTabs.has('jurnalku') ||
+      visitedTabs.has('raporku') ||
+      visitedTabs.has('settings');
     if (!authReady || !firebaseUser || !needAttendance) return;
 
     const unsubAttendance = subscribeFirestoreQuery({
       collectionName: 'attendance',
-      q: query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
+      q: query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID), limit(10000)),
       schoolId: SCHOOL_ID,
-      limitCount: 5000,
+      limitCount: 10000,
       onNext: (snap) => {
         const list: AttendanceRecord[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
+          const cls = normalizeClassLabel(String(d.className || ''));
           list.push({
             id: docSnap.id,
             schoolId: d.schoolId,
-            className: d.className as ClassName,
+            className: cls || (String(d.className || '') as ClassName),
             date: d.date,
             monthKey: d.monthKey,
             studentId: d.studentId,
@@ -907,7 +920,7 @@ export default function App() {
     });
 
     return () => unsubAttendance();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Subscribe to Core Lightweight App Config, Holidays, Custom Menus & Announcements
   useEffect(() => {
@@ -915,9 +928,9 @@ export default function App() {
 
     const unsubHolidays = subscribeFirestoreQuery({
       collectionName: 'holidays',
-      q: query(collection(db, 'holidays'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      q: query(collection(db, 'holidays'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       schoolId: SCHOOL_ID,
-      limitCount: 300,
+      limitCount: 500,
       onNext: (snap) => {
         const list: HolidayItem[] = [];
         snap.forEach((docSnap) => {
@@ -934,7 +947,7 @@ export default function App() {
         setCustomHolidays(list);
       },
       onError: (error) => {
-        handleListenerErrorRef.current(error, OperationType.LIST, 'holidays', true);
+        handleListenerErrorRef.current(error, OperationType.LIST, 'holidays', false);
       },
     });
 
@@ -1205,13 +1218,13 @@ export default function App() {
 
   // Tab-Scoped Listener: Student Cases
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'cases') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('cases')) return;
 
     const unsubStudentCases = subscribeFirestoreQuery({
       collectionName: 'student_cases',
-      q: query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      q: query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 500,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: StudentCase[] = [];
         snap.forEach((docSnap) => {
@@ -1249,7 +1262,7 @@ export default function App() {
     });
 
     return () => unsubStudentCases();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Core Boot Listener: Model 8355 Student Biodata (used on HomeView stats and student forms)
   useEffect(() => {
@@ -1257,9 +1270,9 @@ export default function App() {
 
     const unsubModel8355 = subscribeFirestoreQuery({
       collectionName: 'model_8355',
-      q: query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      q: query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1500,
+      limitCount: 5000,
       onNext: (snap) => {
         const nextMap: Record<string, Model8355Entry> = {};
         snap.forEach((docSnap) => {
@@ -1291,13 +1304,13 @@ export default function App() {
 
   // Tab-Scoped Listener: Lesson Schedules
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'schedules') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('schedules')) return;
 
     const unsubLessonSchedules = subscribeFirestoreQuery({
       collectionName: 'lesson_schedules',
-      q: query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      q: query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 500,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: LessonScheduleItem[] = [];
         snap.forEach((docSnap) => {
@@ -1346,17 +1359,17 @@ export default function App() {
     });
 
     return () => unsubLessonSchedules();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: Sarpras Assets
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'sarpras') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('sarpras')) return;
 
     const unsubSarprasAssets = subscribeFirestoreQuery({
       collectionName: 'sarpras_assets',
-      q: query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
+      q: query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID), limit(2000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1000,
+      limitCount: 2000,
       onNext: (snap) => {
         const list: SarprasAssetItem[] = [];
         snap.forEach((docSnap) => {
@@ -1397,17 +1410,17 @@ export default function App() {
     });
 
     return () => unsubSarprasAssets();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: School Letters (heavy base64 attachments)
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'letters') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('letters')) return;
 
     const unsubSchoolLetters = subscribeFirestoreQuery({
       collectionName: 'school_letters',
-      q: query(collection(db, 'school_letters'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      q: query(collection(db, 'school_letters'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 300,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: SchoolLetter[] = [];
         snap.forEach((docSnap) => {
@@ -1454,17 +1467,17 @@ export default function App() {
     });
 
     return () => unsubSchoolLetters();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: School Documentations (heavy compressed media thumbnails)
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'documentation') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('documentation')) return;
 
     const unsubSchoolDocumentations = subscribeFirestoreQuery({
       collectionName: 'school_documentations',
-      q: query(collection(db, 'school_documentations'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      q: query(collection(db, 'school_documentations'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 300,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: SchoolDocumentation[] = [];
         snap.forEach((docSnap) => {
@@ -1512,7 +1525,7 @@ export default function App() {
     });
 
     return () => unsubSchoolDocumentations();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Core Boot Listener: PTK / Teachers Directory (needed for role, NIP, and homeroom resolution)
   useEffect(() => {
@@ -1520,9 +1533,9 @@ export default function App() {
 
     const unsubSchoolTeachers = subscribeFirestoreQuery({
       collectionName: 'teachers',
-      q: query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+      q: query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       schoolId: SCHOOL_ID,
-      limitCount: 200,
+      limitCount: 500,
       onNext: (snap) => {
         const list: TeacherItem[] = [];
         snap.forEach((docSnap) => {
@@ -1558,13 +1571,13 @@ export default function App() {
 
   // Tab-Scoped Listener: Promotion Records (Master Students tab only)
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'master-students') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('master-students')) return;
 
     const unsubPromotionRecords = subscribeFirestoreQuery({
       collectionName: 'promotion_records',
-      q: query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      q: query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1500,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: PromotionRecord[] = [];
         snap.forEach((docSnap) => {
@@ -1617,21 +1630,21 @@ export default function App() {
     });
 
     return () => unsubPromotionRecords();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
-  // Tab-Scoped Listener: Library Books (only when Library tab is active)
+  // Tab-Scoped Listener: Library Books (only when Library tab is visited)
   useEffect(() => {
-    const isLib =
-      activeTab === 'library-books' ||
-      activeTab === 'library-circulation' ||
-      activeTab === 'library-assets';
-    if (!authReady || !firebaseUser || !isLib) return;
+    const hasVisitedLib =
+      visitedTabs.has('library-books') ||
+      visitedTabs.has('library-circulation') ||
+      visitedTabs.has('library-assets');
+    if (!authReady || !firebaseUser || !hasVisitedLib) return;
 
     const unsubLibraryBooks = subscribeFirestoreQuery({
       collectionName: 'library_books',
-      q: query(collection(db, 'library_books'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      q: query(collection(db, 'library_books'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1500,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: LibraryBookItem[] = [];
         snap.forEach((docSnap) => {
@@ -1669,17 +1682,17 @@ export default function App() {
     });
 
     return () => unsubLibraryBooks();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: ModulKu Archives (heavy markdown & JSON payloads)
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'modulku') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('modulku')) return;
 
     const unsubModulArchives = subscribeFirestoreQuery({
       collectionName: 'modul_archives',
-      q: query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      q: query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 300,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: ModulArchiveItem[] = [];
         snap.forEach((docSnap) => {
@@ -1718,22 +1731,22 @@ export default function App() {
     });
 
     return () => unsubModulArchives();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: RaporKu TP Configs (shared by RaporKu, NilaiKu, JurnalKu, KisiSoal)
   useEffect(() => {
     const needTpConfigs =
-      activeTab === 'raporku' ||
-      activeTab === 'nilaiku' ||
-      activeTab === 'jurnalku' ||
-      activeTab === 'kisisoal';
+      visitedTabs.has('raporku') ||
+      visitedTabs.has('nilaiku') ||
+      visitedTabs.has('jurnalku') ||
+      visitedTabs.has('kisisoal');
     if (!authReady || !firebaseUser || !needTpConfigs) return;
 
     const unsubRaporTpConfigs = subscribeFirestoreQuery({
       collectionName: 'raporku_tp_configs',
-      q: query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      q: query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID), limit(2000)),
       schoolId: SCHOOL_ID,
-      limitCount: 500,
+      limitCount: 2000,
       onNext: (snap) => {
         const list: RaporTpConfig[] = [];
         snap.forEach((docSnap) => {
@@ -1786,17 +1799,17 @@ export default function App() {
     });
 
     return () => unsubRaporTpConfigs();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
-  // Tab-Scoped Listeners: RaporKu & Kokurikuler (only when RaporKu tab is active)
+  // Tab-Scoped Listeners: RaporKu & Kokurikuler (once RaporKu tab is visited)
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'raporku') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('raporku')) return;
 
     const unsubRaporGrades = subscribeFirestoreQuery({
       collectionName: 'raporku_grades',
-      q: query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
+      q: query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID), limit(10000)),
       schoolId: SCHOOL_ID,
-      limitCount: 2500,
+      limitCount: 10000,
       onNext: (snap) => {
         const list: RaporGradeRecord[] = [];
         snap.forEach((docSnap) => {
@@ -1842,9 +1855,9 @@ export default function App() {
 
     const unsubRaporSupplements = subscribeFirestoreQuery({
       collectionName: 'raporku_kelengkapan',
-      q: query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
+      q: query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1000,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: RaporStudentSupplement[] = [];
         snap.forEach((docSnap) => {
@@ -1897,9 +1910,9 @@ export default function App() {
 
     const unsubKokurikulerActivities = subscribeFirestoreQuery({
       collectionName: 'kokurikuler_activities',
-      q: query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+      q: query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       schoolId: SCHOOL_ID,
-      limitCount: 200,
+      limitCount: 500,
       onNext: (snap) => {
         const list: KokurikulerActivity[] = [];
         snap.forEach((docSnap) => {
@@ -1928,9 +1941,9 @@ export default function App() {
 
     const unsubKokurikulerRecords = subscribeFirestoreQuery({
       collectionName: 'kokurikuler_records',
-      q: query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      q: query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1500,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: KokurikulerStudentRecord[] = [];
         snap.forEach((docSnap) => {
@@ -2013,9 +2026,9 @@ export default function App() {
 
     const unsubKokurikulerClassConfigs = subscribeFirestoreQuery({
       collectionName: 'kokurikuler_class_configs',
-      q: query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+      q: query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
       schoolId: SCHOOL_ID,
-      limitCount: 200,
+      limitCount: 1000,
       onNext: (snap) => {
         const list: KokurikulerClassConfig[] = [];
         snap.forEach((docSnap) => {
@@ -2062,17 +2075,17 @@ export default function App() {
       unsubKokurikulerRecords();
       unsubKokurikulerClassConfigs();
     };
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: JurnalKu Teaching Journals
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'jurnalku') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('jurnalku')) return;
 
     const unsubTeachingJournals = subscribeFirestoreQuery({
       collectionName: 'teaching_journals',
-      q: query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
+      q: query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1000,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: TeachingJournalEntry[] = [];
         snap.forEach((docSnap) => {
@@ -2113,17 +2126,17 @@ export default function App() {
     });
 
     return () => unsubTeachingJournals();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: KisiSoal Question Packets
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'kisisoal') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('kisisoal')) return;
 
     const unsubKisiSoal = subscribeFirestoreQuery({
       collectionName: 'kisi_soal',
-      q: query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      q: query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 300,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: KisiSoalPacket[] = [];
         snap.forEach((docSnap) => {
@@ -2201,17 +2214,17 @@ export default function App() {
     });
 
     return () => unsubKisiSoal();
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listeners: NilaiKu Configs & Grades
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'nilaiku') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('nilaiku')) return;
 
     const unsubNilaiKuConfigs = subscribeFirestoreQuery({
       collectionName: 'nilaiku_configs',
-      q: query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      q: query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID), limit(2000)),
       schoolId: SCHOOL_ID,
-      limitCount: 500,
+      limitCount: 2000,
       onNext: (snap) => {
         const list: NilaiKuConfig[] = [];
         snap.forEach((docSnap) => {
@@ -2320,9 +2333,9 @@ export default function App() {
 
     const unsubNilaiKuGrades = subscribeFirestoreQuery({
       collectionName: 'nilaiku_grades',
-      q: query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
+      q: query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID), limit(10000)),
       schoolId: SCHOOL_ID,
-      limitCount: 2500,
+      limitCount: 10000,
       onNext: (snap) => {
         const list: NilaiKuGradeRecord[] = [];
         snap.forEach((docSnap) => {
@@ -2408,7 +2421,7 @@ export default function App() {
       unsubNilaiKuConfigs();
       unsubNilaiKuGrades();
     };
-  }, [authReady, firebaseUser, activeTab]);
+  }, [authReady, firebaseUser, visitedTabs]);
 
   // Subscribe to Teacher Accounts & Special Staff Roles (All Admins see full list)
   useEffect(() => {
@@ -2421,7 +2434,7 @@ export default function App() {
     const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
 
     const accountsQuery = hasAdminRole
-      ? query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID), limit(200))
+      ? query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID), limit(500))
       : query(collection(db, 'teacher_accounts'), where('email', '==', userEmailLower), limit(20));
 
     const unsubTeacherAccounts = userEmailLower
@@ -2429,7 +2442,7 @@ export default function App() {
           collectionName: 'teacher_accounts',
           q: accountsQuery,
           schoolId: hasAdminRole ? SCHOOL_ID : null,
-          limitCount: hasAdminRole ? 200 : 20,
+          limitCount: hasAdminRole ? 500 : 20,
           filterFn: hasAdminRole
             ? undefined
             : (d) => String(d.email || '').trim().toLowerCase() === userEmailLower,
@@ -2542,7 +2555,7 @@ export default function App() {
 
   // Tab-Scoped Listener: Registered Google Users (Admin in Settings tab only)
   useEffect(() => {
-    if (!authReady || !firebaseUser || activeTab !== 'settings') return;
+    if (!authReady || !firebaseUser || !visitedTabs.has('settings')) return;
     const isBootAdmin = Boolean(
       firebaseUser.emailVerified &&
         (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
@@ -2552,9 +2565,9 @@ export default function App() {
 
     const unsubRegisteredUsers = subscribeFirestoreQuery({
       collectionName: 'users',
-      q: query(collection(db, 'users'), limit(300)),
+      q: query(collection(db, 'users'), limit(1000)),
       schoolId: null,
-      limitCount: 300,
+      limitCount: 1000,
       onNext: (snap) => {
         const list: UserProfile[] = [];
         snap.forEach((docSnap) => {
@@ -2575,7 +2588,7 @@ export default function App() {
     });
 
     return () => unsubRegisteredUsers();
-  }, [authReady, firebaseUser, userProfile?.role, activeTab]);
+  }, [authReady, firebaseUser, userProfile?.role, visitedTabs]);
 
   const recapMonthKey = `${recapYear}-${String(recapMonth).padStart(2, '0')}`;
 
@@ -2754,10 +2767,10 @@ export default function App() {
     });
   }, [authReady, firebaseUser, isAdminUser, teacherAccounts, teachersList, settings, staffRoles]);
 
-  const isLibraryTabActive =
-    activeTab === 'library-circulation' ||
-    activeTab === 'library-books' ||
-    activeTab === 'library-assets';
+  const hasVisitedLibraryTab =
+    visitedTabs.has('library-circulation') ||
+    visitedTabs.has('library-books') ||
+    visitedTabs.has('library-assets');
 
   // Tab & Role-Guarded Listener: Library Loans (Admin, Kepala Sekolah, Pustakawan)
   useEffect(() => {
@@ -2765,13 +2778,13 @@ export default function App() {
       setLibraryLoans([]);
       return;
     }
-    if (!isLibraryTabActive) return;
+    if (!hasVisitedLibraryTab) return;
 
     const unsubLibraryLoans = subscribeFirestoreQuery({
       collectionName: 'library_loans',
-      q: query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      q: query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       schoolId: SCHOOL_ID,
-      limitCount: 1500,
+      limitCount: 5000,
       onNext: (snap) => {
         const list: LibraryLoanItem[] = [];
         snap.forEach((docSnap) => {
@@ -2814,7 +2827,7 @@ export default function App() {
     });
 
     return () => unsubLibraryLoans();
-  }, [authReady, firebaseUser, canAccessCirculation, isLibraryTabActive]);
+  }, [authReady, firebaseUser, canAccessCirculation, hasVisitedLibraryTab]);
 
   // Tab & Role-Guarded Listener: Library Non-Book Assets (Admin, Pustakawan)
   useEffect(() => {
@@ -2822,13 +2835,13 @@ export default function App() {
       setLibraryAssets([]);
       return;
     }
-    if (!isLibraryTabActive) return;
+    if (!hasVisitedLibraryTab) return;
 
     const unsubLibraryAssets = subscribeFirestoreQuery({
       collectionName: 'library_assets',
-      q: query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      q: query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       schoolId: SCHOOL_ID,
-      limitCount: 500,
+      limitCount: 1500,
       onNext: (snap) => {
         const list: LibraryAssetItem[] = [];
         snap.forEach((docSnap) => {
@@ -2864,7 +2877,7 @@ export default function App() {
     });
 
     return () => unsubLibraryAssets();
-  }, [authReady, firebaseUser, canManageLibrary, isLibraryTabActive]);
+  }, [authReady, firebaseUser, canManageLibrary, hasVisitedLibraryTab]);
 
   const teacherRestrictedClass = useMemo<ClassName | ''>(() => {
     if (!firebaseUser || isAdminUser) return '';

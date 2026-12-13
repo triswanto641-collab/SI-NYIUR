@@ -102,12 +102,14 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
   const subjectOptions = useMemo(() => {
     const baseSubjects = getBaseSubjectsForFase(activeFase);
     const configuredSeni = new Set<string>();
+    const matchesTpScope = (cfg: RaporTpConfig) =>
+      cfg.academicYear === academicYear &&
+      cfg.semester === semester &&
+      (cfg.tingkat === activeTingkat || (!cfg.tingkat && cfg.fase === activeFase));
 
     tpConfigs.forEach((cfg) => {
       if (
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        cfg.tingkat === activeTingkat &&
+        matchesTpScope(cfg) &&
         (cfg.baseSubject === 'Seni' ||
           (SENI_BRANCH_OPTIONS as readonly string[]).includes(cfg.subjectName))
       ) {
@@ -149,11 +151,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
     });
 
     tpConfigs.forEach((cfg) => {
-      if (
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        cfg.tingkat === activeTingkat
-      ) {
+      if (matchesTpScope(cfg)) {
         pushUnique(cfg.subjectName);
       }
     });
@@ -177,13 +175,23 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
       if (
         cfg.academicYear === academicYear &&
         cfg.semester === semester &&
+        !cfg.tingkat &&
+        cfg.fase === activeFase
+      ) {
+        map[cfg.subjectName] = cfg.kkm;
+      }
+    });
+    tpConfigs.forEach((cfg) => {
+      if (
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
         cfg.tingkat === activeTingkat
       ) {
         map[cfg.subjectName] = cfg.kkm;
       }
     });
     return map;
-  }, [tpConfigs, academicYear, semester, activeTingkat]);
+  }, [tpConfigs, academicYear, semester, activeTingkat, activeFase]);
 
   const gradeRecordByStudentAndSubject = useMemo(() => {
     const map: Record<string, Record<string, RaporGradeRecord>> = {};
@@ -360,13 +368,22 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
           let desc = existing?.description || '';
 
           if (!desc) {
-            const cfg = tpConfigs.find(
-              (c) =>
-                c.academicYear === academicYear &&
-                c.semester === semester &&
-                c.tingkat === activeTingkat &&
-                c.subjectName === subj
-            );
+            const cfg =
+              tpConfigs.find(
+                (c) =>
+                  c.academicYear === academicYear &&
+                  c.semester === semester &&
+                  c.tingkat === activeTingkat &&
+                  c.subjectName === subj
+              ) ||
+              tpConfigs.find(
+                (c) =>
+                  c.academicYear === academicYear &&
+                  c.semester === semester &&
+                  !c.tingkat &&
+                  c.fase === activeFase &&
+                  c.subjectName === subj
+              );
             if (cfg && cfg.tpItems.length > 0) {
               const kkm = cfg.kkm ?? 75;
               const isAboveKkm = importedScore >= kkm;

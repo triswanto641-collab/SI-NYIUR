@@ -259,7 +259,14 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           nextDrafts[stu.id] = prev[stu.id];
           return;
         }
-        const existing = savedByStudentId[stu.id];
+        const expectedDocId = buildRaporGradeDocId(
+          academicYear,
+          semester,
+          activeClass,
+          selectedSubject,
+          stu.id
+        );
+        const existing = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
         if (existing) {
           nextDrafts[stu.id] = {
             score: String(existing.score),
@@ -273,7 +280,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
       });
       return nextDrafts;
     });
-  }, [students, savedByStudentId, activeClass, selectedSubject, academicYear, semester]);
+  }, [students, savedByStudentId, savedByDocId, activeClass, selectedSubject, academicYear, semester]);
 
   const tpTextById = useMemo(() => {
     const map = new Map<string, string>();

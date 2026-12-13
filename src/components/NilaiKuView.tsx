@@ -203,12 +203,15 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
   const subjectOptions = useMemo(() => {
     const baseSubjects = getBaseSubjectsForFase(activeFase);
 
+    const matchesTpScope = (cfg: RaporTpConfig) =>
+      cfg.academicYear === academicYear &&
+      cfg.semester === semester &&
+      (cfg.tingkat === activeTingkat || (!cfg.tingkat && cfg.fase === activeFase));
+
     const configuredSeni = new Set<string>();
     tpConfigs.forEach((cfg) => {
       if (
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        cfg.tingkat === activeTingkat &&
+        matchesTpScope(cfg) &&
         (cfg.baseSubject === 'Seni' ||
           (SENI_BRANCH_OPTIONS as readonly string[]).includes(cfg.subjectName))
       ) {
@@ -249,11 +252,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     });
 
     tpConfigs.forEach((cfg) => {
-      if (
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        cfg.tingkat === activeTingkat
-      ) {
+      if (matchesTpScope(cfg)) {
         pushUnique(cfg.subjectName);
       }
     });
@@ -306,8 +305,16 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
           cfg.semester === semester &&
           cfg.tingkat === activeTingkat &&
           cfg.subjectName === activeSubject
+      ) ||
+      tpConfigs.find(
+        (cfg) =>
+          cfg.academicYear === academicYear &&
+          cfg.semester === semester &&
+          !cfg.tingkat &&
+          cfg.fase === activeFase &&
+          cfg.subjectName === activeSubject
       ),
-    [tpConfigs, academicYear, semester, activeTingkat, activeSubject]
+    [tpConfigs, academicYear, semester, activeTingkat, activeFase, activeSubject]
   );
   const kkm = activeTpConfig?.kkm ?? 75;
 

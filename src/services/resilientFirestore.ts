@@ -29,6 +29,7 @@ import {
   getCachedCollectionEntries,
   getCachedDocPayload,
   hasCachedDoc,
+  isDocDeletedInSession,
   isSupabaseConfigured,
   isSupabasePermissionError,
   listBackupCollection,
@@ -39,6 +40,7 @@ import {
   upsertBackupBatch,
   upsertBackupRecord,
   type BackupDeleteItem,
+  type BackupDocumentEntry,
   type BackupUpsertItem,
 } from './supabaseBackup';
 
@@ -186,25 +188,159 @@ function createNotFoundUpdateError(): Error {
   });
 }
 
+function extractEntryTimestampMs(data: Record<string, unknown> | null | undefined): number {
+  if (!data || typeof data !== 'object') return 0;
+  const tsVal = data.updatedAt as { toMillis?: () => number; __tsMs?: number } | undefined;
+  if (tsVal && typeof tsVal.toMillis === 'function') {
+    try {
+      const ms = tsVal.toMillis();
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    } catch {
+      // Ignore
+    }
+  }
+  if (tsVal && typeof tsVal.__tsMs === 'number' && Number.isFinite(tsVal.__tsMs)) {
+    return tsVal.__tsMs;
+  }
+  if (typeof data.updatedAtMs === 'number' && Number.isFinite(data.updatedAtMs)) {
+    return data.updatedAtMs;
+  }
+  const crVal = data.createdAt as { toMillis?: () => number; __tsMs?: number } | undefined;
+  if (crVal && typeof crVal.toMillis === 'function') {
+    try {
+      const ms = crVal.toMillis();
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    } catch {
+      // Ignore
+    }
+  }
+  if (crVal && typeof crVal.__tsMs === 'number' && Number.isFinite(crVal.__tsMs)) {
+    return crVal.__tsMs;
+  }
+  if (typeof data.createdAtMs === 'number' && Number.isFinite(data.createdAtMs)) {
+    return data.createdAtMs;
+  }
+  return 0;
+}
+
+function mergeCollectionEntries(params: {
+  collectionName: string;
+  primary: BackupDocumentEntry[];
+  secondary: BackupDocumentEntry[];
+  filterFn?: (data: Record<string, any>, id: string) => boolean;
+}): {
+  merged: BackupDocumentEntry[];
+  secondaryOnly: BackupDocumentEntry[];
+} {
+  const { collectionName, primary, secondary, filterFn } = params;
+  const byId = new Map<string, { entry: BackupDocumentEntry; fromSecondary: boolean }>();
+
+  primary.forEach((entry) => {
+    if (!entry.id || isDocDeletedInSession(collectionName, entry.id)) return;
+    if (filterFn && !filterFn(entry.data, entry.id)) return;
+    byId.set(entry.id, { entry, fromSecondary: false });
+  });
+
+  const secondaryOnly: BackupDocumentEntry[] = [];
+
+  secondary.forEach((entry) => {
+    if (!entry.id || isDocDeletedInSession(collectionName, entry.id)) return;
+    if (filterFn && !filterFn(entry.data, entry.id)) return;
+    const existing = byId.get(entry.id);
+    if (!existing) {
+      byId.set(entry.id, { entry, fromSecondary: true });
+      secondaryOnly.push(entry);
+      return;
+    }
+    const existingMs = extractEntryTimestampMs(existing.entry.data);
+    const incomingMs = extractEntryTimestampMs(entry.data);
+    if (incomingMs > existingMs) {
+      byId.set(entry.id, { entry, fromSecondary: true });
+      secondaryOnly.push(entry);
+    }
+  });
+
+  return {
+    merged: Array.from(byId.values()).map((item) => item.entry),
+    secondaryOnly,
+  };
+}
+
+async function readLocalCachedEntries(params: {
+  q: Query<DocumentData>;
+  collectionName: string;
+  schoolId?: string | null;
+  filterFn?: (data: Record<string, any>, id: string) => boolean;
+}): Promise<{
+  entries: BackupDocumentEntry[];
+  indexedDbAvailable: boolean;
+}> {
+  const { q, collectionName, schoolId = SCHOOL_ID, filterFn } = params;
+  const cachedSnap = await getDocsFromCache(q).catch(() => null);
+  const indexedDbEntries: BackupDocumentEntry[] = [];
+  if (cachedSnap) {
+    cachedSnap.forEach((d) => {
+      if (isDocDeletedInSession(collectionName, d.id)) return;
+      const data = d.data() as Record<string, any>;
+      if (filterFn && !filterFn(data, d.id)) return;
+      seedDocCache(collectionName, d.id, data, false);
+      indexedDbEntries.push({ id: d.id, data });
+    });
+  }
+
+  const memEntries = getCachedCollectionEntries(
+    collectionName,
+    schoolId === null ? null : schoolId
+  ).filter((e) => !isDocDeletedInSession(collectionName, e.id) && (!filterFn || filterFn(e.data, e.id)));
+
+  const { merged } = mergeCollectionEntries({
+    collectionName,
+    primary: memEntries,
+    secondary: indexedDbEntries,
+    filterFn,
+  });
+
+  return {
+    entries: merged,
+    indexedDbAvailable: Boolean(cachedSnap),
+  };
+}
+
 async function readDocFromSupabaseOrCache(
   ref: DocumentReference<DocumentData>,
   originalError?: unknown
 ): Promise<ResilientDocSnapshot<Record<string, any>>> {
   const { collectionName, docId } = extractRefLocation(ref);
 
+  if (isDocDeletedInSession(collectionName, docId)) {
+    return makeDocSnapshot(collectionName, docId, null, true);
+  }
+
   if (isSupabaseConfigured()) {
     try {
       const entry = await getBackupDoc({ collectionName, docId });
+      const cached = await getDocFromCache(ref).catch(() => null);
+      const mem = getCachedDocPayload(collectionName, docId);
+      const localData = cached && cached.exists() ? (cached.data() as Record<string, any>) : mem;
+
+      if (entry && localData) {
+        const entryMs = extractEntryTimestampMs(entry.data);
+        const localMs = extractEntryTimestampMs(localData);
+        if (localMs > entryMs) {
+          seedDocCache(collectionName, docId, localData, false);
+          queueAutoBackupSnapshot([{ collectionName, docId, data: localData }]);
+          return makeDocSnapshot(collectionName, docId, localData, true);
+        }
+        return makeDocSnapshot(collectionName, docId, entry.data, false);
+      }
+
       if (entry) {
         return makeDocSnapshot(collectionName, docId, entry.data, false);
       }
-      // Check IndexedDB cache if Supabase did not yet have this doc backed up
-      const cached = await getDocFromCache(ref).catch(() => null);
-      if (cached && cached.exists()) {
-        const d = cached.data() as Record<string, any>;
-        seedDocCache(collectionName, docId, d, false);
-        queueAutoBackupSnapshot([{ collectionName, docId, data: d }]);
-        return makeDocSnapshot(collectionName, docId, d, true);
+      if (localData) {
+        seedDocCache(collectionName, docId, localData, false);
+        queueAutoBackupSnapshot([{ collectionName, docId, data: localData }]);
+        return makeDocSnapshot(collectionName, docId, localData, true);
       }
       return makeDocSnapshot(collectionName, docId, null, false);
     } catch (supErr) {
@@ -227,12 +363,17 @@ async function readDocFromSupabaseOrCache(
 
   const cached = await getDocFromCache(ref).catch(() => null);
   if (cached) {
-    return makeDocSnapshot(
-      collectionName,
-      docId,
-      cached.exists() ? (cached.data() as Record<string, any>) : null,
-      true
-    );
+    if (cached.exists()) {
+      const d = cached.data() as Record<string, any>;
+      seedDocCache(collectionName, docId, d, false);
+      return makeDocSnapshot(collectionName, docId, d, true);
+    }
+    const mem = getCachedDocPayload(collectionName, docId);
+    return makeDocSnapshot(collectionName, docId, mem, true);
+  }
+  const mem = getCachedDocPayload(collectionName, docId);
+  if (mem) {
+    return makeDocSnapshot(collectionName, docId, mem, true);
   }
   if (originalError) throw originalError;
   return makeDocSnapshot(collectionName, docId, null, true);
@@ -254,65 +395,50 @@ async function readQueryFromSupabaseOrCache(
 
   if (isSupabaseConfigured()) {
     try {
-      const entries = await listBackupCollection({
+      const [supEntries, localResult] = await Promise.all([
+        listBackupCollection({
+          collectionName,
+          schoolId: schoolId === null ? null : schoolId,
+          limitCount,
+        }),
+        readLocalCachedEntries({ q, collectionName, schoolId, filterFn }),
+      ]);
+
+      const filteredSup = filterFn
+        ? supEntries.filter((e) => filterFn(e.data, e.id))
+        : supEntries;
+
+      const { merged, secondaryOnly } = mergeCollectionEntries({
         collectionName,
-        schoolId: schoolId === null ? null : schoolId,
-        limitCount,
+        primary: filteredSup,
+        secondary: localResult.entries,
+        filterFn,
       });
-      const filtered = filterFn ? entries.filter((e) => filterFn(e.data, e.id)) : entries;
 
-      if (filtered.length > 0) {
-        return makeQuerySnapshot(collectionName, filtered, false);
-      }
-
-      // If backup_records is currently empty for this collection, preserve any local Firestore IndexedDB cache and backfill Supabase
-      const cachedSnap = await getDocsFromCache(q).catch(() => null);
-      if (cachedSnap && !cachedSnap.empty) {
-        const cachedEntries = cachedSnap.docs.map((d) => {
-          const data = d.data() as Record<string, any>;
-          seedDocCache(collectionName, d.id, data, false);
-          return { id: d.id, data };
-        });
+      if (secondaryOnly.length > 0) {
         queueAutoBackupSnapshot(
-          cachedEntries.map((e) => ({
+          secondaryOnly.map((e) => ({
             collectionName,
             docId: e.id,
             data: e.data,
             schoolId: schoolId === null ? undefined : schoolId,
           }))
         );
-        return makeQuerySnapshot(collectionName, cachedEntries, true);
       }
 
-      return makeQuerySnapshot(collectionName, [], false);
+      return makeQuerySnapshot(collectionName, merged, false);
     } catch (supErr) {
-      const cachedSnap = await getDocsFromCache(q).catch(() => null);
-      if (cachedSnap) {
-        const cachedEntries = cachedSnap.docs.map((d) => ({
-          id: d.id,
-          data: d.data() as Record<string, any>,
-        }));
-        return makeQuerySnapshot(collectionName, cachedEntries, true);
-      }
-      const memEntries = getCachedCollectionEntries(
-        collectionName,
-        schoolId === null ? null : schoolId
-      );
-      const filteredMem = filterFn ? memEntries.filter((e) => filterFn(e.data, e.id)) : memEntries;
-      if (filteredMem.length > 0) {
-        return makeQuerySnapshot(collectionName, filteredMem, true);
+      const localResult = await readLocalCachedEntries({ q, collectionName, schoolId, filterFn });
+      if (localResult.entries.length > 0 || localResult.indexedDbAvailable) {
+        return makeQuerySnapshot(collectionName, localResult.entries, true);
       }
       throw originalError || supErr;
     }
   }
 
-  const cachedSnap = await getDocsFromCache(q).catch(() => null);
-  if (cachedSnap) {
-    const cachedEntries = cachedSnap.docs.map((d) => ({
-      id: d.id,
-      data: d.data() as Record<string, any>,
-    }));
-    return makeQuerySnapshot(collectionName, cachedEntries, true);
+  const localResult = await readLocalCachedEntries({ q, collectionName, schoolId, filterFn });
+  if (localResult.entries.length > 0 || localResult.indexedDbAvailable) {
+    return makeQuerySnapshot(collectionName, localResult.entries, true);
   }
   if (originalError) throw originalError;
   return makeQuerySnapshot(collectionName, [], true);
@@ -595,7 +721,7 @@ async function commitQueuedOpsToSupabase(ops: QueuedBatchOp[]): Promise<void> {
 }
 
 function syncQueuedOpsInBackground(ops: QueuedBatchOp[]): void {
-  if (ops.length === 0 || !isSupabaseConfigured()) return;
+  if (ops.length === 0) return;
 
   const upserts: BackupUpsertItem[] = [];
   const deletes: BackupDeleteItem[] = [];
@@ -615,6 +741,8 @@ function syncQueuedOpsInBackground(ops: QueuedBatchOp[]): void {
       });
     }
   }
+
+  if (!isSupabaseConfigured()) return;
 
   queueBackgroundBackupSync('batch', async () => {
     if (upserts.length > 0) {
@@ -837,12 +965,39 @@ export function subscribeFirestoreDoc(params: {
   let unsubCol: (() => void) | null = null;
   let unsubFallbackFlag: (() => void) | null = null;
 
+  const deliverLocalDocFallback = async (): Promise<boolean> => {
+    if (disposed || isDocDeletedInSession(collectionName, docId)) return false;
+    const cached = await getDocFromCache(ref).catch(() => null);
+    if (disposed) return false;
+    if (cached && cached.exists()) {
+      const d = cached.data() as Record<string, any>;
+      seedDocCache(collectionName, docId, d, false);
+      deliveredNonEmpty = true;
+      onNext(makeDocSnapshot(collectionName, docId, d, true));
+      return true;
+    }
+    const mem = getCachedDocPayload(collectionName, docId);
+    if (mem) {
+      deliveredNonEmpty = true;
+      onNext(makeDocSnapshot(collectionName, docId, mem, true));
+      return true;
+    }
+    return false;
+  };
+
   const refreshFromSupabase = async (originalError?: unknown) => {
     if (disposed || !isSupabaseConfigured()) return;
     try {
       const entry = await getBackupDoc({ collectionName, docId });
       if (disposed) return;
-      if (entry) {
+      if (entry && !isDocDeletedInSession(collectionName, docId)) {
+        const localMem = getCachedDocPayload(collectionName, docId);
+        if (localMem && extractEntryTimestampMs(localMem) > extractEntryTimestampMs(entry.data)) {
+          deliveredNonEmpty = true;
+          queueAutoBackupSnapshot([{ collectionName, docId, data: localMem }]);
+          onNext(makeDocSnapshot(collectionName, docId, localMem, true));
+          return;
+        }
         deliveredNonEmpty = true;
         onNext(makeDocSnapshot(collectionName, docId, entry.data, false));
         return;
@@ -860,7 +1015,6 @@ export function subscribeFirestoreDoc(params: {
         }
         onNext(makeDocSnapshot(collectionName, docId, null, false));
       } else {
-        // Check if doc was explicitly removed in fallback mode (not in cache either)
         const mem = getCachedDocPayload(collectionName, docId);
         if (!mem) {
           onNext(makeDocSnapshot(collectionName, docId, null, false));
@@ -869,21 +1023,7 @@ export function subscribeFirestoreDoc(params: {
     } catch (supErr) {
       if (disposed) return;
       if (!deliveredNonEmpty) {
-        const cached = await getDocFromCache(ref).catch(() => null);
-        if (disposed) return;
-        if (cached && cached.exists()) {
-          const d = cached.data() as Record<string, any>;
-          seedDocCache(collectionName, docId, d, false);
-          deliveredNonEmpty = true;
-          onNext(makeDocSnapshot(collectionName, docId, d, true));
-          return;
-        }
-        const mem = getCachedDocPayload(collectionName, docId);
-        if (mem) {
-          deliveredNonEmpty = true;
-          onNext(makeDocSnapshot(collectionName, docId, mem, true));
-          return;
-        }
+        if (await deliverLocalDocFallback()) return;
         if (
           supabaseFallbackActive ||
           isFirestoreQuotaExceededError(originalError) ||
@@ -937,6 +1077,14 @@ export function subscribeFirestoreDoc(params: {
           switchToSupabase(error);
           return;
         }
+        if (isFirestoreQuotaExceededError(error) || isTransientFirestoreOfflineError(error)) {
+          void deliverLocalDocFallback().finally(() => {
+            if (!disposed) {
+              onError?.(error);
+            }
+          });
+          return;
+        }
         onError?.(error);
       }
     );
@@ -970,71 +1118,68 @@ export function subscribeFirestoreQuery(params: {
   } = params;
   let disposed = false;
   let usingSupabaseStream = false;
+  let hasDeliveredFirestoreSnapshot = false;
   let hasDeliveredNonEmptyCache = false;
   let hasCompletedFallbackWrite = false;
   let unsubFs: (() => void) | null = null;
   let unsubCol: (() => void) | null = null;
   let unsubFallbackFlag: (() => void) | null = null;
 
+  const deliverLocalQueryFallback = async (onlyIfNoLiveSnapshot: boolean): Promise<boolean> => {
+    if (disposed) return false;
+    if (onlyIfNoLiveSnapshot && hasDeliveredFirestoreSnapshot) return false;
+    const localResult = await readLocalCachedEntries({ q, collectionName, schoolId, filterFn });
+    if (disposed) return false;
+    if (onlyIfNoLiveSnapshot && hasDeliveredFirestoreSnapshot) return false;
+    if (localResult.entries.length > 0) {
+      hasDeliveredNonEmptyCache = true;
+      onNext(makeQuerySnapshot(collectionName, localResult.entries, true));
+      return true;
+    }
+    return false;
+  };
+
   const refreshFromSupabase = async (fromLocalMutation: boolean, originalError?: unknown) => {
     if (disposed || !isSupabaseConfigured()) return;
     if (fromLocalMutation) hasCompletedFallbackWrite = true;
 
     try {
-      const entries = await listBackupCollection({
-        collectionName,
-        schoolId: schoolId === null ? null : schoolId,
-        limitCount,
-      });
+      const [supEntries, localResult] = await Promise.all([
+        listBackupCollection({
+          collectionName,
+          schoolId: schoolId === null ? null : schoolId,
+          limitCount,
+        }),
+        readLocalCachedEntries({ q, collectionName, schoolId, filterFn }),
+      ]);
       if (disposed) return;
-      const filtered = filterFn ? entries.filter((e) => filterFn(e.data, e.id)) : entries;
 
-      if (filtered.length > 0) {
-        hasDeliveredNonEmptyCache = true;
-        onNext(makeQuerySnapshot(collectionName, filtered, false));
-        return;
+      const filteredSup = filterFn
+        ? supEntries.filter((e) => filterFn(e.data, e.id))
+        : supEntries;
+
+      const { merged, secondaryOnly } = mergeCollectionEntries({
+        collectionName,
+        primary: filteredSup,
+        secondary: localResult.entries,
+        filterFn,
+      });
+
+      if (!fromLocalMutation && secondaryOnly.length > 0) {
+        queueAutoBackupSnapshot(
+          secondaryOnly.map((e) => ({
+            collectionName,
+            docId: e.id,
+            data: e.data,
+            schoolId: schoolId === null ? undefined : schoolId,
+          }))
+        );
       }
 
-      if (!fromLocalMutation) {
-        // Supabase backup_records is currently empty for this collection: preserve local IndexedDB/memory cache and backfill Supabase!
-        const cachedSnap = await getDocsFromCache(q).catch(() => null);
-        if (disposed) return;
-        if (cachedSnap && !cachedSnap.empty) {
-          const cachedEntries = cachedSnap.docs.map((d) => {
-            const data = d.data() as Record<string, any>;
-            seedDocCache(collectionName, d.id, data, false);
-            return { id: d.id, data };
-          });
-          queueAutoBackupSnapshot(
-            cachedEntries.map((e) => ({
-              collectionName,
-              docId: e.id,
-              data: e.data,
-              schoolId: schoolId === null ? undefined : schoolId,
-            }))
-          );
-          hasDeliveredNonEmptyCache = true;
-          onNext(makeQuerySnapshot(collectionName, cachedEntries, true));
-          return;
-        }
-        const memEntries = getCachedCollectionEntries(
-          collectionName,
-          schoolId === null ? null : schoolId
-        );
-        const filteredMem = filterFn ? memEntries.filter((e) => filterFn(e.data, e.id)) : memEntries;
-        if (filteredMem.length > 0) {
-          queueAutoBackupSnapshot(
-            filteredMem.map((e) => ({
-              collectionName,
-              docId: e.id,
-              data: e.data,
-              schoolId: schoolId === null ? undefined : schoolId,
-            }))
-          );
-          hasDeliveredNonEmptyCache = true;
-          onNext(makeQuerySnapshot(collectionName, filteredMem, true));
-          return;
-        }
+      if (merged.length > 0) {
+        hasDeliveredNonEmptyCache = true;
+        onNext(makeQuerySnapshot(collectionName, merged, false));
+        return;
       }
 
       if (hasCompletedFallbackWrite || !hasDeliveredNonEmptyCache) {
@@ -1043,28 +1188,7 @@ export function subscribeFirestoreQuery(params: {
     } catch (supErr) {
       if (disposed) return;
       if (!hasDeliveredNonEmptyCache) {
-        const cachedSnap = await getDocsFromCache(q).catch(() => null);
-        if (disposed) return;
-        if (cachedSnap && !cachedSnap.empty) {
-          const cachedEntries = cachedSnap.docs.map((d) => {
-            const data = d.data() as Record<string, any>;
-            seedDocCache(collectionName, d.id, data, false);
-            return { id: d.id, data };
-          });
-          hasDeliveredNonEmptyCache = true;
-          onNext(makeQuerySnapshot(collectionName, cachedEntries, true));
-          return;
-        }
-        const memEntries = getCachedCollectionEntries(
-          collectionName,
-          schoolId === null ? null : schoolId
-        );
-        const filteredMem = filterFn ? memEntries.filter((e) => filterFn(e.data, e.id)) : memEntries;
-        if (filteredMem.length > 0) {
-          hasDeliveredNonEmptyCache = true;
-          onNext(makeQuerySnapshot(collectionName, filteredMem, true));
-          return;
-        }
+        if (await deliverLocalQueryFallback(false)) return;
         if (
           supabaseFallbackActive ||
           isFirestoreQuotaExceededError(originalError) ||
@@ -1099,10 +1223,27 @@ export function subscribeFirestoreQuery(params: {
   if (supabaseFallbackActive && isSupabaseConfigured()) {
     switchToSupabase();
   } else {
+    // Hydrate immediately from memory/IndexedDB cache if Firestore takes time or fails on mount
+    void deliverLocalQueryFallback(true);
+
     unsubFs = onSnapshot(
       q,
       (snap) => {
         if (disposed || usingSupabaseStream) return;
+        hasDeliveredFirestoreSnapshot = true;
+
+        if (snap.empty && snap.metadata?.fromCache) {
+          const memEntries = getCachedCollectionEntries(
+            collectionName,
+            schoolId === null ? null : schoolId
+          ).filter((e) => !isDocDeletedInSession(collectionName, e.id) && (!filterFn || filterFn(e.data, e.id)));
+          if (memEntries.length > 0) {
+            hasDeliveredNonEmptyCache = true;
+            onNext(makeQuerySnapshot(collectionName, memEntries, true));
+            return;
+          }
+        }
+
         if (!snap.empty) {
           hasDeliveredNonEmptyCache = true;
         }
@@ -1127,6 +1268,14 @@ export function subscribeFirestoreQuery(params: {
         if (isFirestoreQuotaExceededError(error) && isSupabaseConfigured()) {
           activateSupabaseFallback(collectionName);
           switchToSupabase(error);
+          return;
+        }
+        if (isFirestoreQuotaExceededError(error) || isTransientFirestoreOfflineError(error)) {
+          void deliverLocalQueryFallback(false).finally(() => {
+            if (!disposed) {
+              onError?.(error);
+            }
+          });
           return;
         }
         onError?.(error);

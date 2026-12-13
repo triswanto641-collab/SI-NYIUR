@@ -54,7 +54,6 @@ export const DEVELOPER_APP_SINYIUR_LOGO_URL =
   '/assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg';
 export const DEVELOPER_APP_DIDIKIN_LOGO_URL =
   '/assets/aistudio/Didik.In_f5146a0c.png';
-export const SCHOOL_VISION_IMAGE_URL = '/assets/aistudio/WhatsApp_Image_2026-11-06_at_10.44.17_e048538d.jpeg';
 export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
@@ -1671,12 +1670,15 @@ export function resolveSubjectsForClassAndSemester(params: {
   const tingkat = getTingkatFromClassName(params.className, fase);
   const baseSubjects = getBaseSubjectsForFase(fase);
 
+  const matchesConfigScope = (cfg: RaporTpConfig) =>
+    cfg.academicYear === params.academicYear &&
+    cfg.semester === params.semester &&
+    (cfg.tingkat === tingkat || (!cfg.tingkat && cfg.fase === fase));
+
   const configuredSeni = new Set<string>();
   (params.tpConfigs || []).forEach((cfg) => {
     if (
-      cfg.academicYear === params.academicYear &&
-      cfg.semester === params.semester &&
-      cfg.tingkat === tingkat &&
+      matchesConfigScope(cfg) &&
       (cfg.baseSubject === 'Seni' ||
         (SENI_BRANCH_OPTIONS as readonly string[]).includes(cfg.subjectName))
     ) {
@@ -1707,11 +1709,7 @@ export function resolveSubjectsForClassAndSemester(params: {
   });
 
   (params.tpConfigs || []).forEach((cfg) => {
-    if (
-      cfg.academicYear === params.academicYear &&
-      cfg.semester === params.semester &&
-      cfg.tingkat === tingkat
-    ) {
+    if (matchesConfigScope(cfg)) {
       pushUnique(cfg.subjectName);
     }
   });

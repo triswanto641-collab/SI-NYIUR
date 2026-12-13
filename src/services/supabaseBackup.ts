@@ -27,6 +27,7 @@ let supabasePermissionDeniedReason: string | null = null;
 const permissionListeners = new Set<(reason: string | null) => void>();
 
 const docCache = new Map<string, Record<string, unknown>>();
+const deletedDocKeys = new Set<string>();
 const syncedDocSignatures = new Map<string, string>();
 const pendingAutoBackup = new Map<string, BackupUpsertItem>();
 let autoBackupFlushTimer: number | null = null;
@@ -306,6 +307,7 @@ export function seedDocCache(
   merge: boolean = false
 ): Record<string, unknown> {
   const key = makeBackupRowId(collectionName, docId);
+  deletedDocKeys.delete(key);
   const serialized = serializeDocPayloadForSupabase(data);
   if (merge) {
     const prev = docCache.get(key) || {};
@@ -318,7 +320,13 @@ export function seedDocCache(
 }
 
 export function removeDocFromCache(collectionName: string, docId: string): void {
-  docCache.delete(makeBackupRowId(collectionName, docId));
+  const key = makeBackupRowId(collectionName, docId);
+  docCache.delete(key);
+  deletedDocKeys.add(key);
+}
+
+export function isDocDeletedInSession(collectionName: string, docId: string): boolean {
+  return deletedDocKeys.has(makeBackupRowId(collectionName, docId));
 }
 
 export function getCachedDocPayload(
@@ -587,6 +595,7 @@ export async function upsertBackupRecord(params: {
     finalPayload = serializedInput;
   }
 
+  deletedDocKeys.delete(cacheKey);
   docCache.set(cacheKey, finalPayload);
 
   if (supabasePermissionDeniedReason) {
@@ -659,6 +668,7 @@ export async function upsertBackupBatch(items: BackupUpsertItem[]): Promise<void
       finalPayload = serializedInput;
     }
 
+    deletedDocKeys.delete(cacheKey);
     docCache.set(cacheKey, finalPayload);
 
     const resolvedSchoolId =

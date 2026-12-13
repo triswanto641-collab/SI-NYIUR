@@ -1,8 +1,21 @@
+function extractPlainObjectErrorText(err: unknown): string {
+  if (!err || typeof err !== 'object') return '';
+  const obj = err as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof obj.code === 'string' && obj.code.trim()) parts.push(obj.code.trim());
+  if (typeof obj.message === 'string' && obj.message.trim()) parts.push(obj.message.trim());
+  if (typeof obj.error === 'string' && obj.error.trim()) parts.push(obj.error.trim());
+  else if (obj.error && typeof obj.error === 'object') {
+    const nested = extractPlainObjectErrorText(obj.error);
+    if (nested) parts.push(nested);
+  }
+  if (typeof obj.details === 'string' && obj.details.trim()) parts.push(obj.details.trim());
+  if (typeof obj.hint === 'string' && obj.hint.trim()) parts.push(obj.hint.trim());
+  return parts.join(' ').trim();
+}
+
 export function formatAppErrorMessage(err: unknown, fallback: string): string {
-  const objMsg =
-    err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string'
-      ? String((err as { message: string }).message)
-      : '';
+  const objMsg = extractPlainObjectErrorText(err);
   const rawMsg =
     err instanceof Error
       ? err.message

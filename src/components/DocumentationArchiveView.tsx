@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   createSchoolDocumentationInFirestore,
+  deleteSchoolDocumentationFileInFirestore,
   deleteSchoolDocumentationInFirestore,
   fetchDocumentationFilesFromFirestore,
   updateSchoolDocumentationInFirestore,
@@ -39,8 +40,11 @@ import {
 import {
   calcCompressionSavingsPercent,
   formatFileSize,
+  MAX_DOCUMENTATION_PHOTOS,
+  MAX_DOCUMENTATION_TOTAL_FILES,
   processDocumentationFiles,
 } from '../utils/documentationCompression';
+import { formatAppErrorMessage } from '../utils/errorFormatter';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
 import { useToast } from './Toast';
 
@@ -118,6 +122,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   const [detailFiles, setDetailFiles] = useState<DocumentationFileItem[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
   // Edit Metadata Modal State
   const [editingDoc, setEditingDoc] = useState<SchoolDocumentation | null>(null);
@@ -150,6 +155,14 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
       }
     };
   }, [pdfPreviewItem]);
+
+  useEffect(() => {
+    if (!detailDoc) return;
+    const fresh = documentations.find((d) => d.id === detailDoc.id);
+    if (fresh) {
+      setDetailDoc(fresh);
+    }
+  }, [documentations, detailDoc?.id]);
 
   const availableYears = useMemo(() => {
     const years = new Set<string>();
@@ -249,10 +262,12 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
       const { accepted, errors } = await processDocumentationFiles(
         incomingFiles,
         formState.files.length,
-        20,
+        MAX_DOCUMENTATION_TOTAL_FILES,
         (processed, total) => {
           setCompressProgressText(`Mengompresi ${processed}/${total} file...`);
-        }
+        },
+        formStats.photoCount,
+        MAX_DOCUMENTATION_PHOTOS
       );
       if (accepted.length > 0) {
         setFormState((prev) => ({
@@ -516,7 +531,103 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                 showToast(`Arsip "${item.title}" berhasil dihapus.`, 'success');
               } catch (err) {
                 console.error(err);
-                showToast('Gagal menghapus arsip dokumentasi.', 'error');
+                showToast(
+                  formatAppErrorMessage(err, 'Gagal menghapus arsip dokumentasi.'),
+                  'error'
+                );
+              }
+            })();
+          },
+        },
+      ],
+    });
+  };
+
+  const handleConfirmDeleteSingleFile = (file: DocumentationFileItem) => {
+    if (!detailDoc || deletingFileId) return;
+    const activeDoc = detailDoc;
+    const isLastFile = detailFiles.length <= 1;
+    const isPhoto = file.fileKind === 'image';
+
+    setConfirmState({
+      open: true,
+      title: isLastFile
+        ? 'Hapus Lampiran Terakhir & Arsip?'
+        : isPhoto
+        ? 'Hapus Foto Permanen?'
+        : 'Hapus Dokumen PDF Permanen?',
+      message: isLastFile ? (
+        <p>
+          File <strong>{file.fileName}</strong> adalah satu-satunya lampiran tersisa pada kegiatan{' '}
+          <strong>{activeDoc.title}</strong>. Menghapus file ini juga akan menghapus arsip kegiatan
+          tersebut secara permanen dari penyimpanan.
+        </p>
+      ) : (
+        <p>
+          {isPhoto ? 'Foto' : 'Dokumen PDF'} <strong>{file.fileName}</strong> akan dihapus permanen
+          dari penyimpanan. Lampiran lainnya pada kegiatan ini tetap tersimpan.
+        </p>
+      ),
+      buttons: [
+        { label: 'Batal', variant: 'secondary' },
+        {
+          label: 'Hapus Permanen',
+          variant: 'danger',
+          onClick: () => {
+            void (async () => {
+              setDeletingFileId(file.id);
+              const remainingFiles = detailFiles.filter((f) => f.id !== file.id);
+              try {
+                const result = await deleteSchoolDocumentationFileInFirestore({
+                  documentation: activeDoc,
+                  fileToDelete: file,
+                  remainingFiles,
+                  uid,
+                });
+
+                if (result.deletedDocumentation) {
+                  setFilesCache((prev) => {
+                    const next = { ...prev };
+                    delete next[activeDoc.id];
+                    return next;
+                  });
+                  handleCloseDetail();
+                  showToast(
+                    'Lampiran terakhir dan arsip kegiatan berhasil dihapus permanen.',
+                    'success'
+                  );
+                } else {
+                  setFilesCache((prev) => ({
+                    ...prev,
+                    [activeDoc.id]: remainingFiles,
+                  }));
+                  setDetailFiles(remainingFiles);
+                  if (result.updatedDoc) {
+                    setDetailDoc((prev) =>
+                      prev && prev.id === activeDoc.id ? { ...prev, ...result.updatedDoc } : prev
+                    );
+                  }
+                  const nextPhotos = remainingFiles.filter((f) => f.fileKind === 'image');
+                  setLightboxIndex((prevIdx) => {
+                    if (prevIdx === null) return null;
+                    if (nextPhotos.length === 0) return null;
+                    return Math.min(prevIdx, nextPhotos.length - 1);
+                  });
+                  showToast(
+                    isPhoto
+                      ? 'Foto berhasil dihapus permanen dari penyimpanan.'
+                      : 'Dokumen PDF berhasil dihapus permanen dari penyimpanan.',
+                    'success'
+                  );
+                }
+              } catch (err) {
+                console.error(err);
+                showToast(
+                  formatAppErrorMessage(err, 'Gagal menghapus file dari penyimpanan.'),
+                  'error'
+                );
+              } finally {
+                setDeletingFileId(null);
               }
             })();
           },
@@ -721,7 +832,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                   Unggah Foto &amp; Dokumen PDF <span className="text-rose-600">*</span>
                 </label>
                 <span className="text-[11px] text-slate-500">
-                  Maksimal 20 file per kegiatan · Foto otomatis dikompresi · PDF maks 680 KB/file
+                  Maksimal {MAX_DOCUMENTATION_PHOTOS} foto per kegiatan · Foto otomatis dikompresi · PDF maks 680 KB/file
                 </span>
               </div>
 
@@ -791,7 +902,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                       </span>
                       <span className="text-slate-300">·</span>
                       <span>
-                        {formStats.photoCount} Foto, {formStats.pdfCount} PDF
+                        {formStats.photoCount}/{MAX_DOCUMENTATION_PHOTOS} Foto, {formStats.pdfCount} PDF
                       </span>
                       <span className="text-slate-300">·</span>
                       <span>
@@ -1402,14 +1513,31 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                                   {formatFileSize(photo.compressedSizeBytes)}
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => triggerSingleFileDownload(photo)}
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-navy-900"
-                                aria-label={`Unduh ${photo.fileName}`}
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => triggerSingleFileDownload(photo)}
+                                  className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-navy-900"
+                                  aria-label={`Unduh ${photo.fileName}`}
+                                  title="Unduh foto"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingFileId === photo.id}
+                                  onClick={() => handleConfirmDeleteSingleFile(photo)}
+                                  className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                                  aria-label={`Hapus permanen ${photo.fileName}`}
+                                  title="Hapus foto permanen"
+                                >
+                                  {deletingFileId === photo.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         ))}
@@ -1664,6 +1792,19 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
               {detailPhotos[lightboxIndex].fileName} ({lightboxIndex + 1} / {detailPhotos.length})
             </p>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={deletingFileId === detailPhotos[lightboxIndex].id}
+                onClick={() => handleConfirmDeleteSingleFile(detailPhotos[lightboxIndex])}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600/85 px-3 text-xs font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
+              >
+                {deletingFileId === detailPhotos[lightboxIndex].id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                <span>Hapus Foto</span>
+              </button>
               <button
                 type="button"
                 onClick={() => triggerSingleFileDownload(detailPhotos[lightboxIndex])}

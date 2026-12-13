@@ -220,23 +220,35 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     }));
   };
 
+  const activeFase = useMemo(() => getFaseFromClassName(activeClass), [activeClass]);
   const activeTingkat = useMemo(
-    () => getTingkatFromClassName(activeClass, getFaseFromClassName(activeClass)),
-    [activeClass]
+    () => getTingkatFromClassName(activeClass, activeFase),
+    [activeClass, activeFase]
   );
 
   const defaultKktp = useMemo(() => {
-    const classConfigs = tpConfigs.filter(
+    const exactConfigs = tpConfigs.filter(
       (cfg) =>
         cfg.academicYear === academicYear &&
         cfg.semester === semester &&
         cfg.tingkat === activeTingkat &&
         Number.isFinite(cfg.kkm)
     );
+    const classConfigs =
+      exactConfigs.length > 0
+        ? exactConfigs
+        : tpConfigs.filter(
+            (cfg) =>
+              cfg.academicYear === academicYear &&
+              cfg.semester === semester &&
+              !cfg.tingkat &&
+              cfg.fase === activeFase &&
+              Number.isFinite(cfg.kkm)
+          );
     if (classConfigs.length === 0) return 75;
     const sum = classConfigs.reduce((acc, cfg) => acc + Number(cfg.kkm || 75), 0);
     return Math.round(sum / classConfigs.length);
-  }, [tpConfigs, academicYear, semester, activeTingkat]);
+  }, [tpConfigs, academicYear, semester, activeTingkat, activeFase]);
 
   const totalHariEfektifSemester = useMemo(() => {
     const yearsMatch = academicYear.match(/(\d{4})\D+(\d{4})/);

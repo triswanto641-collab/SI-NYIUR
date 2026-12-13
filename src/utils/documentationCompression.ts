@@ -5,6 +5,9 @@ const TARGET_FULL_IMAGE_DATA_URL_CHARS = 220000;
 const MAX_COVER_THUMBNAIL_CHARS = 55000;
 const MAX_PDF_DATA_URL_CHARS = 920000;
 
+export const MAX_DOCUMENTATION_PHOTOS = 3;
+export const MAX_DOCUMENTATION_TOTAL_FILES = 20;
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
@@ -144,6 +147,25 @@ export async function compressDocumentationImage(file: File): Promise<{
   };
 }
 
+export async function createCoverThumbnailFromDataUrl(imageDataUrl: string): Promise<string> {
+  if (!imageDataUrl) return '';
+  try {
+    const img = await loadImageElement(imageDataUrl);
+    let thumbnailDataUrl = renderScaledJpeg(
+      img,
+      380,
+      [0.68, 0.5],
+      MAX_COVER_THUMBNAIL_CHARS
+    );
+    if (thumbnailDataUrl.length > MAX_COVER_THUMBNAIL_CHARS) {
+      thumbnailDataUrl = renderScaledJpeg(img, 260, [0.54, 0.4], MAX_COVER_THUMBNAIL_CHARS);
+    }
+    return thumbnailDataUrl.length <= MAX_COVER_THUMBNAIL_CHARS ? thumbnailDataUrl : '';
+  } catch {
+    return '';
+  }
+}
+
 function isImageFile(file: File): boolean {
   if (file.type.startsWith('image/')) return true;
   return /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name);
@@ -167,41 +189,59 @@ function yieldToMainThread(): Promise<void> {
 export async function processDocumentationFiles(
   fileList: FileList | File[],
   existingCount = 0,
-  maxTotalFiles = 20,
-  onFileProcessed?: (processed: number, total: number) => void
+  maxTotalFiles = MAX_DOCUMENTATION_TOTAL_FILES,
+  onFileProcessed?: (processed: number, total: number) => void,
+  existingPhotoCount = 0,
+  maxPhotos = MAX_DOCUMENTATION_PHOTOS
 ): Promise<{ accepted: DocumentationDraftFile[]; errors: string[] }> {
   const files = Array.from(fileList);
   const accepted: DocumentationDraftFile[] = [];
   const errors: string[] = [];
-  const allowedCount = Math.max(0, maxTotalFiles - existingCount);
-  const targetFiles = files.slice(0, allowedCount);
+  const allowedTotalCount = Math.max(0, maxTotalFiles - existingCount);
+  const allowedPhotoCount = Math.max(0, maxPhotos - existingPhotoCount);
 
-  if (files.length > allowedCount) {
-    errors.push(`Maksimal ${maxTotalFiles} lampiran per kegiatan.`);
-  }
+  let acceptedPhotos = 0;
+  let totalLimitNotified = false;
+  let photoLimitNotified = false;
 
-  for (let i = 0; i < targetFiles.length; i += 1) {
-    const file = targetFiles[i];
+  for (let i = 0; i < files.length; i += 1) {
+    if (accepted.length >= allowedTotalCount) {
+      if (!totalLimitNotified) {
+        errors.push(`Maksimal ${maxTotalFiles} lampiran per kegiatan.`);
+        totalLimitNotified = true;
+      }
+      break;
+    }
+
+    const file = files[i];
     const safeName = file.name.trim().slice(0, 200) || 'lampiran';
 
     if (isImageFile(file)) {
-      try {
-        const result = await compressDocumentationImage(file);
-        const jpegName = safeName.replace(/\.[^.]+$/, '') + '.jpg';
-        accepted.push({
-          localId: makeDraftLocalId(),
-          fileKind: 'image',
-          fileName: jpegName.slice(0, 200),
-          fileMimeType: 'image/jpeg',
-          originalSizeBytes: file.size,
-          compressedSizeBytes: result.compressedSizeBytes,
-          fileDataUrl: result.fileDataUrl,
-          thumbnailDataUrl: result.thumbnailDataUrl,
-          storageUrl: '',
-          wasCompressed: result.wasCompressed,
-        });
-      } catch (err) {
-        errors.push(err instanceof Error ? err.message : `Gagal memproses foto "${safeName}".`);
+      if (acceptedPhotos >= allowedPhotoCount) {
+        if (!photoLimitNotified) {
+          errors.push(`Maksimal ${maxPhotos} foto per kegiatan.`);
+          photoLimitNotified = true;
+        }
+      } else {
+        try {
+          const result = await compressDocumentationImage(file);
+          const jpegName = safeName.replace(/\.[^.]+$/, '') + '.jpg';
+          accepted.push({
+            localId: makeDraftLocalId(),
+            fileKind: 'image',
+            fileName: jpegName.slice(0, 200),
+            fileMimeType: 'image/jpeg',
+            originalSizeBytes: file.size,
+            compressedSizeBytes: result.compressedSizeBytes,
+            fileDataUrl: result.fileDataUrl,
+            thumbnailDataUrl: result.thumbnailDataUrl,
+            storageUrl: '',
+            wasCompressed: result.wasCompressed,
+          });
+          acceptedPhotos += 1;
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : `Gagal memproses foto "${safeName}".`);
+        }
       }
     } else if (isPdfFile(file)) {
       try {
@@ -236,8 +276,8 @@ export async function processDocumentationFiles(
       );
     }
 
-    onFileProcessed?.(i + 1, targetFiles.length);
-    if (i < targetFiles.length - 1) {
+    onFileProcessed?.(i + 1, files.length);
+    if (i < files.length - 1) {
       await yieldToMainThread();
     }
   }

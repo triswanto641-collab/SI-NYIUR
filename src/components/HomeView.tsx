@@ -3,16 +3,13 @@ import {
   Compass,
   GraduationCap,
   Mail,
-  Maximize2,
   Megaphone,
   Target,
   Users,
-  X,
 } from 'lucide-react';
 import {
   CLASS_LIST,
   getShortClassLabel,
-  SCHOOL_VISION_IMAGE_URL,
   splitAppBrandName,
   type AnnouncementItem,
   type AppConfig,
@@ -75,7 +72,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   latestAnnouncement,
   onOpenAnnouncements,
 }) => {
-  const [posterZoomOpen, setPosterZoomOpen] = useState(false);
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
 
   const classList = useMemo(
@@ -269,45 +265,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Visi, Misi dan Tujuan Sekolah (SD Negeri 06 Nyiur Melambai) */}
       {appConfig.showVisiMisi && (
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        {/* Banner Poster Header */}
+        {/* Section Header */}
         <div className="border-b border-slate-200 bg-navy-900 px-5 py-4 text-white sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-blue-200">
-                SD Negeri 06 Nyiur Melambai · Kec. Jawai Selatan
-              </p>
-              <h3 className="mt-0.5 text-base font-bold tracking-tight sm:text-lg">
-                Visi, Misi dan Tujuan Sekolah
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPosterZoomOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white ring-1 ring-white/20 transition-colors hover:bg-white/20"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span>Lihat Poster Penuh</span>
-            </button>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-blue-200">
+              SD Negeri 06 Nyiur Melambai · Kec. Jawai Selatan
+            </p>
+            <h3 className="mt-0.5 text-base font-bold tracking-tight sm:text-lg">
+              Visi, Misi dan Tujuan Sekolah
+            </h3>
           </div>
         </div>
 
         <div className="p-5 sm:p-6">
-          {/* Official Uploaded Poster Preview */}
-          <div className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-            <button
-              type="button"
-              onClick={() => setPosterZoomOpen(true)}
-              className="group relative block w-full text-left focus:outline-none"
-              title="Klik untuk memperbesar poster Visi, Misi dan Tujuan Sekolah"
-            >
-              <img
-                src={SCHOOL_VISION_IMAGE_URL}
-                alt="Poster Visi, Misi dan Tujuan Sekolah SD Negeri 06 Nyiur Melambai"
-                className="mx-auto max-h-[520px] w-full object-contain"
-              />
-            </button>
-          </div>
-
           {/* Visi Sekolah Highlight */}
           <div className="mb-6 rounded-xl border border-sky-200 bg-sky-50/70 p-5 text-center">
             <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-navy-800">
@@ -376,35 +346,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
       </div>
-      )}
-
-      {/* Lightbox Modal for Full-Screen Poster View */}
-      {posterZoomOpen && (
-        <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setPosterZoomOpen(false)}
-        >
-          <div
-            className="relative max-h-[92vh] max-w-5xl overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setPosterZoomOpen(false)}
-              className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900/80 text-white hover:bg-slate-900"
-              aria-label="Tutup pratinjau poster"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <img
-              src={SCHOOL_VISION_IMAGE_URL}
-              alt="Poster Visi, Misi dan Tujuan Sekolah SD Negeri 06 Nyiur Melambai"
-              className="max-h-[88vh] w-auto rounded-lg object-contain"
-            />
-          </div>
-        </div>
       )}
 
       <DeveloperAboutModal
