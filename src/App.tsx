@@ -3,12 +3,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import {
   collection,
   doc,
-  getDoc,
-  getDocFromCache,
-  getDocs,
-  getDocsFromCache,
   limit,
-  onSnapshot,
   query,
   where,
 } from 'firebase/firestore';
@@ -95,6 +90,12 @@ import {
   saveDeveloperProfileInFirestore,
   syncStaffRolesBatchInFirestore,
 } from './services/firestoreService';
+import {
+  resilientGetDoc,
+  resilientGetDocs,
+  subscribeFirestoreDoc,
+  subscribeFirestoreQuery,
+} from './services/resilientFirestore';
 import {
   ADMIN_EMAIL,
   APP_LOGO_URL,
@@ -458,39 +459,16 @@ export default function App() {
               collection(db, 'teacher_accounts'),
               where('email', '==', emailLower)
             );
-            let adminExists = false;
-            let accDocsData: Array<Record<string, unknown>> = [];
-
-            try {
-              const [adminSnap, accSnap] = await Promise.all([
-                getDoc(adminRef),
-                getDocs(accountsQuery),
-              ]);
-              adminExists = adminSnap.exists();
-              accDocsData = accSnap.docs.map((d) => d.data() as Record<string, unknown>);
-            } catch (networkErr) {
-              if (
-                isTransientFirestoreOfflineError(networkErr) ||
-                isFirestoreQuotaExceededError(networkErr)
-              ) {
-                if (isFirestoreQuotaExceededError(networkErr)) {
-                  markQuotaExceededRef.current();
-                }
-                const [cachedAdmin, cachedAccs] = await Promise.all([
-                  getDocFromCache(adminRef).catch(() => null),
-                  getDocsFromCache(accountsQuery).catch(() => null),
-                ]);
-                adminExists = Boolean(cachedAdmin && cachedAdmin.exists());
-                accDocsData = cachedAccs
-                  ? cachedAccs.docs.map((d) => d.data() as Record<string, unknown>)
-                  : [];
-                if (!adminExists && accDocsData.length === 0) {
-                  throw networkErr;
-                }
-              } else {
-                throw networkErr;
-              }
-            }
+            const [adminSnap, accSnap] = await Promise.all([
+              resilientGetDoc(adminRef),
+              resilientGetDocs(accountsQuery, {
+                collectionName: 'teacher_accounts',
+                schoolId: null,
+                filterFn: (d) => String(d.email || '').trim().toLowerCase() === emailLower,
+              }),
+            ]);
+            const adminExists = adminSnap.exists();
+            const accDocsData = accSnap.docs.map((d) => d.data() as Record<string, unknown>);
 
             if (seq !== authCheckSeqRef.current) return;
 
@@ -539,7 +517,7 @@ export default function App() {
             justLoggedInRef.current = false;
             setAuthError(
               isFirestoreQuotaExceededError(verifyErr)
-                ? 'Kuota baca harian Firestore telah tercapai (direset besok pukul 00.00 waktu Pacific / ~15.00 WIB). Silakan coba masuk kembali setelah kuota direset.'
+                ? 'Kuota baca harian Firestore telah tercapai dan cadangan belum dapat diakses. Silakan coba masuk kembali beberapa saat lagi.'
                 : 'Gagal memverifikasi status pendaftaran akun Anda. Pastikan koneksi internet aktif lalu coba masuk kembali.'
             );
             try {
@@ -751,9 +729,11 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
 
-    const unsubSettings = onSnapshot(
-      doc(db, 'school_settings', 'main'),
-      (snap) => {
+    const unsubSettings = subscribeFirestoreDoc({
+      collectionName: 'school_settings',
+      docId: 'main',
+      ref: doc(db, 'school_settings', 'main'),
+      onNext: (snap) => {
         if (snap.exists()) {
           const d = snap.data();
           const parsedClassList = Array.isArray(d.classList)
@@ -783,14 +763,17 @@ export default function App() {
           setSettings(DEFAULT_SCHOOL_SETTINGS);
         }
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.GET, 'school_settings/main', true);
-      }
-    );
+      },
+    });
 
-    const unsubTeachers = onSnapshot(
-      query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID), limit(100)),
-      (snap) => {
+    const unsubTeachers = subscribeFirestoreQuery({
+      collectionName: 'homeroom_teachers',
+      q: query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID), limit(100)),
+      schoolId: SCHOOL_ID,
+      limitCount: 100,
+      onNext: (snap) => {
         const nextMap: Partial<Record<ClassName, HomeroomTeacher>> = {};
         const nextSet = new Set<ClassName>();
         snap.forEach((docSnap) => {
@@ -809,14 +792,17 @@ export default function App() {
         setTeachersByClass(nextMap);
         setExistingTeacherClasses(nextSet);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'homeroom_teachers', true);
-      }
-    );
+      },
+    });
 
-    const unsubStudents = onSnapshot(
-      query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
-      (snap) => {
+    const unsubStudents = subscribeFirestoreQuery({
+      collectionName: 'students',
+      q: query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1500,
+      onNext: (snap) => {
         const list: Student[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -834,10 +820,10 @@ export default function App() {
         list.sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
         setAllStudents(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'students', true);
-      }
-    );
+      },
+    });
 
     return () => {
       unsubSettings();
@@ -856,9 +842,12 @@ export default function App() {
       activeTab === 'settings';
     if (!authReady || !firebaseUser || !needAttendance) return;
 
-    const unsubAttendance = onSnapshot(
-      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
-      (snap) => {
+    const unsubAttendance = subscribeFirestoreQuery({
+      collectionName: 'attendance',
+      q: query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
+      schoolId: SCHOOL_ID,
+      limitCount: 5000,
+      onNext: (snap) => {
         const list: AttendanceRecord[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -875,10 +864,10 @@ export default function App() {
         });
         setAllAttendanceRecords(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'attendance', false);
-      }
-    );
+      },
+    });
 
     return () => unsubAttendance();
   }, [authReady, firebaseUser, activeTab]);
@@ -887,9 +876,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
 
-    const unsubHolidays = onSnapshot(
-      query(collection(db, 'holidays'), where('schoolId', '==', SCHOOL_ID), limit(300)),
-      (snap) => {
+    const unsubHolidays = subscribeFirestoreQuery({
+      collectionName: 'holidays',
+      q: query(collection(db, 'holidays'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      schoolId: SCHOOL_ID,
+      limitCount: 300,
+      onNext: (snap) => {
         const list: HolidayItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -904,14 +896,16 @@ export default function App() {
         list.sort((a, b) => a.date.localeCompare(b.date));
         setCustomHolidays(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'holidays', true);
-      }
-    );
+      },
+    });
 
-    const unsubAppConfig = onSnapshot(
-      doc(db, 'app_config', 'main'),
-      (snap) => {
+    const unsubAppConfig = subscribeFirestoreDoc({
+      collectionName: 'app_config',
+      docId: 'main',
+      ref: doc(db, 'app_config', 'main'),
+      onNext: (snap) => {
         if (snap.exists()) {
           const d = snap.data();
           const rawAppName =
@@ -1011,14 +1005,16 @@ export default function App() {
           initialAppConfigLoadedRef.current = true;
         }
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.GET, 'app_config/main', false);
-      }
-    );
+      },
+    });
 
-    const unsubDeveloperProfile = onSnapshot(
-      doc(db, 'developer_profile', 'main'),
-      (snap) => {
+    const unsubDeveloperProfile = subscribeFirestoreDoc({
+      collectionName: 'developer_profile',
+      docId: 'main',
+      ref: doc(db, 'developer_profile', 'main'),
+      onNext: (snap) => {
         if (snap.exists()) {
           const d = snap.data();
           const rawEducations = Array.isArray(d.educations)
@@ -1068,14 +1064,17 @@ export default function App() {
           setDeveloperProfile(DEFAULT_DEVELOPER_PROFILE);
         }
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.GET, 'developer_profile/main', false);
-      }
-    );
+      },
+    });
 
-    const unsubCustomMenus = onSnapshot(
-      query(collection(db, 'custom_menus'), where('schoolId', '==', SCHOOL_ID), limit(50)),
-      (snap) => {
+    const unsubCustomMenus = subscribeFirestoreQuery({
+      collectionName: 'custom_menus',
+      q: query(collection(db, 'custom_menus'), where('schoolId', '==', SCHOOL_ID), limit(50)),
+      schoolId: SCHOOL_ID,
+      limitCount: 50,
+      onNext: (snap) => {
         const list: CustomMenuItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1115,14 +1114,17 @@ export default function App() {
         initialCustomMenusLoadedRef.current = true;
         setCustomMenus(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'custom_menus', false);
-      }
-    );
+      },
+    });
 
-    const unsubAnnouncements = onSnapshot(
-      query(collection(db, 'announcements'), where('schoolId', '==', SCHOOL_ID), limit(100)),
-      (snap) => {
+    const unsubAnnouncements = subscribeFirestoreQuery({
+      collectionName: 'announcements',
+      q: query(collection(db, 'announcements'), where('schoolId', '==', SCHOOL_ID), limit(100)),
+      schoolId: SCHOOL_ID,
+      limitCount: 100,
+      onNext: (snap) => {
         const list: AnnouncementItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1150,10 +1152,10 @@ export default function App() {
         );
         setAnnouncements(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'announcements', false);
-      }
-    );
+      },
+    });
 
     return () => {
       unsubHolidays();
@@ -1168,9 +1170,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'cases') return;
 
-    const unsubStudentCases = onSnapshot(
-      query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID), limit(500)),
-      (snap) => {
+    const unsubStudentCases = subscribeFirestoreQuery({
+      collectionName: 'student_cases',
+      q: query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
         const list: StudentCase[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1201,10 +1206,10 @@ export default function App() {
         );
         setStudentCases(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'student_cases', false);
-      }
-    );
+      },
+    });
 
     return () => unsubStudentCases();
   }, [authReady, firebaseUser, activeTab]);
@@ -1213,9 +1218,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
 
-    const unsubModel8355 = onSnapshot(
-      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
-      (snap) => {
+    const unsubModel8355 = subscribeFirestoreQuery({
+      collectionName: 'model_8355',
+      q: query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1500,
+      onNext: (snap) => {
         const nextMap: Record<string, Model8355Entry> = {};
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1236,10 +1244,10 @@ export default function App() {
         });
         setModel8355ByStudent(nextMap);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'model_8355', false);
-      }
-    );
+      },
+    });
 
     return () => unsubModel8355();
   }, [authReady, firebaseUser]);
@@ -1248,9 +1256,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'schedules') return;
 
-    const unsubLessonSchedules = onSnapshot(
-      query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID), limit(500)),
-      (snap) => {
+    const unsubLessonSchedules = subscribeFirestoreQuery({
+      collectionName: 'lesson_schedules',
+      q: query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
         const list: LessonScheduleItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1292,10 +1303,10 @@ export default function App() {
         });
         setLessonSchedules(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'lesson_schedules', false);
-      }
-    );
+      },
+    });
 
     return () => unsubLessonSchedules();
   }, [authReady, firebaseUser, activeTab]);
@@ -1304,9 +1315,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'sarpras') return;
 
-    const unsubSarprasAssets = onSnapshot(
-      query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
-      (snap) => {
+    const unsubSarprasAssets = subscribeFirestoreQuery({
+      collectionName: 'sarpras_assets',
+      q: query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1000,
+      onNext: (snap) => {
         const list: SarprasAssetItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1340,10 +1354,10 @@ export default function App() {
         });
         setSarprasAssets(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'sarpras_assets', false);
-      }
-    );
+      },
+    });
 
     return () => unsubSarprasAssets();
   }, [authReady, firebaseUser, activeTab]);
@@ -1352,9 +1366,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'letters') return;
 
-    const unsubSchoolLetters = onSnapshot(
-      query(collection(db, 'school_letters'), where('schoolId', '==', SCHOOL_ID), limit(300)),
-      (snap) => {
+    const unsubSchoolLetters = subscribeFirestoreQuery({
+      collectionName: 'school_letters',
+      q: query(collection(db, 'school_letters'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      schoolId: SCHOOL_ID,
+      limitCount: 300,
+      onNext: (snap) => {
         const list: SchoolLetter[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1394,10 +1411,10 @@ export default function App() {
         );
         setSchoolLetters(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'school_letters', false);
-      }
-    );
+      },
+    });
 
     return () => unsubSchoolLetters();
   }, [authReady, firebaseUser, activeTab]);
@@ -1406,9 +1423,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'documentation') return;
 
-    const unsubSchoolDocumentations = onSnapshot(
-      query(collection(db, 'school_documentations'), where('schoolId', '==', SCHOOL_ID), limit(300)),
-      (snap) => {
+    const unsubSchoolDocumentations = subscribeFirestoreQuery({
+      collectionName: 'school_documentations',
+      q: query(collection(db, 'school_documentations'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      schoolId: SCHOOL_ID,
+      limitCount: 300,
+      onNext: (snap) => {
         const list: SchoolDocumentation[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1449,10 +1469,10 @@ export default function App() {
         );
         setSchoolDocumentations(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'school_documentations', false);
-      }
-    );
+      },
+    });
 
     return () => unsubSchoolDocumentations();
   }, [authReady, firebaseUser, activeTab]);
@@ -1461,9 +1481,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
 
-    const unsubSchoolTeachers = onSnapshot(
-      query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID), limit(200)),
-      (snap) => {
+    const unsubSchoolTeachers = subscribeFirestoreQuery({
+      collectionName: 'teachers',
+      q: query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+      schoolId: SCHOOL_ID,
+      limitCount: 200,
+      onNext: (snap) => {
         const list: TeacherItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1488,10 +1511,10 @@ export default function App() {
         list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
         setTeachersList(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'teachers', false);
-      }
-    );
+      },
+    });
 
     return () => unsubSchoolTeachers();
   }, [authReady, firebaseUser]);
@@ -1500,9 +1523,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'master-students') return;
 
-    const unsubPromotionRecords = onSnapshot(
-      query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
-      (snap) => {
+    const unsubPromotionRecords = subscribeFirestoreQuery({
+      collectionName: 'promotion_records',
+      q: query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1500,
+      onNext: (snap) => {
         const list: PromotionRecord[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1548,10 +1574,10 @@ export default function App() {
         });
         setPromotionRecords(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'promotion_records', false);
-      }
-    );
+      },
+    });
 
     return () => unsubPromotionRecords();
   }, [authReady, firebaseUser, activeTab]);
@@ -1564,9 +1590,12 @@ export default function App() {
       activeTab === 'library-assets';
     if (!authReady || !firebaseUser || !isLib) return;
 
-    const unsubLibraryBooks = onSnapshot(
-      query(collection(db, 'library_books'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
-      (snap) => {
+    const unsubLibraryBooks = subscribeFirestoreQuery({
+      collectionName: 'library_books',
+      q: query(collection(db, 'library_books'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1500,
+      onNext: (snap) => {
         const list: LibraryBookItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1597,10 +1626,10 @@ export default function App() {
         list.sort((a, b) => a.title.localeCompare(b.title, 'id'));
         setLibraryBooks(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'library_books', false);
-      }
-    );
+      },
+    });
 
     return () => unsubLibraryBooks();
   }, [authReady, firebaseUser, activeTab]);
@@ -1609,9 +1638,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'modulku') return;
 
-    const unsubModulArchives = onSnapshot(
-      query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID), limit(300)),
-      (snap) => {
+    const unsubModulArchives = subscribeFirestoreQuery({
+      collectionName: 'modul_archives',
+      q: query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      schoolId: SCHOOL_ID,
+      limitCount: 300,
+      onNext: (snap) => {
         const list: ModulArchiveItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1643,10 +1675,10 @@ export default function App() {
         );
         setModulArchives(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'modul_archives', false);
-      }
-    );
+      },
+    });
 
     return () => unsubModulArchives();
   }, [authReady, firebaseUser, activeTab]);
@@ -1660,9 +1692,12 @@ export default function App() {
       activeTab === 'kisisoal';
     if (!authReady || !firebaseUser || !needTpConfigs) return;
 
-    const unsubRaporTpConfigs = onSnapshot(
-      query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
-      (snap) => {
+    const unsubRaporTpConfigs = subscribeFirestoreQuery({
+      collectionName: 'raporku_tp_configs',
+      q: query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
         const list: RaporTpConfig[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1708,10 +1743,10 @@ export default function App() {
         });
         setRaporTpConfigs(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_tp_configs', false);
-      }
-    );
+      },
+    });
 
     return () => unsubRaporTpConfigs();
   }, [authReady, firebaseUser, activeTab]);
@@ -1720,9 +1755,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'raporku') return;
 
-    const unsubRaporGrades = onSnapshot(
-      query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
-      (snap) => {
+    const unsubRaporGrades = subscribeFirestoreQuery({
+      collectionName: 'raporku_grades',
+      q: query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 2500,
+      onNext: (snap) => {
         const list: RaporGradeRecord[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1760,14 +1798,17 @@ export default function App() {
         });
         setRaporGrades(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_grades', false);
-      }
-    );
+      },
+    });
 
-    const unsubRaporSupplements = onSnapshot(
-      query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
-      (snap) => {
+    const unsubRaporSupplements = subscribeFirestoreQuery({
+      collectionName: 'raporku_kelengkapan',
+      q: query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1000,
+      onNext: (snap) => {
         const list: RaporStudentSupplement[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1812,14 +1853,17 @@ export default function App() {
         });
         setRaporSupplements(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_kelengkapan', false);
-      }
-    );
+      },
+    });
 
-    const unsubKokurikulerActivities = onSnapshot(
-      query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID), limit(200)),
-      (snap) => {
+    const unsubKokurikulerActivities = subscribeFirestoreQuery({
+      collectionName: 'kokurikuler_activities',
+      q: query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+      schoolId: SCHOOL_ID,
+      limitCount: 200,
+      onNext: (snap) => {
         const list: KokurikulerActivity[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1840,14 +1884,17 @@ export default function App() {
         });
         setKokurikulerActivities(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'kokurikuler_activities', false);
-      }
-    );
+      },
+    });
 
-    const unsubKokurikulerRecords = onSnapshot(
-      query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
-      (snap) => {
+    const unsubKokurikulerRecords = subscribeFirestoreQuery({
+      collectionName: 'kokurikuler_records',
+      q: query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1500,
+      onNext: (snap) => {
         const list: KokurikulerStudentRecord[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1922,14 +1969,17 @@ export default function App() {
         });
         setKokurikulerRecords(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'kokurikuler_records', false);
-      }
-    );
+      },
+    });
 
-    const unsubKokurikulerClassConfigs = onSnapshot(
-      query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID), limit(200)),
-      (snap) => {
+    const unsubKokurikulerClassConfigs = subscribeFirestoreQuery({
+      collectionName: 'kokurikuler_class_configs',
+      q: query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+      schoolId: SCHOOL_ID,
+      limitCount: 200,
+      onNext: (snap) => {
         const list: KokurikulerClassConfig[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -1963,10 +2013,10 @@ export default function App() {
         });
         setKokurikulerClassConfigs(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'kokurikuler_class_configs', false);
-      }
-    );
+      },
+    });
 
     return () => {
       unsubRaporGrades();
@@ -1981,9 +2031,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'jurnalku') return;
 
-    const unsubTeachingJournals = onSnapshot(
-      query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
-      (snap) => {
+    const unsubTeachingJournals = subscribeFirestoreQuery({
+      collectionName: 'teaching_journals',
+      q: query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1000,
+      onNext: (snap) => {
         const list: TeachingJournalEntry[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2017,10 +2070,10 @@ export default function App() {
         );
         setTeachingJournals(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'teaching_journals', false);
-      }
-    );
+      },
+    });
 
     return () => unsubTeachingJournals();
   }, [authReady, firebaseUser, activeTab]);
@@ -2029,9 +2082,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'kisisoal') return;
 
-    const unsubKisiSoal = onSnapshot(
-      query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID), limit(300)),
-      (snap) => {
+    const unsubKisiSoal = subscribeFirestoreQuery({
+      collectionName: 'kisi_soal',
+      q: query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID), limit(300)),
+      schoolId: SCHOOL_ID,
+      limitCount: 300,
+      onNext: (snap) => {
         const list: KisiSoalPacket[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2102,10 +2158,10 @@ export default function App() {
         list.sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
         setKisiSoalPackets(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'kisi_soal', false);
-      }
-    );
+      },
+    });
 
     return () => unsubKisiSoal();
   }, [authReady, firebaseUser, activeTab]);
@@ -2114,9 +2170,12 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || activeTab !== 'nilaiku') return;
 
-    const unsubNilaiKuConfigs = onSnapshot(
-      query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
-      (snap) => {
+    const unsubNilaiKuConfigs = subscribeFirestoreQuery({
+      collectionName: 'nilaiku_configs',
+      q: query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
         const list: NilaiKuConfig[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2217,14 +2276,17 @@ export default function App() {
         });
         setNilaiKuConfigs(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'nilaiku_configs', false);
-      }
-    );
+      },
+    });
 
-    const unsubNilaiKuGrades = onSnapshot(
-      query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
-      (snap) => {
+    const unsubNilaiKuGrades = subscribeFirestoreQuery({
+      collectionName: 'nilaiku_grades',
+      q: query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 2500,
+      onNext: (snap) => {
         const list: NilaiKuGradeRecord[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2300,10 +2362,10 @@ export default function App() {
         });
         setNilaiKuGrades(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'nilaiku_grades', false);
-      }
-    );
+      },
+    });
 
     return () => {
       unsubNilaiKuConfigs();
@@ -2326,9 +2388,15 @@ export default function App() {
       : query(collection(db, 'teacher_accounts'), where('email', '==', userEmailLower), limit(20));
 
     const unsubTeacherAccounts = userEmailLower
-      ? onSnapshot(
-          accountsQuery,
-          (snap) => {
+      ? subscribeFirestoreQuery({
+          collectionName: 'teacher_accounts',
+          q: accountsQuery,
+          schoolId: hasAdminRole ? SCHOOL_ID : null,
+          limitCount: hasAdminRole ? 200 : 20,
+          filterFn: hasAdminRole
+            ? undefined
+            : (d) => String(d.email || '').trim().toLowerCase() === userEmailLower,
+          onNext: (snap) => {
             const list: TeacherAccountItem[] = [];
             snap.forEach((docSnap) => {
               const d = docSnap.data();
@@ -2353,17 +2421,20 @@ export default function App() {
             list.sort((a, b) => a.teacherName.localeCompare(b.teacherName, 'id'));
             setTeacherAccounts(list);
           },
-          (error) => {
+          onError: (error) => {
             handleListenerErrorRef.current(error, OperationType.LIST, 'teacher_accounts', false);
-          }
-        )
+          },
+        })
       : () => {};
 
     const unsubStaffRoles = userEmailLower
       ? hasAdminRole
-        ? onSnapshot(
-            query(collection(db, 'staff_roles'), where('schoolId', '==', SCHOOL_ID), limit(200)),
-            (snap) => {
+        ? subscribeFirestoreQuery({
+            collectionName: 'staff_roles',
+            q: query(collection(db, 'staff_roles'), where('schoolId', '==', SCHOOL_ID), limit(200)),
+            schoolId: SCHOOL_ID,
+            limitCount: 200,
+            onNext: (snap) => {
               const list: StaffRoleEntry[] = [];
               snap.forEach((docSnap) => {
                 const d = docSnap.data();
@@ -2384,13 +2455,15 @@ export default function App() {
               });
               setStaffRoles(list);
             },
-            (error) => {
+            onError: (error) => {
               handleListenerErrorRef.current(error, OperationType.LIST, 'staff_roles', false);
-            }
-          )
-        : onSnapshot(
-            doc(db, 'staff_roles', userEmailLower),
-            (docSnap) => {
+            },
+          })
+        : subscribeFirestoreDoc({
+            collectionName: 'staff_roles',
+            docId: userEmailLower,
+            ref: doc(db, 'staff_roles', userEmailLower),
+            onNext: (docSnap) => {
               if (!docSnap.exists()) {
                 setStaffRoles([]);
                 return;
@@ -2413,15 +2486,15 @@ export default function App() {
                 },
               ]);
             },
-            (error) => {
+            onError: (error) => {
               handleListenerErrorRef.current(
                 error,
                 OperationType.GET,
                 `staff_roles/${userEmailLower}`,
                 false
               );
-            }
-          )
+            },
+          })
       : () => {};
 
     return () => {
@@ -2440,9 +2513,12 @@ export default function App() {
     const hasAdminRole = isBootAdmin || userProfile?.role === 'admin';
     if (!hasAdminRole) return;
 
-    const unsubRegisteredUsers = onSnapshot(
-      query(collection(db, 'users'), limit(300)),
-      (snap) => {
+    const unsubRegisteredUsers = subscribeFirestoreQuery({
+      collectionName: 'users',
+      q: query(collection(db, 'users'), limit(300)),
+      schoolId: null,
+      limitCount: 300,
+      onNext: (snap) => {
         const list: UserProfile[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2456,10 +2532,10 @@ export default function App() {
         list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
         setRegisteredUsers(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'users', false);
-      }
-    );
+      },
+    });
 
     return () => unsubRegisteredUsers();
   }, [authReady, firebaseUser, userProfile?.role, activeTab]);
@@ -2654,9 +2730,12 @@ export default function App() {
     }
     if (!isLibraryTabActive) return;
 
-    const unsubLibraryLoans = onSnapshot(
-      query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
-      (snap) => {
+    const unsubLibraryLoans = subscribeFirestoreQuery({
+      collectionName: 'library_loans',
+      q: query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 1500,
+      onNext: (snap) => {
         const list: LibraryLoanItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2692,10 +2771,10 @@ export default function App() {
         );
         setLibraryLoans(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'library_loans', false);
-      }
-    );
+      },
+    });
 
     return () => unsubLibraryLoans();
   }, [authReady, firebaseUser, canAccessCirculation, isLibraryTabActive]);
@@ -2708,9 +2787,12 @@ export default function App() {
     }
     if (!isLibraryTabActive) return;
 
-    const unsubLibraryAssets = onSnapshot(
-      query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID), limit(500)),
-      (snap) => {
+    const unsubLibraryAssets = subscribeFirestoreQuery({
+      collectionName: 'library_assets',
+      q: query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID), limit(500)),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
         const list: LibraryAssetItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
@@ -2739,10 +2821,10 @@ export default function App() {
         list.sort((a, b) => a.assetName.localeCompare(b.assetName, 'id'));
         setLibraryAssets(list);
       },
-      (error) => {
+      onError: (error) => {
         handleListenerErrorRef.current(error, OperationType.LIST, 'library_assets', false);
-      }
-    );
+      },
+    });
 
     return () => unsubLibraryAssets();
   }, [authReady, firebaseUser, canManageLibrary, isLibraryTabActive]);

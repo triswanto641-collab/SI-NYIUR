@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import {
   Archive,
   ClipboardPen,
@@ -15,6 +15,7 @@ import {
   deleteModulArchiveInFirestore,
   recordModulKuGenerationInFirestore,
 } from '../services/firestoreService';
+import { subscribeFirestoreDoc } from '../services/resilientFirestore';
 import {
   DEFAULT_SCHOOL_SETTINGS,
   formatIndonesianDate,
@@ -258,10 +259,13 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
     const safeUid = (uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!safeUid) return;
 
-    const quotaDocRef = doc(db, 'modul_quotas', `${safeUid}_${quotaDate}`);
-    const unsubscribe = onSnapshot(
-      quotaDocRef,
-      (snap) => {
+    const quotaDocId = `${safeUid}_${quotaDate}`;
+    const quotaDocRef = doc(db, 'modul_quotas', quotaDocId);
+    const unsubscribe = subscribeFirestoreDoc({
+      collectionName: 'modul_quotas',
+      docId: quotaDocId,
+      ref: quotaDocRef,
+      onNext: (snap) => {
         if (snap.exists()) {
           const data = snap.data();
           const cloudUsed =
@@ -275,10 +279,10 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
           writeLocalQuotaCount(safeUid, quotaDate, 0);
         }
       },
-      (err) => {
+      onError: (err) => {
         console.warn('Pemantauan kuota ModulKu menggunakan cache lokal:', err);
-      }
-    );
+      },
+    });
 
     return () => {
       unsubscribe();

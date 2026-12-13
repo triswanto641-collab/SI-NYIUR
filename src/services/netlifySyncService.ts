@@ -1,5 +1,6 @@
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
+import { resilientSetDoc, resilientUpdateDoc } from './resilientFirestore';
 import {
   CLOUDFLARE_DASHBOARD_URL,
   DEFAULT_APP_CONFIG,
@@ -143,17 +144,17 @@ export async function syncMenuChangeToNetlify(params: {
   try {
     if (hasExistingAppConfig) {
       try {
-        await updateDoc(ref, payload);
+        await resilientUpdateDoc(ref, payload);
       } catch (updateErr) {
         const msg = updateErr instanceof Error ? updateErr.message.toLowerCase() : String(updateErr).toLowerCase();
         if (msg.includes('not-found') || msg.includes('no document to update')) {
-          await setDoc(ref, payload);
+          await resilientSetDoc(ref, payload);
         } else {
           throw updateErr;
         }
       }
     } else {
-      await setDoc(ref, payload);
+      await resilientSetDoc(ref, payload);
     }
     return {
       syncedToFirestore: true,

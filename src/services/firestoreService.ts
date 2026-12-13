@@ -1,20 +1,23 @@
 import {
   collection,
-  deleteDoc,
   doc,
-  getDoc,
-  getDocFromServer,
-  getDocs,
   query,
-  runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  resilientCheckDocExists as checkDocExistsOnServer,
+  resilientDeleteDoc as deleteDoc,
+  resilientGetDoc as getDoc,
+  resilientGetDocs,
+  resilientRunTransaction,
+  resilientSetDoc as setDoc,
+  resilientUpdateDoc as updateDoc,
+  resilientWriteBatch,
+  type ResilientWriteBatch,
+} from './resilientFirestore';
 import {
   ADMIN_EMAIL,
   buildPromotionRecordId,
@@ -109,15 +112,6 @@ function clampStr(value: string | undefined | null, max: number): string {
   return String(value ?? '').trim().slice(0, max);
 }
 
-function isOfflineOrUnavailableError(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return (
-    msg.includes('offline') ||
-    msg.includes('unavailable') ||
-    msg.includes('failed to get document because the client is offline')
-  );
-}
-
 function isNotFoundFirestoreError(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code || '';
   const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
@@ -137,19 +131,6 @@ function isPermissionDeniedFirestoreError(error: unknown): boolean {
     msg.includes('permission-denied') ||
     msg.includes('missing or insufficient permissions')
   );
-}
-
-async function checkDocExistsOnServer(ref: ReturnType<typeof doc>): Promise<boolean> {
-  try {
-    const snap = await getDocFromServer(ref);
-    return snap.exists();
-  } catch (error) {
-    if (isOfflineOrUnavailableError(error)) {
-      const cachedSnap = await getDoc(ref);
-      return cachedSnap.exists();
-    }
-    throw error;
-  }
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
@@ -367,7 +348,7 @@ export async function saveHomeroomTeachersOnly(params: {
   const effectiveUid = auth.currentUser?.uid || uid;
   const targetClasses = classes && classes.length > 0 ? classes : [...CLASS_LIST];
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = targetClasses.map((cls) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = targetClasses.map((cls) => {
     const slug = classToSlug(cls);
     const tRef = doc(db, 'homeroom_teachers', slug);
     const tData = teachers[cls] || { name: '', nip: '' };
@@ -484,13 +465,13 @@ export async function updateStudentInFirestore(params: {
 }
 
 async function commitBatchedOperations(
-  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>,
+  ops: Array<(batch: ResilientWriteBatch) => void>,
   errorPath: string,
   chunkSize: number = 400
 ): Promise<void> {
   const safeChunk = Math.max(1, Math.min(400, chunkSize));
   for (let i = 0; i < ops.length; i += safeChunk) {
-    const batch = writeBatch(db);
+    const batch = resilientWriteBatch();
     const slice = ops.slice(i, i + safeChunk);
     slice.forEach((fn) => fn(batch));
     try {
@@ -503,10 +484,11 @@ async function commitBatchedOperations(
 
 export async function deleteStudentAndAttendance(studentId: string): Promise<void> {
   try {
-    const attSnap = await getDocs(
-      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))
+    const attSnap = await resilientGetDocs(
+      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
+      { collectionName: 'attendance', schoolId: SCHOOL_ID }
     );
-    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const ops: Array<(batch: ResilientWriteBatch) => void> = [];
     attSnap.forEach((d) => {
       if (d.data().studentId === studentId) {
         ops.push((b) => b.delete(d.ref));
@@ -520,10 +502,11 @@ export async function deleteStudentAndAttendance(studentId: string): Promise<voi
 
   // Cleanup Model 8355 best-effort (only succeeds for Admin; ignored for Guru)
   try {
-    const m8355Snap = await getDocs(
-      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID))
+    const m8355Snap = await resilientGetDocs(
+      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID)),
+      { collectionName: 'model_8355', schoolId: SCHOOL_ID }
     );
-    const modelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const modelOps: Array<(batch: ResilientWriteBatch) => void> = [];
     m8355Snap.forEach((d) => {
       if (d.id === studentId || d.data().studentId === studentId) {
         modelOps.push((b) => b.delete(d.ref));
@@ -543,10 +526,11 @@ export async function clearClassStudentsAndAttendance(
 ): Promise<void> {
   const studentIdSet = new Set(classStudents.map((s) => s.id));
   try {
-    const attSnap = await getDocs(
-      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))
+    const attSnap = await resilientGetDocs(
+      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
+      { collectionName: 'attendance', schoolId: SCHOOL_ID }
     );
-    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const ops: Array<(batch: ResilientWriteBatch) => void> = [];
     attSnap.forEach((d) => {
       if (d.data().className === className || studentIdSet.has(String(d.data().studentId || ''))) {
         ops.push((b) => b.delete(d.ref));
@@ -562,10 +546,11 @@ export async function clearClassStudentsAndAttendance(
 
   // Cleanup Model 8355 best-effort (only succeeds for Admin; ignored for Guru)
   try {
-    const m8355Snap = await getDocs(
-      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID))
+    const m8355Snap = await resilientGetDocs(
+      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID)),
+      { collectionName: 'model_8355', schoolId: SCHOOL_ID }
     );
-    const modelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const modelOps: Array<(batch: ResilientWriteBatch) => void> = [];
     m8355Snap.forEach((d) => {
       if (studentIdSet.has(d.id) || studentIdSet.has(String(d.data().studentId || ''))) {
         modelOps.push((b) => b.delete(d.ref));
@@ -597,7 +582,7 @@ export async function importStudentsBatch(params: {
       ? existingClassStudents.reduce((max, s) => Math.max(max, s.orderIndex + 1), 0)
       : 0;
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = rows.map((row, idx) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = rows.map((row, idx) => {
     const id = generateSafeId('stu');
     const ref = doc(db, 'students', id);
     return (batch) => {
@@ -670,7 +655,7 @@ export async function markAllPresentInFirestore(params: {
   const { className, date, students, existingByStudent, noteDrafts, uid } = params;
   const monthKey = date.slice(0, 7);
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = students.map((stu) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = students.map((stu) => {
     const existing = existingByStudent[stu.id];
     const docId = existing?.id || buildAttendanceDocId(className, date, stu.id);
     const ref = doc(db, 'attendance', docId);
@@ -743,7 +728,7 @@ export async function migrateLegacyLocalStorageToFirestore(params: {
   }
 
   const studentIdMap: Record<string, string> = {};
-  const studentOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const studentOps: Array<(batch: ResilientWriteBatch) => void> = [];
   let studentCount = 0;
 
   legacyClassKeys.forEach((cls) => {
@@ -774,7 +759,7 @@ export async function migrateLegacyLocalStorageToFirestore(params: {
     await commitBatchedOperations(studentOps, 'students');
   }
 
-  const attOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const attOps: Array<(batch: ResilientWriteBatch) => void> = [];
   let attendanceCount = 0;
 
   legacyClassKeys.forEach((cls) => {
@@ -1308,7 +1293,7 @@ export async function importModel8355Batch(params: {
     if (cleanName) byName.set(cleanName, stu);
   });
 
-  const studentOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const studentOps: Array<(batch: ResilientWriteBatch) => void> = [];
   const modelEntries: Array<{ studentId: string; row: Model8355ImportRow; isUpdate: boolean }> = [];
   const consumedMatchedIds = new Set<string>();
   let createdCount = 0;
@@ -1388,7 +1373,7 @@ export async function importModel8355Batch(params: {
 
   // Step 2: Commit Model 8355 entries in chunks <= 5 to stay well under Firestore's 20-call exists() rule limit
   // (update checks both isAdmin() and exists(/students/{id}) = 2 exists() calls per doc).
-  const modelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = modelEntries.map(
+  const modelOps: Array<(batch: ResilientWriteBatch) => void> = modelEntries.map(
     ({ studentId, row, isUpdate }) => {
       const ref = doc(db, 'model_8355', studentId);
       const safeGender: '' | 'L' | 'P' =
@@ -1454,7 +1439,7 @@ export async function promoteStudentsBatchInFirestore(params: {
   }
 
   if (mode === 'graduate') {
-    const modelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = items.map(
+    const modelOps: Array<(batch: ResilientWriteBatch) => void> = items.map(
       ({ student, existingModel8355 }) => {
         const ref = doc(db, 'model_8355', student.id);
         const safeGender: '' | 'L' | 'P' =
@@ -1512,8 +1497,8 @@ export async function promoteStudentsBatchInFirestore(params: {
     }
   });
 
-  const studentOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-  const modelStatusOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const studentOps: Array<(batch: ResilientWriteBatch) => void> = [];
+  const modelStatusOps: Array<(batch: ResilientWriteBatch) => void> = [];
 
   items.forEach(({ student, targetClassName, existingModel8355 }) => {
     const targetClass = normalizeClassNameStrict(targetClassName || student.className);
@@ -1685,7 +1670,7 @@ export async function replaceOrAppendClassSchedulesInFirestore(params: {
 }): Promise<number> {
   const { targetClass, semester, rows, existingTargetItems, replaceExisting, uid } = params;
   const safeSemester = normalizeScheduleSemester(semester);
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const ops: Array<(batch: ResilientWriteBatch) => void> = [];
 
   if (replaceExisting && existingTargetItems.length > 0) {
     existingTargetItems.forEach((item) => {
@@ -1735,7 +1720,7 @@ export async function saveClassSemesterSchedulesInFirestore(params: {
   uid: string;
 }): Promise<number> {
   const safeSemester = normalizeScheduleSemester(params.semester);
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = params.items.map((item) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = params.items.map((item) => {
     const ref = doc(db, 'lesson_schedules', item.id);
     return (batch) => {
       batch.update(ref, {
@@ -1847,7 +1832,7 @@ export async function importTeachersBatch(params: {
   uid: string;
 }): Promise<{ createdCount: number; updatedCount: number }> {
   const { rows, mode, existingTeachers, uid } = params;
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const ops: Array<(batch: ResilientWriteBatch) => void> = [];
 
   if (mode === 'replace' && existingTeachers.length > 0) {
     existingTeachers.forEach((item) => {
@@ -2007,7 +1992,7 @@ export async function updateSignedInUserRoleInFirestore(params: {
   adminUid: string;
 }): Promise<void> {
   const userPath = `users/${params.targetUid}`;
-  const batch = writeBatch(db);
+  const batch = resilientWriteBatch();
   const userRef = doc(db, 'users', params.targetUid);
   const adminRef = doc(db, 'admins', params.targetUid);
 
@@ -2384,7 +2369,7 @@ export async function createSchoolDocumentationInFirestore(params: {
   const chunkPromises: Promise<void>[] = [];
   for (let i = 0; i < filePayloads.length; i += CHUNK_SIZE) {
     const chunk = filePayloads.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
+    const batch = resilientWriteBatch();
     chunk.forEach((item) => {
       batch.set(doc(db, 'school_documentation_files', item.fileId), item.data);
     });
@@ -2436,12 +2421,17 @@ export async function fetchDocumentationFilesFromFirestore(
 ): Promise<DocumentationFileItem[]> {
   const path = `school_documentation_files?documentationId=${documentationId}`;
   try {
-    const snap = await getDocs(
+    const snap = await resilientGetDocs(
       query(
         collection(db, 'school_documentation_files'),
         where('schoolId', '==', SCHOOL_ID),
         where('documentationId', '==', documentationId)
-      )
+      ),
+      {
+        collectionName: 'school_documentation_files',
+        schoolId: SCHOOL_ID,
+        filterFn: (d) => String(d.documentationId || '') === documentationId,
+      }
     );
     const items: DocumentationFileItem[] = [];
     snap.forEach((docSnap) => {
@@ -2450,7 +2440,7 @@ export async function fetchDocumentationFilesFromFirestore(
         typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
       items.push({
         id: docSnap.id,
-        schoolId: d.schoolId || SCHOOL_ID,
+        schoolId: String(d.schoolId || SCHOOL_ID),
         documentationId: String(d.documentationId || documentationId),
         fileKind: d.fileKind === 'pdf' ? 'pdf' : 'image',
         fileName: String(d.fileName || ''),
@@ -2460,7 +2450,7 @@ export async function fetchDocumentationFilesFromFirestore(
         fileDataUrl: String(d.fileDataUrl || ''),
         storageUrl: String(d.storageUrl || ''),
         orderIndex: typeof d.orderIndex === 'number' ? d.orderIndex : 0,
-        createdBy: d.createdBy,
+        createdBy: typeof d.createdBy === 'string' ? d.createdBy : undefined,
         createdAtMs,
       });
     });
@@ -2474,14 +2464,19 @@ export async function fetchDocumentationFilesFromFirestore(
 export async function deleteSchoolDocumentationInFirestore(documentationId: string): Promise<void> {
   const path = `school_documentations/${documentationId}`;
   try {
-    const filesSnap = await getDocs(
+    const filesSnap = await resilientGetDocs(
       query(
         collection(db, 'school_documentation_files'),
         where('schoolId', '==', SCHOOL_ID),
         where('documentationId', '==', documentationId)
-      )
+      ),
+      {
+        collectionName: 'school_documentation_files',
+        schoolId: SCHOOL_ID,
+        filterFn: (d) => String(d.documentationId || '') === documentationId,
+      }
     );
-    const deleteOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const deleteOps: Array<(batch: ResilientWriteBatch) => void> = [];
     filesSnap.forEach((fileSnap) => {
       deleteOps.push((batch) => {
         batch.delete(fileSnap.ref);
@@ -2515,7 +2510,7 @@ export async function recordModulKuGenerationInFirestore(params: {
   const quotaRef = doc(db, 'modul_quotas', quotaId);
 
   try {
-    const updatedCount = await runTransaction(db, async (tx) => {
+    const updatedCount = await resilientRunTransaction(async (tx) => {
       const snap = await tx.get(quotaRef);
       if (!snap.exists()) {
         const nextCount = Math.min(safeLimit, Math.max(1, safeFallback));
@@ -2620,7 +2615,7 @@ export async function savePromotionRecordsBatchInFirestore(params: {
     return { updatePayload, createPayload };
   };
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = validEntries.map(
+  const ops: Array<(batch: ResilientWriteBatch) => void> = validEntries.map(
     ({ entry, cleanStudentId }) => {
       const recordId = buildPromotionRecordId(safeAcademicYear, cleanStudentId);
       const ref = doc(db, 'promotion_records', recordId);
@@ -2698,7 +2693,7 @@ export async function deletePromotionRecordsBatchInFirestore(
   recordIds: string[]
 ): Promise<void> {
   if (recordIds.length === 0) return;
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = recordIds
+  const ops: Array<(batch: ResilientWriteBatch) => void> = recordIds
     .filter((id) => Boolean(id && id.trim()))
     .map((id) => {
       const ref = doc(db, 'promotion_records', id.trim());
@@ -2726,7 +2721,7 @@ export async function deleteSignedInUserInFirestore(params: {
   }
 
   const userPath = `users/${safeUid}`;
-  const batch = writeBatch(db);
+  const batch = resilientWriteBatch();
   batch.delete(doc(db, 'users', safeUid));
   if (params.targetRole === 'admin') {
     batch.delete(doc(db, 'admins', safeUid));
@@ -2867,7 +2862,7 @@ export async function createLibraryLoanInFirestore(params: {
   }
 
   try {
-    await runTransaction(db, async (tx) => {
+    await resilientRunTransaction(async (tx) => {
       const bookRef = doc(db, 'library_books', cleanBookId);
       const bookSnap = await tx.get(bookRef);
       if (!bookSnap.exists()) {
@@ -2937,7 +2932,7 @@ export async function returnLibraryBookInFirestore(params: {
       : getLocalDateISO();
 
   try {
-    await runTransaction(db, async (tx) => {
+    await resilientRunTransaction(async (tx) => {
       const loanRef = doc(db, 'library_loans', params.loanId);
       const loanSnap = await tx.get(loanRef);
       if (!loanSnap.exists()) {
@@ -2997,7 +2992,7 @@ export async function deleteLibraryLoanInFirestore(params: {
 }): Promise<void> {
   const path = `library_loans/${params.loanId}`;
   try {
-    await runTransaction(db, async (tx) => {
+    await resilientRunTransaction(async (tx) => {
       const loanRef = doc(db, 'library_loans', params.loanId);
       const loanSnap = await tx.get(loanRef);
       if (!loanSnap.exists()) return;
@@ -3110,7 +3105,7 @@ export async function importLibraryBooksBatch(params: {
     return { createdCount: 0, updatedCount: 0 };
   }
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const ops: Array<(batch: ResilientWriteBatch) => void> = [];
   let createdCount = 0;
   let updatedCount = 0;
 
@@ -3227,7 +3222,7 @@ export async function importLibraryAssetsBatch(params: {
     return { createdCount: 0, updatedCount: 0 };
   }
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const ops: Array<(batch: ResilientWriteBatch) => void> = [];
   let createdCount = 0;
   let updatedCount = 0;
 
@@ -3448,25 +3443,25 @@ export async function renameClassInFirestore(params: {
       journalSnap,
       kisiSoalSnap,
     ] = await Promise.all([
-      getDocs(query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID))),
-      getDocs(query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID))),
+      resilientGetDocs(query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'students', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'attendance', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'student_cases', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'promotion_records', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'lesson_schedules', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'sarpras_assets', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'teachers', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'teacher_accounts', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'library_loans', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'homeroom_teachers', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'raporku_grades', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'raporku_kelengkapan', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'kokurikuler_records', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'kokurikuler_class_configs', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'teaching_journals', schoolId: SCHOOL_ID }),
+      resilientGetDocs(query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID)), { collectionName: 'kisi_soal', schoolId: SCHOOL_ID }),
     ]);
 
-    const stuOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const stuOps: Array<(batch: ResilientWriteBatch) => void> = [];
     stuSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3481,7 +3476,7 @@ export async function renameClassInFirestore(params: {
     });
     if (stuOps.length > 0) await commitBatchedOperations(stuOps, 'students', 10);
 
-    const attOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const attOps: Array<(batch: ResilientWriteBatch) => void> = [];
     attSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3496,7 +3491,7 @@ export async function renameClassInFirestore(params: {
     });
     if (attOps.length > 0) await commitBatchedOperations(attOps, 'attendance', 5);
 
-    const caseOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const caseOps: Array<(batch: ResilientWriteBatch) => void> = [];
     caseSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3511,7 +3506,7 @@ export async function renameClassInFirestore(params: {
     });
     if (caseOps.length > 0) await commitBatchedOperations(caseOps, 'student_cases', 50);
 
-    const promoOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const promoOps: Array<(batch: ResilientWriteBatch) => void> = [];
     promoSnap.forEach((d) => {
       const data = d.data();
       const src = normalizeClassLabel(String(data.sourceClass || ''));
@@ -3530,7 +3525,7 @@ export async function renameClassInFirestore(params: {
     });
     if (promoOps.length > 0) await commitBatchedOperations(promoOps, 'promotion_records', 50);
 
-    const schOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const schOps: Array<(batch: ResilientWriteBatch) => void> = [];
     schSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3545,7 +3540,7 @@ export async function renameClassInFirestore(params: {
     });
     if (schOps.length > 0) await commitBatchedOperations(schOps, 'lesson_schedules', 50);
 
-    const sarprasOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const sarprasOps: Array<(batch: ResilientWriteBatch) => void> = [];
     sarprasSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().room || '')) === oldCls) {
         updatedDocs++;
@@ -3560,7 +3555,7 @@ export async function renameClassInFirestore(params: {
     });
     if (sarprasOps.length > 0) await commitBatchedOperations(sarprasOps, 'sarpras_assets', 50);
 
-    const tchOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const tchOps: Array<(batch: ResilientWriteBatch) => void> = [];
     teachersSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().assignedClass || '')) === oldCls) {
         updatedDocs++;
@@ -3575,7 +3570,7 @@ export async function renameClassInFirestore(params: {
     });
     if (tchOps.length > 0) await commitBatchedOperations(tchOps, 'teachers', 50);
 
-    const accOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const accOps: Array<(batch: ResilientWriteBatch) => void> = [];
     accSnap.forEach((d) => {
       const data = d.data();
       const curAssigned = normalizeClassLabel(String(data.assignedClass || ''));
@@ -3600,7 +3595,7 @@ export async function renameClassInFirestore(params: {
     });
     if (accOps.length > 0) await commitBatchedOperations(accOps, 'teacher_accounts', 50);
 
-    const loanOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const loanOps: Array<(batch: ResilientWriteBatch) => void> = [];
     loansSnap.forEach((d) => {
       const info = String(d.data().borrowerInfo || '');
       const prefixMatch =
@@ -3620,7 +3615,7 @@ export async function renameClassInFirestore(params: {
     });
     if (loanOps.length > 0) await commitBatchedOperations(loanOps, 'library_loans', 50);
 
-    const raporGradeOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const raporGradeOps: Array<(batch: ResilientWriteBatch) => void> = [];
     raporGradesSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3635,7 +3630,7 @@ export async function renameClassInFirestore(params: {
     });
     if (raporGradeOps.length > 0) await commitBatchedOperations(raporGradeOps, 'raporku_grades', 5);
 
-    const raporKelOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const raporKelOps: Array<(batch: ResilientWriteBatch) => void> = [];
     raporKelengkapanSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3650,7 +3645,7 @@ export async function renameClassInFirestore(params: {
     });
     if (raporKelOps.length > 0) await commitBatchedOperations(raporKelOps, 'raporku_kelengkapan', 5);
 
-    const kokRecOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const kokRecOps: Array<(batch: ResilientWriteBatch) => void> = [];
     kokRecSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3665,7 +3660,7 @@ export async function renameClassInFirestore(params: {
     });
     if (kokRecOps.length > 0) await commitBatchedOperations(kokRecOps, 'kokurikuler_records', 5);
 
-    const journalOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const journalOps: Array<(batch: ResilientWriteBatch) => void> = [];
     journalSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3680,7 +3675,7 @@ export async function renameClassInFirestore(params: {
     });
     if (journalOps.length > 0) await commitBatchedOperations(journalOps, 'teaching_journals', 50);
 
-    const kisiSoalOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const kisiSoalOps: Array<(batch: ResilientWriteBatch) => void> = [];
     kisiSoalSnap.forEach((d) => {
       if (normalizeClassLabel(String(d.data().className || '')) === oldCls) {
         updatedDocs++;
@@ -3733,7 +3728,7 @@ export async function renameClassInFirestore(params: {
       }
     }
 
-    const homeroomOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const homeroomOps: Array<(batch: ResilientWriteBatch) => void> = [];
     const existingHomeroomSlugs = new Set<string>();
     let oldHomeroomDoc: { id: string; ref: ReturnType<typeof doc>; name: string; nip: string } | null =
       null;
@@ -4007,7 +4002,7 @@ export async function deleteRaporTpConfigInFirestore(configId: string): Promise<
 
 export async function deleteRaporTpConfigsBatchInFirestore(configIds: string[]): Promise<number> {
   if (configIds.length === 0) return 0;
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = configIds.map((id) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = configIds.map((id) => {
     const ref = doc(db, 'raporku_tp_configs', id);
     return (batch) => batch.delete(ref);
   });
@@ -4171,7 +4166,7 @@ export async function saveRaporGradesBatchInFirestore(params: {
     })
   );
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = entries.map((entry) => {
     const docId =
       entry.existingRecord?.id ||
       buildRaporGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
@@ -4271,7 +4266,7 @@ export async function deleteRaporGradeInFirestore(gradeId: string): Promise<void
 
 export async function deleteRaporGradesBatchInFirestore(gradeIds: string[]): Promise<number> {
   if (gradeIds.length === 0) return 0;
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = gradeIds.map((id) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = gradeIds.map((id) => {
     const ref = doc(db, 'raporku_grades', id);
     return (batch) => batch.delete(ref);
   });
@@ -4473,7 +4468,7 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
     })
   );
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = entries.map((entry) => {
     const { docId, commonFields, createPayload } = buildRaporSupplementFields({
       academicYear: safeYear,
       semester: safeSemester,
@@ -4581,7 +4576,7 @@ export async function syncStaffRolesBatchInFirestore(params: {
 
   if (validEntries.length === 0) return;
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = validEntries.map((entry) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = validEntries.map((entry) => {
     const ref = doc(db, 'staff_roles', entry.email);
     return (batch) => {
       batch.set(ref, {
@@ -5051,7 +5046,7 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
     })
   );
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = entries.map((entry) => {
     const docId =
       entry.existingRecord?.id ||
       buildKokurikulerRecordDocId(safeYear, safeSemester, safeClass, entry.student.id);
@@ -5265,7 +5260,7 @@ export async function saveTeachingJournalsBatchInFirestore(params: {
   if (params.entries.length === 0) return [];
 
   const createdIds: string[] = [];
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = params.entries.map(
+  const ops: Array<(batch: ResilientWriteBatch) => void> = params.entries.map(
     (entry) => {
       const id = generateSafeId('jrn');
       createdIds.push(id);
@@ -5804,7 +5799,7 @@ export async function saveNilaiKuGradesBatchInFirestore(params: {
     })
   );
 
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = entries.map((entry) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = entries.map((entry) => {
     const docId =
       entry.existingRecord?.id ||
       buildNilaiKuGradeDocId(safeYear, safeSemester, safeClass, safeSubject, entry.student.id);
@@ -5882,7 +5877,7 @@ export async function deleteNilaiKuGradeInFirestore(gradeId: string): Promise<vo
 
 export async function deleteNilaiKuGradesBatchInFirestore(gradeIds: string[]): Promise<number> {
   if (gradeIds.length === 0) return 0;
-  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = gradeIds.map((id) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = gradeIds.map((id) => {
     const ref = doc(db, 'nilaiku_grades', id);
     return (batch) => batch.delete(ref);
   });
