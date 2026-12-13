@@ -1124,6 +1124,14 @@ export function subscribeFirestoreQuery(params: {
   let unsubFs: (() => void) | null = null;
   let unsubCol: (() => void) | null = null;
   let unsubFallbackFlag: (() => void) | null = null;
+  let localHydrateTimer: number | null = null;
+
+  const clearLocalHydrateTimer = () => {
+    if (localHydrateTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(localHydrateTimer);
+      localHydrateTimer = null;
+    }
+  };
 
   const deliverLocalQueryFallback = async (onlyIfNoLiveSnapshot: boolean): Promise<boolean> => {
     if (disposed) return false;
@@ -1206,6 +1214,7 @@ export function subscribeFirestoreQuery(params: {
   const switchToSupabase = (originalError?: unknown) => {
     if (disposed || usingSupabaseStream || !isSupabaseConfigured()) return;
     usingSupabaseStream = true;
+    clearLocalHydrateTimer();
     if (unsubFs) {
       unsubFs();
       unsubFs = null;
@@ -1223,13 +1232,20 @@ export function subscribeFirestoreQuery(params: {
   if (supabaseFallbackActive && isSupabaseConfigured()) {
     switchToSupabase();
   } else {
-    // Hydrate immediately from memory/IndexedDB cache if Firestore takes time or fails on mount
-    void deliverLocalQueryFallback(true);
+    // Only hydrate from IndexedDB/memory cache if onSnapshot does not deliver promptly
+    if (typeof window !== 'undefined') {
+      localHydrateTimer = window.setTimeout(() => {
+        localHydrateTimer = null;
+        void deliverLocalQueryFallback(true);
+      }, 1000);
+    }
 
     unsubFs = onSnapshot(
       q,
       (snap) => {
         if (disposed || usingSupabaseStream) return;
+        clearLocalHydrateTimer();
+        const isFirstSnapshot = !hasDeliveredFirestoreSnapshot;
         hasDeliveredFirestoreSnapshot = true;
 
         if (snap.empty && snap.metadata?.fromCache) {
@@ -1247,24 +1263,59 @@ export function subscribeFirestoreQuery(params: {
         if (!snap.empty) {
           hasDeliveredNonEmptyCache = true;
         }
+
+        const supabaseEnabled = isSupabaseConfigured();
         const itemsToMirror: BackupUpsertItem[] = [];
-        snap.forEach((d) => {
-          const data = d.data() as Record<string, any>;
-          seedDocCache(collectionName, d.id, data, false);
-          itemsToMirror.push({
-            collectionName,
-            docId: d.id,
-            data,
-            schoolId: schoolId === null ? undefined : schoolId,
+        const docChangesFn = (
+          snap as unknown as {
+            docChanges?: () => Array<{
+              type: 'added' | 'modified' | 'removed';
+              doc: { id: string; data: () => DocumentData };
+            }>;
+          }
+        ).docChanges;
+
+        if (typeof docChangesFn === 'function' && !isFirstSnapshot) {
+          const changes = docChangesFn.call(snap);
+          changes.forEach((change) => {
+            if (change.type === 'removed') {
+              removeDocFromCache(collectionName, change.doc.id);
+              return;
+            }
+            const data = change.doc.data() as Record<string, any>;
+            seedDocCache(collectionName, change.doc.id, data, false);
+            if (supabaseEnabled) {
+              itemsToMirror.push({
+                collectionName,
+                docId: change.doc.id,
+                data,
+                schoolId: schoolId === null ? undefined : schoolId,
+              });
+            }
           });
-        });
-        if (itemsToMirror.length > 0) {
+        } else {
+          snap.forEach((d) => {
+            const data = d.data() as Record<string, any>;
+            seedDocCache(collectionName, d.id, data, false);
+            if (supabaseEnabled) {
+              itemsToMirror.push({
+                collectionName,
+                docId: d.id,
+                data,
+                schoolId: schoolId === null ? undefined : schoolId,
+              });
+            }
+          });
+        }
+
+        if (supabaseEnabled && itemsToMirror.length > 0) {
           queueAutoBackupSnapshot(itemsToMirror);
         }
         onNext(snap as unknown as ResilientQuerySnapshot<Record<string, any>>);
       },
       (error) => {
         if (disposed) return;
+        clearLocalHydrateTimer();
         if (isFirestoreQuotaExceededError(error) && isSupabaseConfigured()) {
           activateSupabaseFallback(collectionName);
           switchToSupabase(error);
@@ -1285,6 +1336,7 @@ export function subscribeFirestoreQuery(params: {
 
   return () => {
     disposed = true;
+    clearLocalHydrateTimer();
     if (unsubFs) unsubFs();
     if (unsubCol) unsubCol();
     if (unsubFallbackFlag) unsubFallbackFlag();

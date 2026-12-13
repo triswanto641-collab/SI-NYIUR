@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
@@ -46,34 +46,80 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AdministrasiSuratView } from './components/AdministrasiSuratView';
-import { AnnouncementsView } from './components/AnnouncementsView';
-import { CustomMenuView } from './components/CustomMenuView';
-import { DailyAttendanceView } from './components/DailyAttendanceView';
-import { DocumentationArchiveView } from './components/DocumentationArchiveView';
 import { HomeView } from './components/HomeView';
-import { HomeroomSettingsView } from './components/HomeroomSettingsView';
-import { JurnalKuView } from './components/JurnalKuView';
-import { KisiSoalView } from './components/KisiSoalView';
-import { LessonSchedulesView } from './components/LessonSchedulesView';
-import { LibraryView, type LibrarySubTab } from './components/LibraryView';
+import type { LibrarySubTab } from './components/LibraryView';
 import { LiveClock } from './components/LiveClock';
 import { LoginScreen } from './components/LoginScreen';
-import { MasterPtkView } from './components/MasterPtkView';
-import { MasterStudentsView } from './components/MasterStudentsView';
-import { Model8355View } from './components/Model8355View';
-import { ModulKuView } from './components/ModulKuView';
-import { NilaiKuView } from './components/NilaiKuView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { RaporKuView } from './components/RaporKuView';
-import { RecapView } from './components/RecapView';
-import { SarprasView } from './components/SarprasView';
-import { SettingsView } from './components/SettingsView';
-import { StudentCasesView } from './components/StudentCasesView';
-import { StudentsView } from './components/StudentsView';
 import { useToast } from './components/Toast';
+
+const AdministrasiSuratView = lazy(() =>
+  import('./components/AdministrasiSuratView').then((m) => ({ default: m.AdministrasiSuratView }))
+);
+const AnnouncementsView = lazy(() =>
+  import('./components/AnnouncementsView').then((m) => ({ default: m.AnnouncementsView }))
+);
+const CustomMenuView = lazy(() =>
+  import('./components/CustomMenuView').then((m) => ({ default: m.CustomMenuView }))
+);
+const DailyAttendanceView = lazy(() =>
+  import('./components/DailyAttendanceView').then((m) => ({ default: m.DailyAttendanceView }))
+);
+const DocumentationArchiveView = lazy(() =>
+  import('./components/DocumentationArchiveView').then((m) => ({
+    default: m.DocumentationArchiveView,
+  }))
+);
+const HomeroomSettingsView = lazy(() =>
+  import('./components/HomeroomSettingsView').then((m) => ({ default: m.HomeroomSettingsView }))
+);
+const JurnalKuView = lazy(() =>
+  import('./components/JurnalKuView').then((m) => ({ default: m.JurnalKuView }))
+);
+const KisiSoalView = lazy(() =>
+  import('./components/KisiSoalView').then((m) => ({ default: m.KisiSoalView }))
+);
+const LessonSchedulesView = lazy(() =>
+  import('./components/LessonSchedulesView').then((m) => ({ default: m.LessonSchedulesView }))
+);
+const LibraryView = lazy(() =>
+  import('./components/LibraryView').then((m) => ({ default: m.LibraryView }))
+);
+const MasterPtkView = lazy(() =>
+  import('./components/MasterPtkView').then((m) => ({ default: m.MasterPtkView }))
+);
+const MasterStudentsView = lazy(() =>
+  import('./components/MasterStudentsView').then((m) => ({ default: m.MasterStudentsView }))
+);
+const Model8355View = lazy(() =>
+  import('./components/Model8355View').then((m) => ({ default: m.Model8355View }))
+);
+const ModulKuView = lazy(() =>
+  import('./components/ModulKuView').then((m) => ({ default: m.ModulKuView }))
+);
+const NilaiKuView = lazy(() =>
+  import('./components/NilaiKuView').then((m) => ({ default: m.NilaiKuView }))
+);
+const RaporKuView = lazy(() =>
+  import('./components/RaporKuView').then((m) => ({ default: m.RaporKuView }))
+);
+const RecapView = lazy(() =>
+  import('./components/RecapView').then((m) => ({ default: m.RecapView }))
+);
+const SarprasView = lazy(() =>
+  import('./components/SarprasView').then((m) => ({ default: m.SarprasView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const StudentCasesView = lazy(() =>
+  import('./components/StudentCasesView').then((m) => ({ default: m.StudentCasesView }))
+);
+const StudentsView = lazy(() =>
+  import('./components/StudentsView').then((m) => ({ default: m.StudentsView }))
+);
 import {
   auth,
   db,
@@ -208,7 +254,8 @@ function saveSeenAnnouncementMs(uid: string, ts: number): void {
   }
 }
 
-const IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 jam tidak aktif -> keluar otomatis
+const IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 menit tidak aktif -> keluar otomatis
+const ACTIVITY_MEMORY_THROTTLE_MS = 3 * 1000;
 const ACTIVITY_PERSIST_THROTTLE_MS = 15 * 1000;
 const IDLE_CHECK_INTERVAL_MS = 15 * 1000;
 
@@ -499,6 +546,27 @@ export default function App() {
           return;
         }
 
+        const bootNow = Date.now();
+        if (!justLoggedInRef.current) {
+          const storedLastActivity = readLastActivityMs(user.uid);
+          if (storedLastActivity > 0 && bootNow - storedLastActivity >= IDLE_TIMEOUT_MS) {
+            clearLastActivityMs(user.uid);
+            setAuthError(null);
+            setAuthNotice(
+              'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 20 menit. Silakan klik Masuk untuk login kembali menggunakan akun Google atau belajar.id yang terdaftar.'
+            );
+            try {
+              await signOut(auth);
+            } catch {
+              // Ignore signOut failure
+            }
+            if (seq === authCheckSeqRef.current) {
+              resetSignedOutState();
+            }
+            return;
+          }
+        }
+
         let grantedExplicitAdmin = false;
         if (!isBootAdmin) {
           try {
@@ -582,29 +650,12 @@ export default function App() {
 
         if (seq !== authCheckSeqRef.current) return;
 
-        const bootNow = Date.now();
         if (justLoggedInRef.current) {
           lastActivityAtRef.current = bootNow;
           writeLastActivityMs(user.uid, bootNow);
           setAuthNotice(null);
         } else {
           const storedLastActivity = readLastActivityMs(user.uid);
-          if (storedLastActivity > 0 && bootNow - storedLastActivity >= IDLE_TIMEOUT_MS) {
-            clearLastActivityMs(user.uid);
-            setAuthError(null);
-            setAuthNotice(
-              'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 1 jam. Silakan klik Masuk untuk login kembali menggunakan akun Google atau belajar.id yang terdaftar.'
-            );
-            try {
-              await signOut(auth);
-            } catch {
-              // Ignore signOut failure
-            }
-            if (seq === authCheckSeqRef.current) {
-              resetSignedOutState();
-            }
-            return;
-          }
           const initialActivity = storedLastActivity > 0 ? storedLastActivity : bootNow;
           lastActivityAtRef.current = initialActivity;
           if (storedLastActivity === 0) {
@@ -655,7 +706,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Auto-logout jika tidak ada aktivitas selama 1 jam
+  // Auto-logout jika tidak ada aktivitas selama 20 menit
   useEffect(() => {
     if (!authReady || authVerificationLoading || !firebaseUser) return;
 
@@ -681,7 +732,7 @@ export default function App() {
       clearLastActivityMs(uid);
       setAuthError(null);
       setAuthNotice(
-        'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 1 jam. Silakan klik Masuk untuk login kembali menggunakan akun yang terdaftar.'
+        'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 20 menit. Silakan klik Masuk untuk login kembali menggunakan akun yang terdaftar.'
       );
       setActiveTab('home');
       setDataMasterOpen(false);
@@ -692,7 +743,7 @@ export default function App() {
       try {
         await signOut(auth);
         showToastRef.current(
-          'Anda keluar otomatis karena aplikasi tidak digunakan selama 1 jam.',
+          'Anda keluar otomatis karena aplikasi tidak digunakan selama 20 menit.',
           'info'
         );
       } catch (err) {
@@ -718,6 +769,10 @@ export default function App() {
     const recordActivity = () => {
       if (idleLogoutInFlightRef.current) return;
       const nowMs = Date.now();
+      const elapsedMemory = nowMs - lastActivityAtRef.current;
+      if (elapsedMemory >= 0 && elapsedMemory < ACTIVITY_MEMORY_THROTTLE_MS) {
+        return;
+      }
       if (isExpiredAt(nowMs)) {
         void performIdleLogout();
         return;
@@ -745,12 +800,10 @@ export default function App() {
 
     const activityEvents: Array<keyof WindowEventMap> = [
       'pointerdown',
-      'mousedown',
       'keydown',
       'scroll',
       'touchstart',
       'mousemove',
-      'click',
     ];
 
     activityEvents.forEach((evt) =>
@@ -4114,6 +4167,16 @@ export default function App() {
             </div>
           )}
           <div id="print-workspace" className={`print-container mx-auto ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+            <Suspense
+              fallback={
+                <div className="flex min-h-[280px] items-center justify-center rounded-xl border border-slate-200/80 bg-white/80 p-8">
+                  <div className="text-center">
+                    <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-navy-900 border-t-transparent" />
+                    <p className="mt-2.5 text-xs font-medium text-slate-600">Memuat halaman...</p>
+                  </div>
+                </div>
+              }
+            >
             {activeTab === 'home' && (
               <HomeView
                 settings={settings}
@@ -4479,6 +4542,7 @@ export default function App() {
                 uid={uid}
               />
             )}
+            </Suspense>
           </div>
         </main>
       </div>
