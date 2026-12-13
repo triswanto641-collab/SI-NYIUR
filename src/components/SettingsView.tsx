@@ -44,6 +44,10 @@ import {
   syncMenuChangeToNetlify,
 } from '../services/netlifySyncService';
 import {
+  isSupabaseConfigured,
+  syncLocalCacheToSupabaseNow,
+} from '../services/supabaseBackup';
+import {
   ADMIN_EMAIL,
   CLASS_LIST,
   CLOUDFLARE_DASHBOARD_URL,
@@ -118,6 +122,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [activeSection, setActiveSection] = useState<SettingsSectionTab>('all');
   const [saving, setSaving] = useState(false);
   const [migrating, setMigrating] = useState(false);
+  const [syncingSupabaseBackup, setSyncingSupabaseBackup] = useState(false);
   const [hasLegacyData, setHasLegacyData] = useState(false);
 
   const classList = useMemo(
@@ -286,6 +291,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('File backup JSON berhasil diunduh.', 'success');
+  };
+
+  const handleSyncSupabaseBackup = async () => {
+    if (!isSupabaseConfigured()) {
+      showToast('Konfigurasi Supabase belum aktif.', 'error');
+      return;
+    }
+    setSyncingSupabaseBackup(true);
+    try {
+      const res = await syncLocalCacheToSupabaseNow();
+      showToast(
+        res.syncedCount > 0
+          ? `${res.syncedCount} dokumen data sekolah berhasil disinkronkan ke cadangan Supabase.`
+          : 'Semua data yang termuat saat ini sudah tersinkron di cadangan Supabase.',
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        formatAppErrorMessage(err, 'Gagal menyinkronkan cadangan ke Supabase.'),
+        'error'
+      );
+    } finally {
+      setSyncingSupabaseBackup(false);
+    }
   };
 
   const handleMigrateLegacy = async () => {
@@ -2386,6 +2415,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 <CloudUpload className="h-4 w-4" />
                 <span>{migrating ? 'Mengunggah...' : 'Migrasikan Data Lokal ke Cloud'}</span>
+              </button>
+            )}
+            {isSupabaseConfigured() && (
+              <button
+                type="button"
+                disabled={syncingSupabaseBackup}
+                onClick={handleSyncSupabaseBackup}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-4 w-4 ${syncingSupabaseBackup ? 'animate-spin' : ''}`} />
+                <span>{syncingSupabaseBackup ? 'Menyinkronkan...' : 'Sinkronkan Cadangan Supabase'}</span>
               </button>
             )}
             <button

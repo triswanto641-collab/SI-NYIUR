@@ -91,11 +91,18 @@ import {
   syncStaffRolesBatchInFirestore,
 } from './services/firestoreService';
 import {
+  isSupabaseFallbackActive,
+  onSupabaseFallbackChange,
   resilientGetDoc,
   resilientGetDocs,
   subscribeFirestoreDoc,
   subscribeFirestoreQuery,
 } from './services/resilientFirestore';
+import {
+  getSupabasePermissionDeniedReason,
+  isSupabasePermissionError,
+  onSupabasePermissionDenied,
+} from './services/supabaseBackup';
 import {
   ADMIN_EMAIL,
   APP_LOGO_URL,
@@ -322,7 +329,12 @@ export default function App() {
   const knownCustomMenuIdsRef = useRef<Set<string>>(new Set());
 
   const [lastSeenAnnouncementMs, setLastSeenAnnouncementMs] = useState<number>(0);
-  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState<boolean>(false);
+  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState<boolean>(() =>
+    isSupabaseFallbackActive()
+  );
+  const [supabasePermissionDenied, setSupabasePermissionDenied] = useState<string | null>(() =>
+    getSupabasePermissionDeniedReason()
+  );
   const [quotaBannerDismissed, setQuotaBannerDismissed] = useState<boolean>(false);
   const quotaToastShownRef = useRef<boolean>(false);
 
@@ -332,11 +344,31 @@ export default function App() {
     if (!quotaToastShownRef.current) {
       quotaToastShownRef.current = true;
       showToastRef.current(
-        'Kuota baca harian Firestore telah tercapai. Data lokal tersimpan (cache) tetap ditampilkan.',
+        getSupabasePermissionDeniedReason()
+          ? 'Kuota baca harian Firestore telah tercapai. Data lokal tersimpan (cache) tetap ditampilkan.'
+          : 'Kuota harian Firestore tercapai. Aplikasi beralih otomatis ke cadangan Supabase.',
         'info'
       );
     }
   };
+
+  useEffect(() => {
+    if (isSupabaseFallbackActive()) {
+      markQuotaExceededRef.current();
+    }
+    const unsubFallback = onSupabaseFallbackChange((active) => {
+      if (active) {
+        markQuotaExceededRef.current();
+      }
+    });
+    const unsubPerm = onSupabasePermissionDenied((reason) => {
+      setSupabasePermissionDenied(reason);
+    });
+    return () => {
+      unsubFallback();
+      unsubPerm();
+    };
+  }, []);
 
   // Error State to propagate unexpected non-quota/non-offline onSnapshot errors to ErrorBoundary
   const [fatalError, setFatalError] = useState<Error | null>(null);
@@ -353,7 +385,12 @@ export default function App() {
       return;
     }
     if (isFirestoreQuotaExceededError(error)) {
-      console.warn(`Kuota baca harian Firestore penuh saat memuat ${path}; memakai cache lokal.`);
+      console.warn(`Kuota baca harian Firestore penuh saat memuat ${path}; memakai cache/cadangan.`);
+      markQuotaExceededRef.current();
+      return;
+    }
+    if (isSupabasePermissionError(error)) {
+      console.warn(`Izin tabel cadangan Supabase belum aktif saat memuat ${path}; memakai cache lokal.`);
       markQuotaExceededRef.current();
       return;
     }
@@ -516,8 +553,8 @@ export default function App() {
             if (seq !== authCheckSeqRef.current) return;
             justLoggedInRef.current = false;
             setAuthError(
-              isFirestoreQuotaExceededError(verifyErr)
-                ? 'Kuota baca harian Firestore telah tercapai dan cadangan belum dapat diakses. Silakan coba masuk kembali beberapa saat lagi.'
+              isFirestoreQuotaExceededError(verifyErr) || isSupabasePermissionError(verifyErr)
+                ? 'Kuota baca harian Firestore telah tercapai dan cadangan Supabase belum diberi izin akses tabel backup_records. Silakan aktifkan GRANT tabel Supabase atau coba kembali setelah kuota reset.'
                 : 'Gagal memverifikasi status pendaftaran akun Anda. Pastikan koneksi internet aktif lalu coba masuk kembali.'
             );
             try {
@@ -4019,10 +4056,12 @@ export default function App() {
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <div className="space-y-1">
                   <p className="font-semibold">
-                    Kuota Baca Harian Firestore Tercapai (Mode Cache Lokal Aktif)
+                    {supabasePermissionDenied
+                      ? 'Kuota Baca Harian Firestore Tercapai (Mode Cache Lokal Aktif)'
+                      : 'Kuota Harian Firestore Tercapai (Cadangan Supabase Aktif)'}
                   </p>
                   <p className="leading-relaxed text-amber-800">
-                    Batas unit baca gratis harian database (50.000/hari) telah tercapai dan akan direset otomatis besok (00.00 waktu Pacific / ~15.00 WIB). Data yang sudah tersimpan di perangkat ini tetap dapat dibuka.{' '}
+                    Batas unit baca gratis harian database (50.000/hari) telah tercapai dan akan direset otomatis besok (00.00 waktu Pacific / ~15.00 WIB). Data yang sudah tersimpan tetap dapat dibuka.{' '}
                     <a
                       href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${FIRESTORE_DATABASE_ID}/data?openUpgradeDialog=true`}
                       target="_blank"
@@ -4041,6 +4080,14 @@ export default function App() {
                       Info Kuota Spark Plan
                     </a>
                   </p>
+                  {supabasePermissionDenied && (
+                    <p className="leading-relaxed text-amber-900">
+                      Cadangan Supabase (<code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">public.backup_records</code>) belum memiliki izin role <code className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px]">anon</code>. Jalankan di Supabase SQL Editor:{' '}
+                      <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px]">
+                        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.backup_records TO anon, authenticated;
+                      </code>
+                    </p>
+                  )}
                 </div>
               </div>
               <button

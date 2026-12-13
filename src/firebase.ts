@@ -127,7 +127,11 @@ export function isTransientFirestoreOfflineError(error: unknown): boolean {
     code === 'unavailable' ||
     msg.includes('client is offline') ||
     msg.includes('unavailable') ||
-    msg.includes("backend didn't respond")
+    msg.includes("backend didn't respond") ||
+    msg.includes('failed to fetch') ||
+    msg.includes('fetch failed') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed')
   );
 }
 

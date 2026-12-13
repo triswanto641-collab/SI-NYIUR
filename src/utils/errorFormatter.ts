@@ -1,10 +1,14 @@
 export function formatAppErrorMessage(err: unknown, fallback: string): string {
+  const objMsg =
+    err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string'
+      ? String((err as { message: string }).message)
+      : '';
   const rawMsg =
     err instanceof Error
       ? err.message
       : typeof err === 'string'
       ? err
-      : '';
+      : objMsg;
   const trimmed = rawMsg.trim();
   if (!trimmed) return fallback;
 
@@ -30,6 +34,14 @@ export function formatAppErrorMessage(err: unknown, fallback: string): string {
   }
 
   const lower = innerError.toLowerCase();
+
+  if (
+    lower.includes('42501') ||
+    lower.includes('permission denied for table') ||
+    lower.includes('backup_records')
+  ) {
+    return 'Izin akses tabel cadangan Supabase (backup_records) belum aktif. Jalankan GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.backup_records TO anon, authenticated di Supabase SQL Editor.';
+  }
 
   if (
     lower.includes('permission-denied') ||

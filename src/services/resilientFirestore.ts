@@ -30,7 +30,9 @@ import {
   getCachedDocPayload,
   hasCachedDoc,
   isSupabaseConfigured,
+  isSupabasePermissionError,
   listBackupCollection,
+  queueAutoBackupSnapshot,
   queueBackgroundBackupSync,
   removeDocFromCache,
   seedDocCache,
@@ -201,6 +203,7 @@ async function readDocFromSupabaseOrCache(
       if (cached && cached.exists()) {
         const d = cached.data() as Record<string, any>;
         seedDocCache(collectionName, docId, d, false);
+        queueAutoBackupSnapshot([{ collectionName, docId, data: d }]);
         return makeDocSnapshot(collectionName, docId, d, true);
       }
       return makeDocSnapshot(collectionName, docId, null, false);
@@ -262,7 +265,7 @@ async function readQueryFromSupabaseOrCache(
         return makeQuerySnapshot(collectionName, filtered, false);
       }
 
-      // If backup_records is currently empty for this collection, preserve any local Firestore IndexedDB cache
+      // If backup_records is currently empty for this collection, preserve any local Firestore IndexedDB cache and backfill Supabase
       const cachedSnap = await getDocsFromCache(q).catch(() => null);
       if (cachedSnap && !cachedSnap.empty) {
         const cachedEntries = cachedSnap.docs.map((d) => {
@@ -270,6 +273,14 @@ async function readQueryFromSupabaseOrCache(
           seedDocCache(collectionName, d.id, data, false);
           return { id: d.id, data };
         });
+        queueAutoBackupSnapshot(
+          cachedEntries.map((e) => ({
+            collectionName,
+            docId: e.id,
+            data: e.data,
+            schoolId: schoolId === null ? undefined : schoolId,
+          }))
+        );
         return makeQuerySnapshot(collectionName, cachedEntries, true);
       }
 
@@ -319,7 +330,9 @@ export async function resilientGetDoc(
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      seedDocCache(collectionName, docId, snap.data() as Record<string, any>, false);
+      const d = snap.data() as Record<string, any>;
+      seedDocCache(collectionName, docId, d, false);
+      queueAutoBackupSnapshot([{ collectionName, docId, data: d }]);
     }
     return snap as unknown as ResilientDocSnapshot<Record<string, any>>;
   } catch (err) {
@@ -384,9 +397,20 @@ export async function resilientGetDocs(
 
   try {
     const snap = await getDocs(q);
+    const itemsToMirror: BackupUpsertItem[] = [];
     snap.forEach((d) => {
-      seedDocCache(opts.collectionName, d.id, d.data() as Record<string, any>, false);
+      const data = d.data() as Record<string, any>;
+      seedDocCache(opts.collectionName, d.id, data, false);
+      itemsToMirror.push({
+        collectionName: opts.collectionName,
+        docId: d.id,
+        data,
+        schoolId: opts.schoolId === null ? undefined : opts.schoolId,
+      });
     });
+    if (itemsToMirror.length > 0) {
+      queueAutoBackupSnapshot(itemsToMirror);
+    }
     return snap as unknown as ResilientQuerySnapshot<Record<string, any>>;
   } catch (err) {
     if (isFirestoreQuotaExceededError(err)) {
@@ -829,6 +853,7 @@ export function subscribeFirestoreDoc(params: {
         if (cached && cached.exists()) {
           const d = cached.data() as Record<string, any>;
           seedDocCache(collectionName, docId, d, false);
+          queueAutoBackupSnapshot([{ collectionName, docId, data: d }]);
           deliveredNonEmpty = true;
           onNext(makeDocSnapshot(collectionName, docId, d, true));
           return;
@@ -844,10 +869,28 @@ export function subscribeFirestoreDoc(params: {
     } catch (supErr) {
       if (disposed) return;
       if (!deliveredNonEmpty) {
+        const cached = await getDocFromCache(ref).catch(() => null);
+        if (disposed) return;
+        if (cached && cached.exists()) {
+          const d = cached.data() as Record<string, any>;
+          seedDocCache(collectionName, docId, d, false);
+          deliveredNonEmpty = true;
+          onNext(makeDocSnapshot(collectionName, docId, d, true));
+          return;
+        }
         const mem = getCachedDocPayload(collectionName, docId);
         if (mem) {
           deliveredNonEmpty = true;
           onNext(makeDocSnapshot(collectionName, docId, mem, true));
+          return;
+        }
+        if (
+          supabaseFallbackActive ||
+          isFirestoreQuotaExceededError(originalError) ||
+          isSupabasePermissionError(supErr) ||
+          isTransientFirestoreOfflineError(supErr)
+        ) {
+          onNext(makeDocSnapshot(collectionName, docId, null, true));
           return;
         }
         onError?.(originalError || supErr);
@@ -880,8 +923,10 @@ export function subscribeFirestoreDoc(params: {
       (snap) => {
         if (disposed || usingSupabaseStream) return;
         if (snap.exists()) {
+          const d = snap.data() as Record<string, any>;
           deliveredNonEmpty = true;
-          seedDocCache(collectionName, docId, snap.data() as Record<string, any>, false);
+          seedDocCache(collectionName, docId, d, false);
+          queueAutoBackupSnapshot([{ collectionName, docId, data: d }]);
         }
         onNext(snap as unknown as ResilientDocSnapshot<Record<string, any>>);
       },
@@ -944,13 +989,72 @@ export function subscribeFirestoreQuery(params: {
       if (disposed) return;
       const filtered = filterFn ? entries.filter((e) => filterFn(e.data, e.id)) : entries;
 
-      if (filtered.length > 0 || hasCompletedFallbackWrite || !hasDeliveredNonEmptyCache) {
-        if (filtered.length > 0) hasDeliveredNonEmptyCache = true;
+      if (filtered.length > 0) {
+        hasDeliveredNonEmptyCache = true;
         onNext(makeQuerySnapshot(collectionName, filtered, false));
+        return;
+      }
+
+      if (!fromLocalMutation) {
+        // Supabase backup_records is currently empty for this collection: preserve local IndexedDB/memory cache and backfill Supabase!
+        const cachedSnap = await getDocsFromCache(q).catch(() => null);
+        if (disposed) return;
+        if (cachedSnap && !cachedSnap.empty) {
+          const cachedEntries = cachedSnap.docs.map((d) => {
+            const data = d.data() as Record<string, any>;
+            seedDocCache(collectionName, d.id, data, false);
+            return { id: d.id, data };
+          });
+          queueAutoBackupSnapshot(
+            cachedEntries.map((e) => ({
+              collectionName,
+              docId: e.id,
+              data: e.data,
+              schoolId: schoolId === null ? undefined : schoolId,
+            }))
+          );
+          hasDeliveredNonEmptyCache = true;
+          onNext(makeQuerySnapshot(collectionName, cachedEntries, true));
+          return;
+        }
+        const memEntries = getCachedCollectionEntries(
+          collectionName,
+          schoolId === null ? null : schoolId
+        );
+        const filteredMem = filterFn ? memEntries.filter((e) => filterFn(e.data, e.id)) : memEntries;
+        if (filteredMem.length > 0) {
+          queueAutoBackupSnapshot(
+            filteredMem.map((e) => ({
+              collectionName,
+              docId: e.id,
+              data: e.data,
+              schoolId: schoolId === null ? undefined : schoolId,
+            }))
+          );
+          hasDeliveredNonEmptyCache = true;
+          onNext(makeQuerySnapshot(collectionName, filteredMem, true));
+          return;
+        }
+      }
+
+      if (hasCompletedFallbackWrite || !hasDeliveredNonEmptyCache) {
+        onNext(makeQuerySnapshot(collectionName, [], false));
       }
     } catch (supErr) {
       if (disposed) return;
       if (!hasDeliveredNonEmptyCache) {
+        const cachedSnap = await getDocsFromCache(q).catch(() => null);
+        if (disposed) return;
+        if (cachedSnap && !cachedSnap.empty) {
+          const cachedEntries = cachedSnap.docs.map((d) => {
+            const data = d.data() as Record<string, any>;
+            seedDocCache(collectionName, d.id, data, false);
+            return { id: d.id, data };
+          });
+          hasDeliveredNonEmptyCache = true;
+          onNext(makeQuerySnapshot(collectionName, cachedEntries, true));
+          return;
+        }
         const memEntries = getCachedCollectionEntries(
           collectionName,
           schoolId === null ? null : schoolId
@@ -959,6 +1063,15 @@ export function subscribeFirestoreQuery(params: {
         if (filteredMem.length > 0) {
           hasDeliveredNonEmptyCache = true;
           onNext(makeQuerySnapshot(collectionName, filteredMem, true));
+          return;
+        }
+        if (
+          supabaseFallbackActive ||
+          isFirestoreQuotaExceededError(originalError) ||
+          isSupabasePermissionError(supErr) ||
+          isTransientFirestoreOfflineError(supErr)
+        ) {
+          onNext(makeQuerySnapshot(collectionName, [], true));
           return;
         }
         onError?.(originalError || supErr);
@@ -993,9 +1106,20 @@ export function subscribeFirestoreQuery(params: {
         if (!snap.empty) {
           hasDeliveredNonEmptyCache = true;
         }
+        const itemsToMirror: BackupUpsertItem[] = [];
         snap.forEach((d) => {
-          seedDocCache(collectionName, d.id, d.data() as Record<string, any>, false);
+          const data = d.data() as Record<string, any>;
+          seedDocCache(collectionName, d.id, data, false);
+          itemsToMirror.push({
+            collectionName,
+            docId: d.id,
+            data,
+            schoolId: schoolId === null ? undefined : schoolId,
+          });
         });
+        if (itemsToMirror.length > 0) {
+          queueAutoBackupSnapshot(itemsToMirror);
+        }
         onNext(snap as unknown as ResilientQuerySnapshot<Record<string, any>>);
       },
       (error) => {

@@ -23,8 +23,117 @@ let cachedClient: SupabaseClient | null = null;
 let conflictTarget: 'id' | 'collection_name,id' = 'id';
 let conflictFallbackRequired = false;
 let warnedBackgroundSyncError = false;
+let supabasePermissionDeniedReason: string | null = null;
+const permissionListeners = new Set<(reason: string | null) => void>();
 
 const docCache = new Map<string, Record<string, unknown>>();
+const syncedDocSignatures = new Map<string, string>();
+const pendingAutoBackup = new Map<string, BackupUpsertItem>();
+let autoBackupFlushTimer: number | null = null;
+let activeAutoBackupPromise: Promise<void> | null = null;
+
+function computePayloadSignature(payload: Record<string, unknown>): string {
+  const json = JSON.stringify(payload);
+  let hash = 2166136261;
+  for (let i = 0; i < json.length; i += 1) {
+    hash ^= json.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${json.length}:${hash >>> 0}`;
+}
+
+function markPayloadSynced(cacheKey: string, payload: Record<string, unknown>): void {
+  try {
+    syncedDocSignatures.set(cacheKey, computePayloadSignature(payload));
+  } catch {
+    // Ignore serialization signature issues
+  }
+}
+
+export function isSupabasePermissionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    const str = String(err ?? '').toLowerCase();
+    return (
+      str.includes('42501') ||
+      str.includes('permission denied for table') ||
+      str.includes('row-level security policy') ||
+      str.includes('insufficient privilege')
+    );
+  }
+  const obj = err as { code?: unknown; message?: unknown; hint?: unknown; details?: unknown };
+  const code = String(obj.code || '').trim();
+  const combined = `${String(obj.message || '')} ${String(obj.hint || '')} ${String(obj.details || '')}`.toLowerCase();
+  return (
+    code === '42501' ||
+    combined.includes('permission denied for table') ||
+    combined.includes('row-level security policy') ||
+    combined.includes('insufficient privilege')
+  );
+}
+
+export function toSupabaseError(err: unknown): Error & { code?: string; details?: string; hint?: string } {
+  if (err instanceof Error) {
+    return err as Error & { code?: string; details?: string; hint?: string };
+  }
+  if (err && typeof err === 'object') {
+    const obj = err as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+    const code = typeof obj.code === 'string' && obj.code.trim() ? obj.code.trim() : undefined;
+    const details = typeof obj.details === 'string' && obj.details.trim() ? obj.details.trim() : undefined;
+    const hint = typeof obj.hint === 'string' && obj.hint.trim() ? obj.hint.trim() : undefined;
+    const msg =
+      typeof obj.message === 'string' && obj.message.trim()
+        ? obj.message.trim()
+        : 'Gagal mengakses cadangan Supabase.';
+    const fullMsg = [code ? `[${code}] ${msg}` : msg, hint ? `(${hint})` : ''].filter(Boolean).join(' ');
+    const wrapped = new Error(fullMsg) as Error & { code?: string; details?: string; hint?: string };
+    if (code) wrapped.code = code;
+    if (details) wrapped.details = details;
+    if (hint) wrapped.hint = hint;
+    return wrapped;
+  }
+  return new Error(String(err || 'Gagal mengakses cadangan Supabase.'));
+}
+
+export function getSupabasePermissionDeniedReason(): string | null {
+  return supabasePermissionDeniedReason;
+}
+
+export function onSupabasePermissionDenied(cb: (reason: string | null) => void): () => void {
+  permissionListeners.add(cb);
+  return () => {
+    permissionListeners.delete(cb);
+  };
+}
+
+function recordSupabaseError(err: unknown): Error {
+  const wrapped = toSupabaseError(err);
+  if (isSupabasePermissionError(err) || isSupabasePermissionError(wrapped)) {
+    if (!supabasePermissionDeniedReason) {
+      supabasePermissionDeniedReason = wrapped.message;
+      console.warn(
+        'Cadangan Supabase (backup_records) belum memiliki izin akses untuk role anon (42501). Aplikasi tetap menggunakan cache lokal.'
+      );
+      permissionListeners.forEach((cb) => {
+        try {
+          cb(supabasePermissionDeniedReason);
+        } catch {
+          // Ignore callback error
+        }
+      });
+    }
+  }
+  return wrapped;
+}
+
+function createPermissionDeniedError(): Error {
+  return Object.assign(
+    new Error(
+      supabasePermissionDeniedReason ||
+        '[42501] permission denied for table backup_records'
+    ),
+    { code: '42501' }
+  );
+}
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
@@ -276,10 +385,10 @@ async function performRowsUpsert(client: SupabaseClient, rows: BackupRecordRow[]
       if (isOnConflictConstraintError(retry.error)) {
         conflictFallbackRequired = true;
       } else {
-        throw retry.error;
+        throw recordSupabaseError(retry.error);
       }
     } else {
-      throw error;
+      throw recordSupabaseError(error);
     }
   }
 
@@ -292,7 +401,7 @@ async function performRowsUpsert(client: SupabaseClient, rows: BackupRecordRow[]
       .eq('id', row.id)
       .limit(1);
 
-    if (existingRes.error) throw existingRes.error;
+    if (existingRes.error) throw recordSupabaseError(existingRes.error);
 
     if (existingRes.data && existingRes.data.length > 0) {
       const updateRes = await client
@@ -304,10 +413,10 @@ async function performRowsUpsert(client: SupabaseClient, rows: BackupRecordRow[]
         })
         .eq('collection_name', row.collection_name)
         .eq('id', row.id);
-      if (updateRes.error) throw updateRes.error;
+      if (updateRes.error) throw recordSupabaseError(updateRes.error);
     } else {
       const insertRes = await client.from(SUPABASE_BACKUP_TABLE).insert(row);
-      if (insertRes.error) throw insertRes.error;
+      if (insertRes.error) throw recordSupabaseError(insertRes.error);
     }
   }
 }
@@ -319,6 +428,9 @@ export async function getBackupDoc(params: {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error('Konfigurasi Supabase belum tersedia.');
+  }
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
   }
 
   const compositeId = makeBackupRowId(params.collectionName, params.docId);
@@ -333,7 +445,7 @@ export async function getBackupDoc(params: {
     .limit(2);
 
   if (error) {
-    throw error;
+    throw recordSupabaseError(error);
   }
 
   if (!data || data.length === 0) {
@@ -350,6 +462,7 @@ export async function getBackupDoc(params: {
       : {};
 
   seedDocCache(params.collectionName, params.docId, rawPayload, false);
+  markPayloadSynced(makeBackupRowId(params.collectionName, params.docId), rawPayload);
 
   return {
     id: params.docId,
@@ -366,30 +479,49 @@ export async function listBackupCollection(params: {
   if (!client) {
     throw new Error('Konfigurasi Supabase belum tersedia.');
   }
-
-  let q = client
-    .from(SUPABASE_BACKUP_TABLE)
-    .select('id, collection_name, school_id, payload, updated_at')
-    .eq('collection_name', params.collectionName);
-
-  if (params.schoolId) {
-    q = q.eq('school_id', params.schoolId);
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
   }
 
-  q = q.order('updated_at', { ascending: false });
+  const maxTotal =
+    typeof params.limitCount === 'number' && params.limitCount > 0 ? params.limitCount : 5000;
+  const PAGE_SIZE = 1000;
+  const allRows: Array<{
+    id: unknown;
+    collection_name?: unknown;
+    school_id?: unknown;
+    payload?: unknown;
+    updated_at?: unknown;
+  }> = [];
 
-  if (typeof params.limitCount === 'number' && params.limitCount > 0) {
-    q = q.limit(params.limitCount);
-  }
+  for (let offset = 0; offset < maxTotal; offset += PAGE_SIZE) {
+    const end = Math.min(maxTotal - 1, offset + PAGE_SIZE - 1);
+    let q = client
+      .from(SUPABASE_BACKUP_TABLE)
+      .select('id, collection_name, school_id, payload, updated_at')
+      .eq('collection_name', params.collectionName);
 
-  const { data, error } = await q;
-  if (error) {
-    throw error;
+    if (params.schoolId) {
+      q = q.eq('school_id', params.schoolId);
+    }
+
+    q = q.order('updated_at', { ascending: false }).range(offset, end);
+
+    const { data, error } = await q;
+    if (error) {
+      throw recordSupabaseError(error);
+    }
+
+    const batchRows = data || [];
+    allRows.push(...batchRows);
+    if (batchRows.length < PAGE_SIZE) {
+      break;
+    }
   }
 
   const byDocId = new Map<string, { isComposite: boolean; entry: BackupDocumentEntry }>();
 
-  (data || []).forEach((row) => {
+  allRows.forEach((row) => {
     const rawRowId = String(row.id || '');
     if (!rawRowId) return;
     const isComposite = rawRowId.startsWith(`${params.collectionName}::`);
@@ -405,6 +537,7 @@ export async function listBackupCollection(params: {
     }
 
     seedDocCache(params.collectionName, docId, rawPayload, false);
+    markPayloadSynced(makeBackupRowId(params.collectionName, docId), rawPayload);
     byDocId.set(docId, {
       isComposite,
       entry: {
@@ -456,6 +589,10 @@ export async function upsertBackupRecord(params: {
 
   docCache.set(cacheKey, finalPayload);
 
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
+  }
+
   const resolvedSchoolId =
     typeof finalPayload.schoolId === 'string' && finalPayload.schoolId.trim()
       ? finalPayload.schoolId.trim()
@@ -470,6 +607,7 @@ export async function upsertBackupRecord(params: {
   };
 
   await performRowsUpsert(client, [row]);
+  markPayloadSynced(cacheKey, finalPayload);
 }
 
 export interface BackupUpsertItem {
@@ -538,11 +676,39 @@ export async function upsertBackupBatch(items: BackupUpsertItem[]): Promise<void
   }
 
   const rows = Array.from(deduped.values());
-  const CHUNK_SIZE = 10;
-  for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
-    const chunk = rows.slice(i, i + CHUNK_SIZE);
-    await performRowsUpsert(client, chunk);
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
   }
+
+  const MAX_ROWS_PER_CHUNK = 12;
+  const MAX_BYTES_PER_CHUNK = 750_000;
+  let currentChunk: BackupRecordRow[] = [];
+  let currentBytes = 0;
+
+  const flushChunk = async () => {
+    if (currentChunk.length === 0) return;
+    const chunkToSend = currentChunk;
+    currentChunk = [];
+    currentBytes = 0;
+    await performRowsUpsert(client, chunkToSend);
+    chunkToSend.forEach((r) => {
+      markPayloadSynced(r.id, r.payload);
+    });
+  };
+
+  for (const row of rows) {
+    const rowBytes = JSON.stringify(row).length;
+    if (
+      currentChunk.length > 0 &&
+      (currentChunk.length >= MAX_ROWS_PER_CHUNK ||
+        currentBytes + rowBytes > MAX_BYTES_PER_CHUNK)
+    ) {
+      await flushChunk();
+    }
+    currentChunk.push(row);
+    currentBytes += rowBytes;
+  }
+  await flushChunk();
 }
 
 export async function deleteBackupRecord(params: {
@@ -550,9 +716,15 @@ export async function deleteBackupRecord(params: {
   docId: string;
 }): Promise<void> {
   removeDocFromCache(params.collectionName, params.docId);
+  const cacheKey = makeBackupRowId(params.collectionName, params.docId);
+  syncedDocSignatures.delete(cacheKey);
+  pendingAutoBackup.delete(cacheKey);
   const client = getSupabaseClient();
   if (!client) {
     throw new Error('Konfigurasi Supabase belum tersedia.');
+  }
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
   }
 
   const compositeId = makeBackupRowId(params.collectionName, params.docId);
@@ -566,7 +738,7 @@ export async function deleteBackupRecord(params: {
     .in('id', candidateIds);
 
   if (error) {
-    throw error;
+    throw recordSupabaseError(error);
   }
 }
 
@@ -576,8 +748,11 @@ export async function deleteBackupBatch(items: BackupDeleteItem[]): Promise<void
 
   items.forEach((item) => {
     removeDocFromCache(item.collectionName, item.docId);
+    const cacheKey = makeBackupRowId(item.collectionName, item.docId);
+    syncedDocSignatures.delete(cacheKey);
+    pendingAutoBackup.delete(cacheKey);
     const set = byCollection.get(item.collectionName) || new Set<string>();
-    set.add(makeBackupRowId(item.collectionName, item.docId));
+    set.add(cacheKey);
     set.add(item.docId);
     byCollection.set(item.collectionName, set);
   });
@@ -585,6 +760,9 @@ export async function deleteBackupBatch(items: BackupDeleteItem[]): Promise<void
   const client = getSupabaseClient();
   if (!client) {
     throw new Error('Konfigurasi Supabase belum tersedia.');
+  }
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
   }
 
   for (const [collectionName, idSet] of byCollection.entries()) {
@@ -597,19 +775,142 @@ export async function deleteBackupBatch(items: BackupDeleteItem[]): Promise<void
         .delete()
         .eq('collection_name', collectionName)
         .in('id', chunk);
-      if (error) throw error;
+      if (error) throw recordSupabaseError(error);
     }
   }
 }
 
+async function drainAutoBackupQueue(): Promise<void> {
+  if (activeAutoBackupPromise) {
+    return activeAutoBackupPromise;
+  }
+  activeAutoBackupPromise = (async () => {
+    try {
+      while (pendingAutoBackup.size > 0) {
+        if (!isSupabaseConfigured() || supabasePermissionDeniedReason) {
+          pendingAutoBackup.clear();
+          return;
+        }
+        const batch = Array.from(pendingAutoBackup.values());
+        pendingAutoBackup.clear();
+        await upsertBackupBatch(batch);
+      }
+    } catch (err) {
+      if (!warnedBackgroundSyncError) {
+        warnedBackgroundSyncError = true;
+        console.warn('Auto-backup cadangan Supabase tertunda:', toSupabaseError(err).message);
+      }
+    } finally {
+      activeAutoBackupPromise = null;
+      if (pendingAutoBackup.size > 0 && !supabasePermissionDeniedReason) {
+        scheduleAutoBackupFlush();
+      }
+    }
+  })();
+  return activeAutoBackupPromise;
+}
+
+function scheduleAutoBackupFlush(): void {
+  if (autoBackupFlushTimer !== null) return;
+  if (typeof window === 'undefined') {
+    void drainAutoBackupQueue();
+    return;
+  }
+  autoBackupFlushTimer = window.setTimeout(() => {
+    autoBackupFlushTimer = null;
+    void drainAutoBackupQueue();
+  }, 450);
+}
+
+export function queueAutoBackupSnapshot(items: BackupUpsertItem[]): void {
+  if (!isSupabaseConfigured() || supabasePermissionDeniedReason || items.length === 0) return;
+
+  let queuedAny = false;
+  const nowMs = Date.now();
+  for (const item of items) {
+    if (!item.collectionName || !item.docId) continue;
+    const cacheKey = makeBackupRowId(item.collectionName, item.docId);
+    const serialized = serializeDocPayloadForSupabase(item.data, nowMs);
+    let sig = '';
+    try {
+      sig = computePayloadSignature(serialized);
+    } catch {
+      sig = String(nowMs);
+    }
+    if (syncedDocSignatures.get(cacheKey) === sig) {
+      continue;
+    }
+    pendingAutoBackup.set(cacheKey, {
+      collectionName: item.collectionName,
+      docId: item.docId,
+      data: serialized,
+      merge: false,
+      schoolId: item.schoolId,
+    });
+    queuedAny = true;
+  }
+
+  if (queuedAny) {
+    scheduleAutoBackupFlush();
+  }
+}
+
+export async function syncLocalCacheToSupabaseNow(): Promise<{
+  syncedCount: number;
+  totalCached: number;
+}> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Konfigurasi Supabase belum tersedia.');
+  }
+  if (supabasePermissionDeniedReason) {
+    throw createPermissionDeniedError();
+  }
+  if (autoBackupFlushTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(autoBackupFlushTimer);
+    autoBackupFlushTimer = null;
+  }
+
+  const allItems: BackupUpsertItem[] = [];
+  docCache.forEach((payload, key) => {
+    const sepIdx = key.indexOf('::');
+    if (sepIdx <= 0) return;
+    const collectionName = key.slice(0, sepIdx);
+    const docId = key.slice(sepIdx + 2);
+    allItems.push({
+      collectionName,
+      docId,
+      data: payload,
+      merge: false,
+      schoolId:
+        typeof payload.schoolId === 'string' && payload.schoolId.trim()
+          ? payload.schoolId.trim()
+          : SCHOOL_ID,
+    });
+  });
+
+  if (activeAutoBackupPromise) {
+    await activeAutoBackupPromise;
+  }
+  pendingAutoBackup.clear();
+
+  if (allItems.length > 0) {
+    await upsertBackupBatch(allItems);
+  }
+
+  return {
+    syncedCount: allItems.length,
+    totalCached: docCache.size,
+  };
+}
+
 export function queueBackgroundBackupSync(taskName: string, task: () => Promise<void>): void {
-  if (!isSupabaseConfigured()) return;
+  if (!isSupabaseConfigured() || supabasePermissionDeniedReason) return;
   void Promise.resolve()
     .then(() => task())
     .catch((err) => {
       if (!warnedBackgroundSyncError) {
         warnedBackgroundSyncError = true;
-        console.warn(`Sinkronisasi cadangan Supabase (${taskName}) tertunda:`, err);
+        console.warn(`Sinkronisasi cadangan Supabase (${taskName}) tertunda:`, toSupabaseError(err).message);
       }
     });
 }
