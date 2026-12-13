@@ -120,6 +120,30 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isTransientFirestoreOfflineError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code || '';
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('unavailable') ||
+    msg.includes("backend didn't respond")
+  );
+}
+
+export function isFirestoreQuotaExceededError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code || '';
+  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('free daily read units') ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('resource_exhausted')
+  );
+}
+
 export async function testConnection(): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
@@ -134,6 +158,10 @@ export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
+    if (isFirestoreQuotaExceededError(error)) {
+      console.warn('Kuota harian Firestore penuh; aplikasi berjalan menggunakan cache lokal.');
+      return;
+    }
     const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
     if (msg.includes('the client is offline') || msg.includes('unavailable')) {
       if (!hasValidConfig) {
@@ -144,7 +172,5 @@ export async function testConnection(): Promise<void> {
     }
   }
 }
-
-void testConnection();
 
 export { firebaseConfig };

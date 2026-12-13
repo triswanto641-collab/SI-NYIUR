@@ -66,11 +66,13 @@ export function formatAppErrorMessage(err: unknown, fallback: string): string {
 
   if (
     lower.includes('resource-exhausted') ||
+    lower.includes('quota limit exceeded') ||
     lower.includes('quota exceeded') ||
+    lower.includes('free daily read units') ||
     lower.includes('too many requests') ||
     lower.includes('429')
   ) {
-    return 'Kuota permintaan layanan sedang penuh sementara. Tunggu beberapa saat lalu coba kembali.';
+    return 'Kuota baca/tulis harian Firestore telah tercapai (direset besok pukul 00.00 waktu Pacific / ~15.00 WIB). Data tersimpan lokal (cache) tetap dapat diakses.';
   }
 
   if (

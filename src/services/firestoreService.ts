@@ -191,10 +191,19 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     }
 
     const existing = snap.data();
-    await updateDoc(userRef, {
-      displayName,
-      lastLoginAt: serverTimestamp(),
-    });
+    const lastLoginMs =
+      typeof existing.lastLoginAt?.toMillis === 'function' ? existing.lastLoginAt.toMillis() : 0;
+    const shouldRefreshProfile =
+      existing.displayName !== displayName ||
+      lastLoginMs === 0 ||
+      Date.now() - lastLoginMs > 12 * 60 * 60 * 1000;
+
+    if (shouldRefreshProfile) {
+      await updateDoc(userRef, {
+        displayName,
+        lastLoginAt: serverTimestamp(),
+      });
+    }
 
     const resolvedRole: 'admin' | 'user' = isExplicitAdmin ? 'admin' : 'user';
 

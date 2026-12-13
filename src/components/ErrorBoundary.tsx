@@ -27,8 +27,12 @@ export class ErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     const raw = error?.message || 'Terjadi kesalahan pada aplikasi.';
     const readable = formatAppErrorMessage(error, 'Terjadi kesalahan pada aplikasi.');
+    const lowerRaw = raw.toLowerCase();
     const isQuotaError =
-      raw.includes('Quota exceeded') || raw.toLowerCase().includes('resource-exhausted');
+      lowerRaw.includes('quota exceeded') ||
+      lowerRaw.includes('quota limit exceeded') ||
+      lowerRaw.includes('free daily read units') ||
+      lowerRaw.includes('resource-exhausted');
     return {
       hasError: true,
       message: readable,
@@ -71,8 +75,17 @@ export class ErrorBoundary extends React.Component<
           <h2 className="text-lg font-bold text-navy-900">Terjadi Kendala Koneksi atau Izin Data</h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">{this.state.message}</p>
           {this.state.isQuotaError && (
-            <p className="mt-3 text-xs text-amber-700">
-              Kuota gratis harian Firestore tercapai dan akan direset besok. Anda juga dapat meninjau paket di{' '}
+            <p className="mt-3 text-xs leading-relaxed text-amber-800">
+              Kuota gratis harian Firestore (Spark plan — Enterprise edition) telah tercapai dan akan direset otomatis besok (00.00 PT). Lihat rincian kuota di{' '}
+              <a
+                href="https://firebase.google.com/pricing#cloud-firestore"
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold underline"
+              >
+                Harga Cloud Firestore
+              </a>{' '}
+              atau tinjau database di{' '}
               <a
                 href={quotaUpgradeUrl}
                 target="_blank"

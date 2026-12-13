@@ -1,7 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromCache,
+  getDocs,
+  getDocsFromCache,
+  limit,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
+import {
+  AlertTriangle,
   Armchair,
   ArrowLeftRight,
   Award,
@@ -70,8 +82,12 @@ import { useToast } from './components/Toast';
 import {
   auth,
   db,
+  firebaseConfig,
+  FIRESTORE_DATABASE_ID,
   googleProvider,
   handleFirestoreError,
+  isFirestoreQuotaExceededError,
+  isTransientFirestoreOfflineError,
   OperationType,
 } from './firebase';
 import {
@@ -182,17 +198,6 @@ function saveSeenAnnouncementMs(uid: string, ts: number): void {
   } catch {
     // Ignore storage errors in restricted iframes
   }
-}
-
-function isTransientFirestoreOfflineError(error: unknown): boolean {
-  const code = (error as { code?: string } | null)?.code || '';
-  const msg = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
-  return (
-    code === 'unavailable' ||
-    msg.includes('client is offline') ||
-    msg.includes('unavailable') ||
-    msg.includes('backend didn\'t respond')
-  );
 }
 
 const IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 jam tidak aktif -> keluar otomatis
@@ -316,12 +321,51 @@ export default function App() {
   const knownCustomMenuIdsRef = useRef<Set<string>>(new Set());
 
   const [lastSeenAnnouncementMs, setLastSeenAnnouncementMs] = useState<number>(0);
+  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState<boolean>(false);
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState<boolean>(false);
+  const quotaToastShownRef = useRef<boolean>(false);
 
-  // Error State to propagate async onSnapshot errors to ErrorBoundary
+  const markQuotaExceededRef = useRef<() => void>(() => {});
+  markQuotaExceededRef.current = () => {
+    setFirestoreQuotaExceeded(true);
+    if (!quotaToastShownRef.current) {
+      quotaToastShownRef.current = true;
+      showToastRef.current(
+        'Kuota baca harian Firestore telah tercapai. Data lokal tersimpan (cache) tetap ditampilkan.',
+        'info'
+      );
+    }
+  };
+
+  // Error State to propagate unexpected non-quota/non-offline onSnapshot errors to ErrorBoundary
   const [fatalError, setFatalError] = useState<Error | null>(null);
   if (fatalError) {
     throw fatalError;
   }
+
+  const handleListenerErrorRef = useRef<
+    (error: unknown, op: OperationType, path: string, fatalIfOther?: boolean) => void
+  >(() => {});
+  handleListenerErrorRef.current = (error, op, path, fatalIfOther = false) => {
+    if (isTransientFirestoreOfflineError(error)) {
+      console.warn(`Sinkronisasi ${path} tertunda (mode offline).`);
+      return;
+    }
+    if (isFirestoreQuotaExceededError(error)) {
+      console.warn(`Kuota baca harian Firestore penuh saat memuat ${path}; memakai cache lokal.`);
+      markQuotaExceededRef.current();
+      return;
+    }
+    try {
+      handleFirestoreError(error, op, path);
+    } catch (wrapped) {
+      if (fatalIfOther) {
+        setFatalError(wrapped as Error);
+      } else {
+        console.warn(`Gagal memuat ${path}:`, wrapped);
+      }
+    }
+  };
 
   // Listen to Firebase Auth State & Verify Registration
   useEffect(() => {
@@ -332,6 +376,9 @@ export default function App() {
         setFirebaseUser(null);
         setUserProfile(null);
         setLastSeenAnnouncementMs(0);
+        setFirestoreQuotaExceeded(false);
+        setQuotaBannerDismissed(false);
+        quotaToastShownRef.current = false;
         setSettings(DEFAULT_SCHOOL_SETTINGS);
         setHasExistingSettings(false);
         setAppConfig(DEFAULT_APP_CONFIG);
@@ -406,20 +453,52 @@ export default function App() {
         let grantedExplicitAdmin = false;
         if (!isBootAdmin) {
           try {
-            const [adminSnap, accSnap] = await Promise.all([
-              getDoc(doc(db, 'admins', user.uid)),
-              getDocs(
-                query(collection(db, 'teacher_accounts'), where('email', '==', emailLower))
-              ),
-            ]);
+            const adminRef = doc(db, 'admins', user.uid);
+            const accountsQuery = query(
+              collection(db, 'teacher_accounts'),
+              where('email', '==', emailLower)
+            );
+            let adminExists = false;
+            let accDocsData: Array<Record<string, unknown>> = [];
+
+            try {
+              const [adminSnap, accSnap] = await Promise.all([
+                getDoc(adminRef),
+                getDocs(accountsQuery),
+              ]);
+              adminExists = adminSnap.exists();
+              accDocsData = accSnap.docs.map((d) => d.data() as Record<string, unknown>);
+            } catch (networkErr) {
+              if (
+                isTransientFirestoreOfflineError(networkErr) ||
+                isFirestoreQuotaExceededError(networkErr)
+              ) {
+                if (isFirestoreQuotaExceededError(networkErr)) {
+                  markQuotaExceededRef.current();
+                }
+                const [cachedAdmin, cachedAccs] = await Promise.all([
+                  getDocFromCache(adminRef).catch(() => null),
+                  getDocsFromCache(accountsQuery).catch(() => null),
+                ]);
+                adminExists = Boolean(cachedAdmin && cachedAdmin.exists());
+                accDocsData = cachedAccs
+                  ? cachedAccs.docs.map((d) => d.data() as Record<string, unknown>)
+                  : [];
+                if (!adminExists && accDocsData.length === 0) {
+                  throw networkErr;
+                }
+              } else {
+                throw networkErr;
+              }
+            }
 
             if (seq !== authCheckSeqRef.current) return;
 
-            grantedExplicitAdmin = adminSnap.exists();
+            grantedExplicitAdmin = adminExists;
             if (!grantedExplicitAdmin) {
-              const matchingAccounts = accSnap.docs
-                .map((d) => d.data())
-                .filter((d) => !d.schoolId || d.schoolId === SCHOOL_ID);
+              const matchingAccounts = accDocsData.filter(
+                (d) => !d.schoolId || d.schoolId === SCHOOL_ID
+              );
 
               if (matchingAccounts.length === 0) {
                 justLoggedInRef.current = false;
@@ -459,7 +538,9 @@ export default function App() {
             if (seq !== authCheckSeqRef.current) return;
             justLoggedInRef.current = false;
             setAuthError(
-              'Gagal memverifikasi status pendaftaran akun Anda. Pastikan koneksi internet aktif lalu coba masuk kembali.'
+              isFirestoreQuotaExceededError(verifyErr)
+                ? 'Kuota baca harian Firestore telah tercapai (direset besok pukul 00.00 waktu Pacific / ~15.00 WIB). Silakan coba masuk kembali setelah kuota direset.'
+                : 'Gagal memverifikasi status pendaftaran akun Anda. Pastikan koneksi internet aktif lalu coba masuk kembali.'
             );
             try {
               await signOut(auth);
@@ -703,20 +784,12 @@ export default function App() {
         }
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi school_settings tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.GET, 'school_settings/main');
-        } catch (wrapped) {
-          setFatalError(wrapped as Error);
-        }
+        handleListenerErrorRef.current(error, OperationType.GET, 'school_settings/main', true);
       }
     );
 
     const unsubTeachers = onSnapshot(
-      query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'homeroom_teachers'), where('schoolId', '==', SCHOOL_ID), limit(100)),
       (snap) => {
         const nextMap: Partial<Record<ClassName, HomeroomTeacher>> = {};
         const nextSet = new Set<ClassName>();
@@ -737,20 +810,12 @@ export default function App() {
         setExistingTeacherClasses(nextSet);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi homeroom_teachers tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'homeroom_teachers');
-        } catch (wrapped) {
-          setFatalError(wrapped as Error);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'homeroom_teachers', true);
       }
     );
 
     const unsubStudents = onSnapshot(
-      query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'students'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       (snap) => {
         const list: Student[] = [];
         snap.forEach((docSnap) => {
@@ -770,15 +835,7 @@ export default function App() {
         setAllStudents(list);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi students tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'students');
-        } catch (wrapped) {
-          setFatalError(wrapped as Error);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'students', true);
       }
     );
 
@@ -789,12 +846,18 @@ export default function App() {
     };
   }, [authReady, firebaseUser]);
 
-  // Subscribe to All Shared Attendance Records (single-field schoolId query, zero composite index needed)
+  // Tab-Scoped Listener: Attendance Records (only when viewing absensi/jurnal/rapor/settings)
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    const needAttendance =
+      activeTab === 'daily' ||
+      activeTab === 'recap' ||
+      activeTab === 'jurnalku' ||
+      activeTab === 'raporku' ||
+      activeTab === 'settings';
+    if (!authReady || !firebaseUser || !needAttendance) return;
 
     const unsubAttendance = onSnapshot(
-      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID), limit(5000)),
       (snap) => {
         const list: AttendanceRecord[] = [];
         snap.forEach((docSnap) => {
@@ -813,20 +876,19 @@ export default function App() {
         setAllAttendanceRecords(list);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi attendance tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'attendance');
-        } catch (wrapped) {
-          setFatalError(wrapped as Error);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'attendance', false);
       }
     );
 
+    return () => unsubAttendance();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Subscribe to Core Lightweight App Config, Holidays, Custom Menus & Announcements
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
     const unsubHolidays = onSnapshot(
-      query(collection(db, 'holidays'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'holidays'), where('schoolId', '==', SCHOOL_ID), limit(300)),
       (snap) => {
         const list: HolidayItem[] = [];
         snap.forEach((docSnap) => {
@@ -843,15 +905,7 @@ export default function App() {
         setCustomHolidays(list);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi holidays tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'holidays');
-        } catch (wrapped) {
-          setFatalError(wrapped as Error);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'holidays', true);
       }
     );
 
@@ -944,7 +998,7 @@ export default function App() {
                 }
               }
             } else if (nextConfig.configVersion > lastConfigVersionRef.current) {
-              showToast('Pembaruan menu & konfigurasi dari Admin diterapkan otomatis.', 'info');
+              showToastRef.current('Pembaruan menu & konfigurasi dari Admin diterapkan otomatis.', 'info');
             }
           }
 
@@ -958,11 +1012,7 @@ export default function App() {
         }
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.GET, 'app_config/main');
-        } catch (wrapped) {
-          console.warn('Fallback app_config dipakai:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.GET, 'app_config/main', false);
       }
     );
 
@@ -1019,16 +1069,12 @@ export default function App() {
         }
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi profil pengembang tertunda (mode offline).');
-          return;
-        }
-        console.warn('Fallback profil pengembang dipakai:', error);
+        handleListenerErrorRef.current(error, OperationType.GET, 'developer_profile/main', false);
       }
     );
 
     const unsubCustomMenus = onSnapshot(
-      query(collection(db, 'custom_menus'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'custom_menus'), where('schoolId', '==', SCHOOL_ID), limit(50)),
       (snap) => {
         const list: CustomMenuItem[] = [];
         snap.forEach((docSnap) => {
@@ -1062,7 +1108,7 @@ export default function App() {
           const hasNewVisibleMenu = visibleIds.some((id) => !knownCustomMenuIdsRef.current.has(id));
           if (hasNewVisibleMenu) {
             setExtraMenusOpen(true);
-            showToast('Menu tambahan terbaru tersedia di bilah Menu Tambahan.', 'info');
+            showToastRef.current('Menu tambahan terbaru tersedia di bilah Menu Tambahan.', 'info');
           }
         }
         knownCustomMenuIdsRef.current = new Set(visibleIds);
@@ -1070,16 +1116,12 @@ export default function App() {
         setCustomMenus(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'custom_menus');
-        } catch (wrapped) {
-          console.warn('Gagal memuat menu tambahan:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'custom_menus', false);
       }
     );
 
     const unsubAnnouncements = onSnapshot(
-      query(collection(db, 'announcements'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'announcements'), where('schoolId', '==', SCHOOL_ID), limit(100)),
       (snap) => {
         const list: AnnouncementItem[] = [];
         snap.forEach((docSnap) => {
@@ -1109,16 +1151,25 @@ export default function App() {
         setAnnouncements(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'announcements');
-        } catch (wrapped) {
-          console.warn('Gagal memuat pengumuman:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'announcements', false);
       }
     );
 
+    return () => {
+      unsubHolidays();
+      unsubAppConfig();
+      unsubDeveloperProfile();
+      unsubCustomMenus();
+      unsubAnnouncements();
+    };
+  }, [authReady, firebaseUser]);
+
+  // Tab-Scoped Listener: Student Cases
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'cases') return;
+
     const unsubStudentCases = onSnapshot(
-      query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'student_cases'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       (snap) => {
         const list: StudentCase[] = [];
         snap.forEach((docSnap) => {
@@ -1151,16 +1202,19 @@ export default function App() {
         setStudentCases(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'student_cases');
-        } catch (wrapped) {
-          console.warn('Gagal memuat buku kasus siswa:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'student_cases', false);
       }
     );
 
+    return () => unsubStudentCases();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Core Boot Listener: Model 8355 Student Biodata (used on HomeView stats and student forms)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
     const unsubModel8355 = onSnapshot(
-      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       (snap) => {
         const nextMap: Record<string, Model8355Entry> = {};
         snap.forEach((docSnap) => {
@@ -1183,16 +1237,19 @@ export default function App() {
         setModel8355ByStudent(nextMap);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'model_8355');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data Model 8355:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'model_8355', false);
       }
     );
 
+    return () => unsubModel8355();
+  }, [authReady, firebaseUser]);
+
+  // Tab-Scoped Listener: Lesson Schedules
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'schedules') return;
+
     const unsubLessonSchedules = onSnapshot(
-      query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'lesson_schedules'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       (snap) => {
         const list: LessonScheduleItem[] = [];
         snap.forEach((docSnap) => {
@@ -1236,16 +1293,19 @@ export default function App() {
         setLessonSchedules(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'lesson_schedules');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data Jadwal Pelajaran:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'lesson_schedules', false);
       }
     );
 
+    return () => unsubLessonSchedules();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: Sarpras Assets
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'sarpras') return;
+
     const unsubSarprasAssets = onSnapshot(
-      query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'sarpras_assets'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
       (snap) => {
         const list: SarprasAssetItem[] = [];
         snap.forEach((docSnap) => {
@@ -1281,16 +1341,19 @@ export default function App() {
         setSarprasAssets(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'sarpras_assets');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data Sarpras:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'sarpras_assets', false);
       }
     );
 
+    return () => unsubSarprasAssets();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: School Letters (heavy base64 attachments)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'letters') return;
+
     const unsubSchoolLetters = onSnapshot(
-      query(collection(db, 'school_letters'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'school_letters'), where('schoolId', '==', SCHOOL_ID), limit(300)),
       (snap) => {
         const list: SchoolLetter[] = [];
         snap.forEach((docSnap) => {
@@ -1332,16 +1395,19 @@ export default function App() {
         setSchoolLetters(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'school_letters');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data Administrasi Surat:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'school_letters', false);
       }
     );
 
+    return () => unsubSchoolLetters();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: School Documentations (heavy compressed media thumbnails)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'documentation') return;
+
     const unsubSchoolDocumentations = onSnapshot(
-      query(collection(db, 'school_documentations'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'school_documentations'), where('schoolId', '==', SCHOOL_ID), limit(300)),
       (snap) => {
         const list: SchoolDocumentation[] = [];
         snap.forEach((docSnap) => {
@@ -1384,16 +1450,19 @@ export default function App() {
         setSchoolDocumentations(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'school_documentations');
-        } catch (wrapped) {
-          console.warn('Gagal memuat Arsip Dokumentasi Kegiatan:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'school_documentations', false);
       }
     );
 
+    return () => unsubSchoolDocumentations();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Core Boot Listener: PTK / Teachers Directory (needed for role, NIP, and homeroom resolution)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
     const unsubSchoolTeachers = onSnapshot(
-      query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'teachers'), where('schoolId', '==', SCHOOL_ID), limit(200)),
       (snap) => {
         const list: TeacherItem[] = [];
         snap.forEach((docSnap) => {
@@ -1420,16 +1489,19 @@ export default function App() {
         setTeachersList(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'teachers');
-        } catch (wrapped) {
-          console.warn('Gagal memuat daftar guru:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'teachers', false);
       }
     );
 
+    return () => unsubSchoolTeachers();
+  }, [authReady, firebaseUser]);
+
+  // Tab-Scoped Listener: Promotion Records (Master Students tab only)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'master-students') return;
+
     const unsubPromotionRecords = onSnapshot(
-      query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'promotion_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       (snap) => {
         const list: PromotionRecord[] = [];
         snap.forEach((docSnap) => {
@@ -1477,16 +1549,23 @@ export default function App() {
         setPromotionRecords(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'promotion_records');
-        } catch (wrapped) {
-          console.warn('Gagal memuat rekap kenaikan kelas:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'promotion_records', false);
       }
     );
 
+    return () => unsubPromotionRecords();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: Library Books (only when Library tab is active)
+  useEffect(() => {
+    const isLib =
+      activeTab === 'library-books' ||
+      activeTab === 'library-circulation' ||
+      activeTab === 'library-assets';
+    if (!authReady || !firebaseUser || !isLib) return;
+
     const unsubLibraryBooks = onSnapshot(
-      query(collection(db, 'library_books'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'library_books'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       (snap) => {
         const list: LibraryBookItem[] = [];
         snap.forEach((docSnap) => {
@@ -1519,16 +1598,19 @@ export default function App() {
         setLibraryBooks(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'library_books');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data buku perpustakaan:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'library_books', false);
       }
     );
 
+    return () => unsubLibraryBooks();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: ModulKu Archives (heavy markdown & JSON payloads)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'modulku') return;
+
     const unsubModulArchives = onSnapshot(
-      query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'modul_archives'), where('schoolId', '==', SCHOOL_ID), limit(300)),
       (snap) => {
         const list: ModulArchiveItem[] = [];
         snap.forEach((docSnap) => {
@@ -1562,16 +1644,24 @@ export default function App() {
         setModulArchives(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'modul_archives');
-        } catch (wrapped) {
-          console.warn('Gagal memuat arsip ModulKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'modul_archives', false);
       }
     );
 
+    return () => unsubModulArchives();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: RaporKu TP Configs (shared by RaporKu, NilaiKu, JurnalKu, KisiSoal)
+  useEffect(() => {
+    const needTpConfigs =
+      activeTab === 'raporku' ||
+      activeTab === 'nilaiku' ||
+      activeTab === 'jurnalku' ||
+      activeTab === 'kisisoal';
+    if (!authReady || !firebaseUser || !needTpConfigs) return;
+
     const unsubRaporTpConfigs = onSnapshot(
-      query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'raporku_tp_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       (snap) => {
         const list: RaporTpConfig[] = [];
         snap.forEach((docSnap) => {
@@ -1619,16 +1709,19 @@ export default function App() {
         setRaporTpConfigs(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'raporku_tp_configs');
-        } catch (wrapped) {
-          console.warn('Gagal memuat TP & KKM RaporKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_tp_configs', false);
       }
     );
 
+    return () => unsubRaporTpConfigs();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listeners: RaporKu & Kokurikuler (only when RaporKu tab is active)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'raporku') return;
+
     const unsubRaporGrades = onSnapshot(
-      query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'raporku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
       (snap) => {
         const list: RaporGradeRecord[] = [];
         snap.forEach((docSnap) => {
@@ -1668,16 +1761,12 @@ export default function App() {
         setRaporGrades(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'raporku_grades');
-        } catch (wrapped) {
-          console.warn('Gagal memuat nilai RaporKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_grades', false);
       }
     );
 
     const unsubRaporSupplements = onSnapshot(
-      query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'raporku_kelengkapan'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
       (snap) => {
         const list: RaporStudentSupplement[] = [];
         snap.forEach((docSnap) => {
@@ -1724,16 +1813,12 @@ export default function App() {
         setRaporSupplements(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'raporku_kelengkapan');
-        } catch (wrapped) {
-          console.warn('Gagal memuat kelengkapan RaporKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_kelengkapan', false);
       }
     );
 
     const unsubKokurikulerActivities = onSnapshot(
-      query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'kokurikuler_activities'), where('schoolId', '==', SCHOOL_ID), limit(200)),
       (snap) => {
         const list: KokurikulerActivity[] = [];
         snap.forEach((docSnap) => {
@@ -1756,16 +1841,12 @@ export default function App() {
         setKokurikulerActivities(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'kokurikuler_activities');
-        } catch (wrapped) {
-          console.warn('Gagal memuat kegiatan kokurikuler:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'kokurikuler_activities', false);
       }
     );
 
     const unsubKokurikulerRecords = onSnapshot(
-      query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'kokurikuler_records'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       (snap) => {
         const list: KokurikulerStudentRecord[] = [];
         snap.forEach((docSnap) => {
@@ -1842,16 +1923,12 @@ export default function App() {
         setKokurikulerRecords(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'kokurikuler_records');
-        } catch (wrapped) {
-          console.warn('Gagal memuat deskripsi kokurikuler murid:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'kokurikuler_records', false);
       }
     );
 
     const unsubKokurikulerClassConfigs = onSnapshot(
-      query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'kokurikuler_class_configs'), where('schoolId', '==', SCHOOL_ID), limit(200)),
       (snap) => {
         const list: KokurikulerClassConfig[] = [];
         snap.forEach((docSnap) => {
@@ -1887,16 +1964,25 @@ export default function App() {
         setKokurikulerClassConfigs(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'kokurikuler_class_configs');
-        } catch (wrapped) {
-          console.warn('Gagal memuat konfigurasi kokurikuler kelas:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'kokurikuler_class_configs', false);
       }
     );
 
+    return () => {
+      unsubRaporGrades();
+      unsubRaporSupplements();
+      unsubKokurikulerActivities();
+      unsubKokurikulerRecords();
+      unsubKokurikulerClassConfigs();
+    };
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: JurnalKu Teaching Journals
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'jurnalku') return;
+
     const unsubTeachingJournals = onSnapshot(
-      query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'teaching_journals'), where('schoolId', '==', SCHOOL_ID), limit(1000)),
       (snap) => {
         const list: TeachingJournalEntry[] = [];
         snap.forEach((docSnap) => {
@@ -1932,16 +2018,19 @@ export default function App() {
         setTeachingJournals(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'teaching_journals');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data JurnalKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'teaching_journals', false);
       }
     );
 
+    return () => unsubTeachingJournals();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listener: KisiSoal Question Packets
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'kisisoal') return;
+
     const unsubKisiSoal = onSnapshot(
-      query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'kisi_soal'), where('schoolId', '==', SCHOOL_ID), limit(300)),
       (snap) => {
         const list: KisiSoalPacket[] = [];
         snap.forEach((docSnap) => {
@@ -2014,20 +2103,19 @@ export default function App() {
         setKisiSoalPackets(list);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi kisi_soal tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'kisi_soal');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data KisiSoal:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'kisi_soal', false);
       }
     );
 
+    return () => unsubKisiSoal();
+  }, [authReady, firebaseUser, activeTab]);
+
+  // Tab-Scoped Listeners: NilaiKu Configs & Grades
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'nilaiku') return;
+
     const unsubNilaiKuConfigs = onSnapshot(
-      query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'nilaiku_configs'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       (snap) => {
         const list: NilaiKuConfig[] = [];
         snap.forEach((docSnap) => {
@@ -2130,20 +2218,12 @@ export default function App() {
         setNilaiKuConfigs(list);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi nilaiku_configs tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'nilaiku_configs');
-        } catch (wrapped) {
-          console.warn('Gagal memuat konfigurasi NilaiKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'nilaiku_configs', false);
       }
     );
 
     const unsubNilaiKuGrades = onSnapshot(
-      query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'nilaiku_grades'), where('schoolId', '==', SCHOOL_ID), limit(2500)),
       (snap) => {
         const list: NilaiKuGradeRecord[] = [];
         snap.forEach((docSnap) => {
@@ -2221,49 +2301,17 @@ export default function App() {
         setNilaiKuGrades(list);
       },
       (error) => {
-        if (isTransientFirestoreOfflineError(error)) {
-          console.warn('Sinkronisasi nilaiku_grades tertunda (mode offline).');
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'nilaiku_grades');
-        } catch (wrapped) {
-          console.warn('Gagal memuat data nilai NilaiKu:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'nilaiku_grades', false);
       }
     );
 
     return () => {
-      unsubAttendance();
-      unsubHolidays();
-      unsubAppConfig();
-      unsubDeveloperProfile();
-      unsubCustomMenus();
-      unsubAnnouncements();
-      unsubStudentCases();
-      unsubModel8355();
-      unsubLessonSchedules();
-      unsubSarprasAssets();
-      unsubSchoolLetters();
-      unsubSchoolDocumentations();
-      unsubSchoolTeachers();
-      unsubPromotionRecords();
-      unsubLibraryBooks();
-      unsubModulArchives();
-      unsubRaporTpConfigs();
-      unsubRaporGrades();
-      unsubRaporSupplements();
-      unsubKokurikulerActivities();
-      unsubKokurikulerRecords();
-      unsubKokurikulerClassConfigs();
-      unsubTeachingJournals();
-      unsubKisiSoal();
       unsubNilaiKuConfigs();
       unsubNilaiKuGrades();
     };
-  }, [authReady, firebaseUser, showToast]);
+  }, [authReady, firebaseUser, activeTab]);
 
-  // Subscribe to Teacher Accounts & Registered Google Users (All Admins see full list)
+  // Subscribe to Teacher Accounts & Special Staff Roles (All Admins see full list)
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
     const isBootAdmin = Boolean(
@@ -2274,8 +2322,8 @@ export default function App() {
     const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
 
     const accountsQuery = hasAdminRole
-      ? query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID))
-      : query(collection(db, 'teacher_accounts'), where('email', '==', userEmailLower));
+      ? query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID), limit(200))
+      : query(collection(db, 'teacher_accounts'), where('email', '==', userEmailLower), limit(20));
 
     const unsubTeacherAccounts = userEmailLower
       ? onSnapshot(
@@ -2306,38 +2354,7 @@ export default function App() {
             setTeacherAccounts(list);
           },
           (error) => {
-            try {
-              handleFirestoreError(error, OperationType.LIST, 'teacher_accounts');
-            } catch (wrapped) {
-              console.warn('Gagal memuat akun guru:', wrapped);
-            }
-          }
-        )
-      : () => {};
-
-    const unsubRegisteredUsers = hasAdminRole
-      ? onSnapshot(
-          collection(db, 'users'),
-          (snap) => {
-            const list: UserProfile[] = [];
-            snap.forEach((docSnap) => {
-              const d = docSnap.data();
-              list.push({
-                uid: String(d.uid || docSnap.id),
-                email: String(d.email || ''),
-                displayName: String(d.displayName || d.email || 'Pengguna'),
-                role: d.role === 'admin' ? 'admin' : 'user',
-              });
-            });
-            list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
-            setRegisteredUsers(list);
-          },
-          (error) => {
-            try {
-              handleFirestoreError(error, OperationType.LIST, 'users');
-            } catch (wrapped) {
-              console.warn('Gagal memuat daftar pengguna:', wrapped);
-            }
+            handleListenerErrorRef.current(error, OperationType.LIST, 'teacher_accounts', false);
           }
         )
       : () => {};
@@ -2345,7 +2362,7 @@ export default function App() {
     const unsubStaffRoles = userEmailLower
       ? hasAdminRole
         ? onSnapshot(
-            query(collection(db, 'staff_roles'), where('schoolId', '==', SCHOOL_ID)),
+            query(collection(db, 'staff_roles'), where('schoolId', '==', SCHOOL_ID), limit(200)),
             (snap) => {
               const list: StaffRoleEntry[] = [];
               snap.forEach((docSnap) => {
@@ -2368,11 +2385,7 @@ export default function App() {
               setStaffRoles(list);
             },
             (error) => {
-              try {
-                handleFirestoreError(error, OperationType.LIST, 'staff_roles');
-              } catch (wrapped) {
-                console.warn('Gagal memuat peran staf khusus:', wrapped);
-              }
+              handleListenerErrorRef.current(error, OperationType.LIST, 'staff_roles', false);
             }
           )
         : onSnapshot(
@@ -2401,21 +2414,55 @@ export default function App() {
               ]);
             },
             (error) => {
-              try {
-                handleFirestoreError(error, OperationType.GET, `staff_roles/${userEmailLower}`);
-              } catch (wrapped) {
-                console.warn('Gagal memuat peran staf khusus:', wrapped);
-              }
+              handleListenerErrorRef.current(
+                error,
+                OperationType.GET,
+                `staff_roles/${userEmailLower}`,
+                false
+              );
             }
           )
       : () => {};
 
     return () => {
       unsubTeacherAccounts();
-      unsubRegisteredUsers();
       unsubStaffRoles();
     };
   }, [authReady, firebaseUser, userProfile?.role]);
+
+  // Tab-Scoped Listener: Registered Google Users (Admin in Settings tab only)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || activeTab !== 'settings') return;
+    const isBootAdmin = Boolean(
+      firebaseUser.emailVerified &&
+        (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
+    );
+    const hasAdminRole = isBootAdmin || userProfile?.role === 'admin';
+    if (!hasAdminRole) return;
+
+    const unsubRegisteredUsers = onSnapshot(
+      query(collection(db, 'users'), limit(300)),
+      (snap) => {
+        const list: UserProfile[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          list.push({
+            uid: String(d.uid || docSnap.id),
+            email: String(d.email || ''),
+            displayName: String(d.displayName || d.email || 'Pengguna'),
+            role: d.role === 'admin' ? 'admin' : 'user',
+          });
+        });
+        list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
+        setRegisteredUsers(list);
+      },
+      (error) => {
+        handleListenerErrorRef.current(error, OperationType.LIST, 'users', false);
+      }
+    );
+
+    return () => unsubRegisteredUsers();
+  }, [authReady, firebaseUser, userProfile?.role, activeTab]);
 
   const recapMonthKey = `${recapYear}-${String(recapMonth).padStart(2, '0')}`;
 
@@ -2594,15 +2641,21 @@ export default function App() {
     });
   }, [authReady, firebaseUser, isAdminUser, teacherAccounts, teachersList, settings, staffRoles]);
 
-  // Role-Guarded Listener: Library Loans (Admin, Kepala Sekolah, Pustakawan)
+  const isLibraryTabActive =
+    activeTab === 'library-circulation' ||
+    activeTab === 'library-books' ||
+    activeTab === 'library-assets';
+
+  // Tab & Role-Guarded Listener: Library Loans (Admin, Kepala Sekolah, Pustakawan)
   useEffect(() => {
     if (!authReady || !firebaseUser || !canAccessCirculation) {
       setLibraryLoans([]);
       return;
     }
+    if (!isLibraryTabActive) return;
 
     const unsubLibraryLoans = onSnapshot(
-      query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'library_loans'), where('schoolId', '==', SCHOOL_ID), limit(1500)),
       (snap) => {
         const list: LibraryLoanItem[] = [];
         snap.forEach((docSnap) => {
@@ -2640,26 +2693,23 @@ export default function App() {
         setLibraryLoans(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'library_loans');
-        } catch (wrapped) {
-          console.warn('Gagal memuat riwayat peminjaman perpustakaan:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'library_loans', false);
       }
     );
 
     return () => unsubLibraryLoans();
-  }, [authReady, firebaseUser, canAccessCirculation]);
+  }, [authReady, firebaseUser, canAccessCirculation, isLibraryTabActive]);
 
-  // Role-Guarded Listener: Library Non-Book Assets (Admin, Pustakawan)
+  // Tab & Role-Guarded Listener: Library Non-Book Assets (Admin, Pustakawan)
   useEffect(() => {
     if (!authReady || !firebaseUser || !canManageLibrary) {
       setLibraryAssets([]);
       return;
     }
+    if (!isLibraryTabActive) return;
 
     const unsubLibraryAssets = onSnapshot(
-      query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID)),
+      query(collection(db, 'library_assets'), where('schoolId', '==', SCHOOL_ID), limit(500)),
       (snap) => {
         const list: LibraryAssetItem[] = [];
         snap.forEach((docSnap) => {
@@ -2690,16 +2740,12 @@ export default function App() {
         setLibraryAssets(list);
       },
       (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'library_assets');
-        } catch (wrapped) {
-          console.warn('Gagal memuat aset perpustakaan:', wrapped);
-        }
+        handleListenerErrorRef.current(error, OperationType.LIST, 'library_assets', false);
       }
     );
 
     return () => unsubLibraryAssets();
-  }, [authReady, firebaseUser, canManageLibrary]);
+  }, [authReady, firebaseUser, canManageLibrary, isLibraryTabActive]);
 
   const teacherRestrictedClass = useMemo<ClassName | ''>(() => {
     if (!firebaseUser || isAdminUser) return '';
@@ -3885,6 +3931,46 @@ export default function App() {
 
         {/* Scrollable Content */}
         <main id="main-scroll" className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+          {firestoreQuotaExceeded && !quotaBannerDismissed && (
+            <div className="no-print mx-auto mb-4 flex max-w-[1280px] items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 shadow-sm">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Kuota Baca Harian Firestore Tercapai (Mode Cache Lokal Aktif)
+                  </p>
+                  <p className="leading-relaxed text-amber-800">
+                    Batas unit baca gratis harian database (50.000/hari) telah tercapai dan akan direset otomatis besok (00.00 waktu Pacific / ~15.00 WIB). Data yang sudah tersimpan di perangkat ini tetap dapat dibuka.{' '}
+                    <a
+                      href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${FIRESTORE_DATABASE_ID}/data?openUpgradeDialog=true`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold underline"
+                    >
+                      Buka Database di Firebase Console
+                    </a>{' '}
+                    ·{' '}
+                    <a
+                      href="https://firebase.google.com/pricing#cloud-firestore"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold underline"
+                    >
+                      Info Kuota Spark Plan
+                    </a>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuotaBannerDismissed(true)}
+                className="rounded-lg p-1 text-amber-700 hover:bg-amber-100"
+                aria-label="Tutup pemberitahuan kuota"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
           <div id="print-workspace" className={`print-container mx-auto ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
             {activeTab === 'home' && (
               <HomeView
