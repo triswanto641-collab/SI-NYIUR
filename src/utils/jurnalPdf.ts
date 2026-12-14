@@ -81,7 +81,7 @@ export async function exportJurnalKuPdfA4(params: {
   doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
   doc.text(
-    `Kelas: ${activeClass}  |  Semester: ${semester}  |  Mata Pelajaran: ${subjectLabel}  |  Tahun Pelajaran ${
+    `Kelas: ${activeClass}  |  Semester: ${semester}  |  Mata Pelajaran: ${subjectLabel}  |  Tahun Ajaran ${
       settings.academicYear || '2026/2027'
     }`,
     centerX,

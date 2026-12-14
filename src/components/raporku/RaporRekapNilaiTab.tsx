@@ -598,7 +598,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
               {settings.schoolName || 'Sekolah Dasar'}
             </p>
             <p className="text-[11px] text-slate-600">
-              Kelas: {effectiveClass} ({activeFase}) · Semester {semester} · Tahun Pelajaran {academicYear}
+              Kelas: {effectiveClass} ({activeFase}) · Semester {semester} · Tahun Ajaran {academicYear}
             </p>
           </div>
           <div className="w-12 shrink-0" aria-hidden="true" />

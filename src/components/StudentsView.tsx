@@ -267,7 +267,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               DAFTAR DATA SISWA — {activeClass}
             </p>
             <p className="text-xs text-slate-700">
-              Tahun Pelajaran {settings.academicYear} · Semester {settings.semester}
+              Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
               {teacher?.name ? ` · Wali Kelas: ${teacher.name}` : ''}
             </p>
           </div>

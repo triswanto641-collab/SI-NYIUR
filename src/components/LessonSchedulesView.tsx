@@ -641,7 +641,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
         [`JADWAL PELAJARAN — ${activeClass.toUpperCase()}`],
         [settings.schoolName],
         [
-          `Tahun Pelajaran ${settings.academicYear} · Semester ${selectedSemester}${
+          `Tahun Ajaran ${settings.academicYear} · Semester ${selectedSemester}${
             activeTeacher?.name ? ` · Wali Kelas: ${activeTeacher.name}` : ''
           }`,
         ],
@@ -678,7 +678,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
     const summaryAoa: Array<Array<string | number>> = [
       [`REKAP JADWAL PELAJARAN SEMUA ROMBEL — SEMESTER ${selectedSemester.toUpperCase()}`],
       [settings.schoolName],
-      [`Tahun Pelajaran ${settings.academicYear} · Semester ${selectedSemester}`],
+      [`Tahun Ajaran ${settings.academicYear} · Semester ${selectedSemester}`],
       [],
       ['No', 'Rombel / Kelas', 'Wali Kelas', ...SCHEDULE_DAYS, 'Total JP'],
       ...classList.map((cls, idx) => {
@@ -1048,7 +1048,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                   : 'REKAP JADWAL PELAJARAN SEMUA ROMBEL (KELAS 1A – 6B)'}
               </h4>
               <p className="mt-0.5 text-xs text-slate-600">
-                Tahun Pelajaran {settings.academicYear} · Semester {selectedSemester}
+                Tahun Ajaran {settings.academicYear} · Semester {selectedSemester}
                 {viewMode === 'class' && activeTeacher?.name
                   ? ` · Wali Kelas: ${activeTeacher.name}`
                   : ''}

@@ -328,7 +328,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
             <p className="mt-1.5 text-sm font-bold uppercase">DAFTAR HADIR HARIAN SISWA — {activeClass}</p>
             <p className="text-xs">
               Hari/Tanggal: {formatIndonesianDateWithDay(selectedDate)}
-              {holidayInfo.isHoliday ? ` (${holidayInfo.label})` : ''} · Tahun Pelajaran {settings.academicYear} · Semester{' '}
+              {holidayInfo.isHoliday ? ` (${holidayInfo.label})` : ''} · Tahun Ajaran {settings.academicYear} · Semester{' '}
               {settings.semester}
             </p>
           </div>

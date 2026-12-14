@@ -351,7 +351,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
       ['DAFTAR INVENTARIS SARANA & PRASARANA (SARPRAS)'],
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
       [
-        `Ruang / Kelas: ${activeRoom} | Tahun Pelajaran: ${settings.academicYear} | Semester: ${settings.semester} | Per Tanggal: ${todayIso}`,
+        `Ruang / Kelas: ${activeRoom} | Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester} | Per Tanggal: ${todayIso}`,
       ],
       [],
       ['No', 'Nama Aset', 'Jumlah', 'Kondisi', 'Keterangan'],
@@ -386,7 +386,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
     const summaryAoa: Array<Array<string | number>> = [
       ['REKAPITULASI SARANA & PRASARANA (SARPRAS) — SELURUH RUANGAN'],
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
-      [`Tahun Pelajaran: ${settings.academicYear} | Semester: ${settings.semester}`],
+      [`Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester}`],
       [],
       ['No', 'Ruang / Kelas', 'Kategori', 'Jenis Aset', 'Total Unit', 'Kondisi Baik (Unit)', 'Kondisi Rusak (Unit)'],
       ...roomSummaryRows.map((r) => [
@@ -661,7 +661,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                 : 'REKAPITULASI SARANA & PRASARANA — SELURUH RUANGAN'}
             </h3>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
-              Tahun Pelajaran {settings.academicYear} · Semester {settings.semester}
+              Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
               {viewMode === 'room' && activeTeacher?.name
                 ? ` · Wali Kelas: ${activeTeacher.name}`
                 : ''}

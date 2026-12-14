@@ -79,7 +79,7 @@ export async function exportClassSchedulePdfF4(params: {
   });
 
   const logoDataUrl = await loadSchoolLogoDataUrl(settings);
-  const subtitle = `Tahun Pelajaran ${settings.academicYear} · Semester ${activeSemester}${
+  const subtitle = `Tahun Ajaran ${settings.academicYear} · Semester ${activeSemester}${
     teacher?.name ? ` · Wali Kelas: ${teacher.name}` : ''
   } (Kertas F4)`;
 
@@ -253,7 +253,7 @@ export async function exportAllSchedulesSummaryPdfF4(params: {
     logoDataUrl,
     settings,
     'REKAP JADWAL PELAJARAN SEMUA ROMBEL',
-    `Tahun Pelajaran ${settings.academicYear} · Semester ${activeSemester} · Dicetak ${todayDisplay} (Kertas F4)`
+    `Tahun Ajaran ${settings.academicYear} · Semester ${activeSemester} · Dicetak ${todayDisplay} (Kertas F4)`
   );
 
   const body = classList.map((cls, idx) => {

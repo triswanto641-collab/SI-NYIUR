@@ -307,7 +307,7 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
   const handleDownloadTemplate = () => {
     const aoa = [
       ['DATABASE PENDIDIK & TENAGA KEPENDIDIKAN (PTK)'],
-      [`${settings.schoolName} - Tahun Pelajaran ${settings.academicYear}`],
+      [`${settings.schoolName} - Tahun Ajaran ${settings.academicYear}`],
       [],
       ['No', 'Nama Lengkap', 'NIP / NUPTK', 'Jabatan / Jenis PTK', 'Mapel / Bidang Tugas', 'Rombel Tugas', 'Status'],
       [1, 'Contoh: Ahmad Fauzi, S.Pd.', '198501012010011001', 'Guru Kelas', 'Tematik', 'Kelas 1 A', 'Aktif'],
@@ -623,7 +623,7 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
               {settings.schoolName} — {settings.schoolAddress}
             </p>
             <p className="text-xs text-slate-600">
-              Tahun Pelajaran {settings.academicYear} · Semester {settings.semester}
+              Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
             </p>
           </div>
         </div>

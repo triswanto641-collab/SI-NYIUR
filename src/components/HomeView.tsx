@@ -172,7 +172,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {settings.schoolName}
               </h2>
               <p className="mt-0.5 text-xs text-sky-100/85">
-                {settings.schoolAddress} · Tahun Pelajaran {settings.academicYear} · Semester{' '}
+                {settings.schoolAddress} · Tahun Ajaran {settings.academicYear} · Semester{' '}
                 {settings.semester}
               </p>
             </div>

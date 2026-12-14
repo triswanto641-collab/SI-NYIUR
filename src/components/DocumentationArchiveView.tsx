@@ -759,7 +759,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                 maxLength={160}
                 value={formState.title}
                 onChange={(e) => setFormState((prev) => ({ ...prev, title: e.target.value }))}
-                placeholder="Contoh: Rapat Kerja Awal Tahun Pelajaran 2026/2027"
+                placeholder="Contoh: Rapat Kerja Awal Tahun Ajaran 2026/2027"
                 className="h-10 w-full rounded-lg border border-teal-200/90 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               />
             </div>

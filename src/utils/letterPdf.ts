@@ -64,7 +64,7 @@ export async function buildLetterArchivePdfBlob(params: {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(
-    `Tahun Pelajaran ${settings.academicYear} · Semester ${settings.semester}`,
+    `Tahun Ajaran ${settings.academicYear} · Semester ${settings.semester}`,
     pageW / 2,
     29.5,
     { align: 'center' }

@@ -356,7 +356,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
       message: (
         <>
           Hapus <strong>{ids.length} catatan rekap</strong> siswa untuk{' '}
-          <strong>{cls}</strong> pada Tahun Pelajaran <strong>{selectedYear}</strong>? Data
+          <strong>{cls}</strong> pada Tahun Ajaran <strong>{selectedYear}</strong>? Data
           biodata siswa di Buku Induk tidak akan terhapus.
         </>
       ),
@@ -392,7 +392,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
 
     const summaryAoa: (string | number)[][] = [
       ['REKAPITULASI SISWA NAIK KELAS & TIDAK NAIK KELAS'],
-      [`${settings.schoolName} — Tahun Pelajaran ${selectedYear}`],
+      [`${settings.schoolName} — Tahun Ajaran ${selectedYear}`],
       [selectedClass === 'ALL' ? 'Cakupan: Semua Kelas' : `Kelas: ${selectedClass}`],
       [],
       [
@@ -436,7 +436,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
 
     const detailAoa: (string | number)[][] = [
       ['DAFTAR DETAIL SISWA NAIK & TIDAK NAIK KELAS'],
-      [`${settings.schoolName} — Tahun Pelajaran ${selectedYear}`],
+      [`${settings.schoolName} — Tahun Ajaran ${selectedYear}`],
       [],
       ['No', 'Kelas Asal', 'NIS', 'NISN', 'Nama Siswa', 'Status', 'Tujuan Kelas', 'Keterangan'],
       ...filteredDetailRecords.map((rec, idx) => [
@@ -483,7 +483,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
               Rekap Siswa Naik Kelas &amp; Tidak Naik Kelas
             </h3>
             <p className="text-xs text-slate-500">
-              Pantau persentase kelulusan / kenaikan kelas per rombel maupun seluruh sekolah untuk Tahun Pelajaran {selectedYear}.
+              Pantau persentase kelulusan / kenaikan kelas per rombel maupun seluruh sekolah untuk Tahun Ajaran {selectedYear}.
             </p>
           </div>
 
@@ -543,7 +543,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
           <div className="sm:col-span-3">
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Tahun Pelajaran
+              Tahun Ajaran
             </label>
             <select
               value={selectedYear}
@@ -792,7 +792,7 @@ export const PromotionRecapSection: React.FC<PromotionRecapSectionProps> = ({
               {settings.schoolName} — {settings.schoolAddress}
             </p>
             <p className="text-xs text-slate-600">
-              {selectedClass === 'ALL' ? 'Semua Kelas' : selectedClass} · Tahun Pelajaran{' '}
+              {selectedClass === 'ALL' ? 'Semua Kelas' : selectedClass} · Tahun Ajaran{' '}
               {selectedYear}
             </p>
           </div>

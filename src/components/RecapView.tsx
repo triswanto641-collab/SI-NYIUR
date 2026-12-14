@@ -185,7 +185,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
       [`REKAPITULASI KEHADIRAN SISWA - ${activeClass.toUpperCase()}`],
       [
-        `Periode: ${monthName} ${selectedYear} | Tahun Pelajaran: ${settings.academicYear} | Semester: ${settings.semester} | ${effectiveSummary}`,
+        `Periode: ${monthName} ${selectedYear} | Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester} | ${effectiveSummary}`,
       ],
       [],
       ['No', 'NIS', 'NISN', 'Nama', 'L/P', 'H', 'S', 'I', 'A', '%'],
@@ -288,7 +288,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
       [`MATRIKS KEHADIRAN HARIAN SISWA - ${activeClass.toUpperCase()}`],
       [
-        `Periode: ${monthName} ${selectedYear} | Tahun Pelajaran: ${settings.academicYear} | Semester: ${settings.semester} | ${effectiveSummary}`,
+        `Periode: ${monthName} ${selectedYear} | Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester} | ${effectiveSummary}`,
       ],
       [],
       matrixHeader,
@@ -505,7 +505,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
               REKAPITULASI KEHADIRAN SISWA — {activeClass}
             </h3>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
-              Bulan {monthName} {selectedYear} · Tahun Pelajaran {settings.academicYear} · Semester {settings.semester}
+              Bulan {monthName} {selectedYear} · Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
             </p>
           </div>
         </div>

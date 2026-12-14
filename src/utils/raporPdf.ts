@@ -118,9 +118,9 @@ function appendRaporStudentToPdf(
   const leftColLabelX = marginX;
   const leftColColonX = marginX + 34;
   const leftColValX = marginX + 37;
-  const rightColLabelX = marginX + 106;
-  const rightColColonX = marginX + 134;
-  const rightColValX = marginX + 137;
+  const rightColLabelX = marginX + 118;
+  const rightColColonX = marginX + 141;
+  const rightColValX = marginX + 144;
 
   const infoRows: Array<[string, string, string, string]> = [
     ['Nama Peserta Didik', student.name || '-', 'Kelas', className],
@@ -136,7 +136,7 @@ function appendRaporStudentToPdf(
       'Semester',
       `${semester} (${semester === 'Ganjil' ? '1 / Satu' : '2 / Dua'})`,
     ],
-    ['Alamat Sekolah', settings.schoolAddress || '-', 'Tahun Pelajaran', academicYear],
+    ['Alamat Sekolah', settings.schoolAddress || '-', 'Tahun Ajaran', academicYear],
   ];
 
   infoRows.forEach(([lLabel, lVal, rLabel, rVal]) => {
@@ -144,14 +144,14 @@ function appendRaporStudentToPdf(
     doc.text(lLabel, leftColLabelX, y);
     doc.text(':', leftColColonX, y);
     doc.setFont('helvetica', 'bold');
-    const leftLines = doc.splitTextToSize(lVal || '-', 65) as string[];
+    const leftLines = doc.splitTextToSize(lVal || '-', 62) as string[];
     doc.text(leftLines, leftColValX, y);
 
     doc.setFont('helvetica', 'normal');
     doc.text(rLabel, rightColLabelX, y);
     doc.text(':', rightColColonX, y);
     doc.setFont('helvetica', 'bold');
-    const rightLines = doc.splitTextToSize(rVal || '-', 43) as string[];
+    const rightLines = doc.splitTextToSize(rVal || '-', 38) as string[];
     doc.text(rightLines, rightColValX, y);
 
     const lineCount = Math.max(leftLines.length, rightLines.length, 1);

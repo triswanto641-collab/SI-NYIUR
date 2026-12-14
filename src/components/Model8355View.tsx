@@ -258,7 +258,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
       ['DAFTAR IDENTITAS SISWA (MODEL 8355)'],
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
       [
-        `Kelas: ${activeClass} | Tahun Pelajaran: ${settings.academicYear} | Semester: ${settings.semester} | Per Tanggal: ${todayIso}`,
+        `Kelas: ${activeClass} | Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester} | Per Tanggal: ${todayIso}`,
       ],
       [],
       [
@@ -362,7 +362,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
     const summaryAoa: Array<Array<string | number>> = [
       ['REKAPITULASI MODEL 8355 — SELURUH KELAS'],
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
-      [`Tahun Pelajaran: ${settings.academicYear} | Semester: ${settings.semester}`],
+      [`Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester}`],
       [],
       ['No', 'Kelas', 'Wali Kelas', 'Laki-laki (L)', 'Perempuan (P)', 'Belum Diisi L/P', 'Jumlah Siswa'],
       ...schoolSummaryRows.map((r) => [
@@ -624,7 +624,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
                 : 'REKAPITULASI DAFTAR SISWA MODEL 8355 — SELURUH KELAS'}
             </h3>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
-              Tahun Pelajaran {settings.academicYear} · Semester {settings.semester}
+              Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
               {viewMode === 'class' && activeTeacher?.name
                 ? ` · Wali Kelas: ${activeTeacher.name}`
                 : ''}

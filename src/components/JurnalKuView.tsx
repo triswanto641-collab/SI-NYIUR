@@ -970,7 +970,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
             <p className="text-xs text-slate-700">
               Kelas: {effectiveClass} &nbsp;|&nbsp; Semester: {semester} &nbsp;|&nbsp; Mata
               Pelajaran: {subjectFilter === 'ALL' ? 'Semua Mata Pelajaran' : subjectFilter}{' '}
-              &nbsp;|&nbsp; Tahun Pelajaran: {academicYear}
+              &nbsp;|&nbsp; Tahun Ajaran: {academicYear}
             </p>
           </div>
         </div>

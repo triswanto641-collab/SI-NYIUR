@@ -576,7 +576,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
   const handleDownloadTemplate = () => {
     const aoa = [
       ['TEMPLATE IMPOR BUKU INDUK SISWA'],
-      [`${settings.schoolName} — Tahun Pelajaran ${settings.academicYear}`],
+      [`${settings.schoolName} — Tahun Ajaran ${settings.academicYear}`],
       [],
       [
         'No',
@@ -1053,7 +1053,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
               {settings.schoolName} — {settings.schoolAddress}
             </p>
             <p className="text-xs text-slate-600">
-              {classFilter === 'ALL' ? 'Semua Rombel' : classFilter} · Tahun Pelajaran {settings.academicYear} ({settings.semester})
+              {classFilter === 'ALL' ? 'Semua Rombel' : classFilter} · Tahun Ajaran {settings.academicYear} ({settings.semester})
             </p>
           </div>
         </div>

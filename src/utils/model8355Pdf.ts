@@ -93,7 +93,7 @@ export async function exportModel8355ClassPdfF4(params: {
   });
 
   const logoDataUrl = await loadSchoolLogoDataUrl(settings);
-  const subtitle = `Tahun Pelajaran ${settings.academicYear} · Semester ${settings.semester}${
+  const subtitle = `Tahun Ajaran ${settings.academicYear} · Semester ${settings.semester}${
     teacher?.name ? ` · Wali Kelas: ${teacher.name}` : ''
   } · Per Tanggal ${todayDisplay} (Kertas F4)`;
 
@@ -268,7 +268,7 @@ export async function exportModel8355SummaryPdfF4(params: {
   });
 
   const logoDataUrl = await loadSchoolLogoDataUrl(settings);
-  const subtitle = `Tahun Pelajaran ${settings.academicYear} · Semester ${settings.semester} · Per Tanggal ${todayDisplay} (Kertas F4)`;
+  const subtitle = `Tahun Ajaran ${settings.academicYear} · Semester ${settings.semester} · Per Tanggal ${todayDisplay} (Kertas F4)`;
 
   const startY = drawSchoolHeader(
     doc,

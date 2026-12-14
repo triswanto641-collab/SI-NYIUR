@@ -85,7 +85,7 @@ export async function exportRekapNilaiPdfA4Landscape(params: {
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `Kelas: ${className} (${fase})   |   Semester: ${semester}   |   Tahun Pelajaran: ${academicYear}`,
+    `Kelas: ${className} (${fase})   |   Semester: ${semester}   |   Tahun Ajaran: ${academicYear}`,
     centerX,
     22.8,
     { align: 'center' }

@@ -197,7 +197,7 @@ export const RaporSheetDocument: React.FC<RaporSheetDocumentProps> = ({
         </div>
 
         {/* Identitas Peserta Didik */}
-        <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-1.5 text-xs text-slate-800 sm:grid-cols-2 print:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-x-12 gap-y-1.5 text-xs text-slate-800 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] print:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
           <div className="min-w-0 space-y-1">
             <div className="grid grid-cols-[116px_10px_minmax(0,1fr)]">
               <span className="text-slate-600">Nama Peserta Didik</span>
@@ -223,26 +223,26 @@ export const RaporSheetDocument: React.FC<RaporSheetDocumentProps> = ({
             </div>
           </div>
 
-          <div className="min-w-0 space-y-1">
-            <div className="grid grid-cols-[100px_10px_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-1 sm:pl-4 print:pl-4">
+            <div className="grid grid-cols-[88px_10px_minmax(0,1fr)]">
               <span className="text-slate-600">Kelas</span>
               <span>:</span>
               <span className="min-w-0 break-words font-bold text-slate-900">{className}</span>
             </div>
-            <div className="grid grid-cols-[100px_10px_minmax(0,1fr)]">
+            <div className="grid grid-cols-[88px_10px_minmax(0,1fr)]">
               <span className="text-slate-600">Fase</span>
               <span>:</span>
               <span className="min-w-0 break-words font-bold text-slate-900">{fase}</span>
             </div>
-            <div className="grid grid-cols-[100px_10px_minmax(0,1fr)]">
+            <div className="grid grid-cols-[88px_10px_minmax(0,1fr)]">
               <span className="text-slate-600">Semester</span>
               <span>:</span>
               <span className="min-w-0 break-words font-semibold text-slate-900">
                 {semester} ({semester === 'Ganjil' ? '1 / Satu' : '2 / Dua'})
               </span>
             </div>
-            <div className="grid grid-cols-[100px_10px_minmax(0,1fr)]">
-              <span className="text-slate-600">Tahun Pelajaran</span>
+            <div className="grid grid-cols-[88px_10px_minmax(0,1fr)]">
+              <span className="text-slate-600">Tahun Ajaran</span>
               <span>:</span>
               <span className="min-w-0 break-words font-semibold text-slate-900">{academicYear}</span>
             </div>

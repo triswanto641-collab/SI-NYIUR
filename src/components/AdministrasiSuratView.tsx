@@ -1159,7 +1159,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                 : `BUKU AGENDA ${typeFilter.toUpperCase()}`}
             </h3>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
-              Tahun Pelajaran {settings.academicYear} · Semester {settings.semester} · Per Tanggal{' '}
+              Tahun Ajaran {settings.academicYear} · Semester {settings.semester} · Per Tanggal{' '}
               {todayDisplay}
             </p>
           </div>

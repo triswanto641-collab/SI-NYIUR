@@ -1006,7 +1006,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="set-academic-year" className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Tahun Pelajaran
+                  Tahun Ajaran
                 </label>
                 <input
                   type="text"

@@ -411,7 +411,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
     const aoa: Array<Array<string | number>> = [
       ['BUKU KASUS SISWA'],
       [settings.schoolName],
-      [`Tahun Pelajaran ${settings.academicYear} · Semester ${settings.semester}`],
+      [`Tahun Ajaran ${settings.academicYear} · Semester ${settings.semester}`],
       [],
       [
         'Nomor',
@@ -487,7 +487,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
               BUKU KASUS SISWA
             </h3>
             <p className="text-xs text-slate-700">
-              {filterClass === 'ALL' ? 'Semua Kelas' : filterClass} · Tahun Pelajaran {settings.academicYear} · Semester {settings.semester}
+              {filterClass === 'ALL' ? 'Semua Kelas' : filterClass} · Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
             </p>
           </div>
         </div>

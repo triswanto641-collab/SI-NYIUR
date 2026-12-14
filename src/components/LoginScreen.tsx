@@ -11,12 +11,14 @@ import {
 import {
   APP_LOGO_URL,
   APP_VERSION,
+  DEFAULT_DEVELOPER_PROFILE,
   DEVELOPER_APP_DIDIKIN_LOGO_URL,
   DEVELOPER_APP_SINYIUR_LOGO_URL,
   LOGIN_SCHOOL_LOGO_URL,
   PEMDA_SAMBAS_LOGO_URL,
   TUT_WURI_LOGO_URL,
 } from '../types';
+import { DeveloperAboutModal } from './DeveloperAboutModal';
 import { LiveClock } from './LiveClock';
 import { OfflineIndicator } from './OfflineIndicator';
 
@@ -90,6 +92,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   infoMessage,
 }) => {
   const [loading, setLoading] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const lastUpdatedText = formatLastUpdatedIndonesian();
 
   const handleLogin = async () => {
@@ -245,8 +248,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
 
-          <div className="self-end inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-lg border border-white/15 bg-white/[0.08] px-3 py-1.5 text-right text-xs backdrop-blur-xs">
-            <span className="text-sky-100/85">Update Terakhir:</span>
+          <div className="self-end inline-flex flex-wrap items-center justify-end gap-x-1 gap-y-0.5 rounded-md border border-white/15 bg-white/[0.07] px-2 py-0.5 text-right text-[10px] leading-tight backdrop-blur-xs">
+            <span className="text-sky-100/80">Update Terakhir:</span>
             <span className="font-semibold tabular-nums text-white">{lastUpdatedText}</span>
           </div>
         </div>
@@ -310,9 +313,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
 
         {/* Top Utility Strip */}
-        <header className="relative z-10 mx-auto flex w-full max-w-md flex-wrap items-center justify-end gap-2 lg:max-w-lg">
-          <LiveClock variant="header" />
-          <OfflineIndicator />
+        <header className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setAboutModalOpen(true)}
+            title="Sambutan & Biodata Inisiator"
+            aria-label="Tampilkan Sambutan dan Biodata Inisiator"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-300/90 bg-white/90 text-xs font-extrabold leading-none text-navy-900 shadow-xs backdrop-blur-xs transition-colors hover:border-navy-900 hover:bg-navy-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700"
+          >
+            !
+          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <LiveClock variant="header" />
+            <OfflineIndicator />
+          </div>
         </header>
 
         {/* Formulir / Tombol Masuk */}
@@ -434,6 +448,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </footer>
       </section>
+
+      <DeveloperAboutModal
+        open={aboutModalOpen}
+        onClose={() => setAboutModalOpen(false)}
+        developerProfile={DEFAULT_DEVELOPER_PROFILE}
+        isDeveloperAccount={false}
+        onSaveDeveloperProfile={async () => {}}
+      />
     </div>
   );
 };

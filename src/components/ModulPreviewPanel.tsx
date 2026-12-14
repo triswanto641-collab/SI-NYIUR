@@ -443,7 +443,7 @@ function buildWordDocHtml(
         <td style="vertical-align:middle;padding-bottom:10px;">
           <div style="font-size:14pt;font-weight:bold;color:#0f294a;text-transform:uppercase;">Modul Ajar Kurikulum Merdeka</div>
           <div style="font-size:10pt;color:#475569;margin-top:2px;">
-            ${escapeWordHtml(formData.namaSekolah || 'Sekolah Dasar')} · ${escapeWordHtml(formData.faseKelas)} · Semester ${escapeWordHtml(formData.semester)} · Tahun Pelajaran ${escapeWordHtml(formData.tahunPenyusunan || '2026/2027')}
+            ${escapeWordHtml(formData.namaSekolah || 'Sekolah Dasar')} · ${escapeWordHtml(formData.faseKelas)} · Semester ${escapeWordHtml(formData.semester)} · Tahun Ajaran ${escapeWordHtml(formData.tahunPenyusunan || '2026/2027')}
           </div>
         </td>
       </tr>
@@ -917,7 +917,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  {formData.namaSekolah || 'Sekolah Dasar'} · {formData.mataPelajaran || 'Mata Pelajaran'} · Tahun Pelajaran {formData.tahunPenyusunan || '2026/2027'}
+                  {formData.namaSekolah || 'Sekolah Dasar'} · {formData.mataPelajaran || 'Mata Pelajaran'} · Tahun Ajaran {formData.tahunPenyusunan || '2026/2027'}
                 </p>
               </div>
             </div>
