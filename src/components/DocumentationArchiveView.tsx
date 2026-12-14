@@ -639,82 +639,86 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   return (
     <div className="space-y-5">
       {/* Header Banner & Main Navigation Tabs */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
-                <FolderArchive className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-slate-900">
-                  Arsip Dokumentasi Kegiatan Sekolah
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {settings.schoolName} · Penyimpanan Foto Terkompresi &amp; Dokumen PDF Kegiatan
-                </p>
+      <div className="overflow-hidden rounded-2xl border border-teal-200/80 bg-white shadow-xs">
+        <div className="bg-[linear-gradient(132deg,#091A31_0%,#0F294A_48%,#0F766E_100%)] p-5 text-white">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-teal-100">
+                  <FolderArchive className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-white">
+                    Arsip Dokumentasi Kegiatan Sekolah
+                  </h2>
+                  <p className="text-xs text-teal-100/90">
+                    {settings.schoolName} · Penyimpanan Foto Terkompresi &amp; Dokumen PDF Kegiatan
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
-              <span>
-                <strong className="font-bold text-slate-900">{summaryCounts.totalKegiatan}</strong>{' '}
-                Kegiatan Diarsipkan
-              </span>
-              <span className="text-slate-300">·</span>
-              <span>
-                <strong className="font-bold text-slate-900">{summaryCounts.totalPhotos}</strong>{' '}
-                Foto
-              </span>
-              <span className="text-slate-300">·</span>
-              <span>
-                <strong className="font-bold text-slate-900">{summaryCounts.totalPdfs}</strong>{' '}
-                Dokumen PDF
-              </span>
-              {summaryCounts.savingsPercent > 0 && (
-                <>
-                  <span className="text-slate-300">·</span>
-                  <span className="text-emerald-700 font-medium">
-                    Hemat ruang kompresi otomatis {summaryCounts.savingsPercent}%
-                  </span>
-                </>
-              )}
+            <div
+              className="inline-flex rounded-lg border border-white/25 bg-white/10 p-1"
+              role="tablist"
+              aria-label="Tampilan Arsip Dokumentasi"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'archive'}
+                onClick={() => setActiveView('archive')}
+                className={`inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-semibold transition-colors ${
+                  activeView === 'archive'
+                    ? 'bg-white text-teal-950 shadow-sm'
+                    : 'text-teal-50 hover:bg-white/10'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Galeri &amp; Tabel Arsip</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'upload'}
+                onClick={() => setActiveView('upload')}
+                className={`inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-semibold transition-colors ${
+                  activeView === 'upload'
+                    ? 'bg-white text-teal-950 shadow-sm'
+                    : 'text-teal-50 hover:bg-white/10'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Unggah Dokumentasi</span>
+              </button>
             </div>
           </div>
+        </div>
 
-          <div
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1"
-            role="tablist"
-            aria-label="Tampilan Arsip Dokumentasi"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === 'archive'}
-              onClick={() => setActiveView('archive')}
-              className={`inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-semibold transition-colors ${
-                activeView === 'archive'
-                  ? 'bg-navy-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Galeri &amp; Tabel Arsip</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === 'upload'}
-              onClick={() => setActiveView('upload')}
-              className={`inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-semibold transition-colors ${
-                activeView === 'upload'
-                  ? 'bg-navy-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Unggah Dokumentasi</span>
-            </button>
+        <div className="bg-[linear-gradient(180deg,#F2FAF8_0%,#FFFFFF_75%)] px-5 py-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+            <span>
+              <strong className="font-bold text-teal-950">{summaryCounts.totalKegiatan}</strong>{' '}
+              Kegiatan Diarsipkan
+            </span>
+            <span className="text-teal-300">·</span>
+            <span>
+              <strong className="font-bold text-teal-950">{summaryCounts.totalPhotos}</strong>{' '}
+              Foto
+            </span>
+            <span className="text-teal-300">·</span>
+            <span>
+              <strong className="font-bold text-teal-950">{summaryCounts.totalPdfs}</strong>{' '}
+              Dokumen PDF
+            </span>
+            {summaryCounts.savingsPercent > 0 && (
+              <>
+                <span className="text-teal-300">·</span>
+                <span className="font-medium text-emerald-700">
+                  Hemat ruang kompresi otomatis {summaryCounts.savingsPercent}%
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -724,11 +728,11 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
         <form
           noValidate
           onSubmit={handleSubmitForm}
-          className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
+          className="rounded-2xl border border-teal-200/80 bg-[linear-gradient(180deg,#F7FCFB_0%,#FFFFFF_35%)] p-5 shadow-xs sm:p-6"
         >
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-teal-100 pb-4">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Form Unggah Dokumentasi</h3>
+              <h3 className="text-base font-bold text-teal-950">Form Unggah Dokumentasi</h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 Lengkapi informasi kegiatan dan lampirkan beberapa foto atau PDF. Foto yang diunggah
                 dikompresi otomatis sebelum disimpan.
@@ -756,7 +760,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                 value={formState.title}
                 onChange={(e) => setFormState((prev) => ({ ...prev, title: e.target.value }))}
                 placeholder="Contoh: Rapat Kerja Awal Tahun Pelajaran 2026/2027"
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-teal-200/90 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               />
             </div>
 
@@ -775,7 +779,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                 onChange={(e) =>
                   setFormState((prev) => ({ ...prev, activityDate: e.target.value }))
                 }
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm tabular-nums text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-teal-200/90 bg-white px-3 text-sm tabular-nums text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               />
             </div>
 
@@ -795,7 +799,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                     category: e.target.value as DocumentationCategory,
                   }))
                 }
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-teal-200/90 bg-white px-3 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               >
                 {DOCUMENTATION_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>

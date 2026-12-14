@@ -465,149 +465,153 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Action Bar */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
-                <Briefcase className="h-5 w-5" />
+      <div className="no-print overflow-hidden rounded-2xl border border-indigo-200/80 bg-white shadow-xs">
+        <div className="relative bg-[linear-gradient(132deg,#141C44_0%,#1E3A8A_55%,#3730A3_100%)] p-5 text-white">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white">
+                  <Briefcase className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold tracking-tight text-white">
+                    Data Master PTK (Pendidik &amp; Tenaga Kependidikan)
+                  </h2>
+                  <p className="text-xs text-indigo-100/90">
+                    Database terpadu guru, kepala sekolah, operator, tata usaha, dan staf {settings.schoolName}.
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold tracking-tight text-navy-900">
-                  Data Master PTK (Pendidik &amp; Tenaga Kependidikan)
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Database terpadu guru, kepala sekolah, operator, tata usaha, dan staf {settings.schoolName}.
-                </p>
-              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-sm font-semibold text-indigo-950 shadow-xs transition-colors hover:bg-indigo-50"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah PTK</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                  >
+                    <FileDown className="h-4 w-4" />
+                    <span>Template Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importing}
+                    onClick={() => excelInputRef.current?.click()}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-50"
+                  >
+                    <Upload className="h-4 w-4" />
+                    <span>{importing ? 'Mengimpor...' : 'Impor Excel'}</span>
+                  </button>
+                  <input
+                    ref={excelInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleImportExcelFile}
+                    className="hidden"
+                  />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-400/20 px-3 text-xs font-semibold text-emerald-50 transition-colors hover:bg-emerald-400/30"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Ekspor Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printDocument({
+                    title: `Daftar PTK - ${settings.schoolName}`,
+                    orientation: 'landscape',
+                  })
+                }
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+              >
+                <Printer className="h-4 w-4" />
+                <span>Cetak</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[linear-gradient(180deg,#F5F7FF_0%,#FFFFFF_55%)] p-5">
+          {!isAdmin && (
+            <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Mode Lihat Saja: Penambahan, pengubahan, dan penghapusan data PTK hanya dapat dilakukan oleh Admin Sekolah.
+              </span>
+            </div>
+          )}
+
+          {/* Summary Metrics */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3.5 py-2.5">
+              <p className="text-xs font-medium text-indigo-800">Total PTK</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums text-indigo-950">{stats.total}</p>
+            </div>
+            <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3.5 py-2.5">
+              <p className="text-xs font-medium text-sky-800">Pendidik (Guru &amp; KS)</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums text-sky-950">{stats.guruCount}</p>
+            </div>
+            <div className="rounded-xl border border-violet-200/80 bg-violet-50/70 px-3.5 py-2.5">
+              <p className="text-xs font-medium text-violet-800">Tendik (TU / Staf)</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums text-violet-950">{stats.tendikCount}</p>
+            </div>
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5">
+              <p className="text-xs font-medium text-emerald-700">Status Aktif</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums text-emerald-900">{stats.activeCount}</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-navy-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah PTK</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                >
-                  <FileDown className="h-4 w-4" />
-                  <span>Template Excel</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={importing}
-                  onClick={() => excelInputRef.current?.click()}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <Upload className="h-4 w-4" />
-                  <span>{importing ? 'Mengimpor...' : 'Impor Excel'}</span>
-                </button>
-                <input
-                  ref={excelInputRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleImportExcelFile}
-                  className="hidden"
-                />
-              </>
-            )}
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          {/* Search & Filter Row */}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-indigo-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama PTK, NIP/NUPTK, jabatan, atau bidang tugas..."
+                className="h-10 w-full rounded-lg border border-indigo-200/80 bg-white pr-3 pl-9 text-sm text-slate-800 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/15"
+              />
+            </div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | 'GURU' | 'TENDIK')}
+              className="h-10 rounded-lg border border-indigo-200/80 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-600"
             >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Ekspor Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                printDocument({
-                  title: `Daftar PTK - ${settings.schoolName}`,
-                  orientation: 'landscape',
-                })
-              }
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              <option value="ALL">Semua Kategori PTK</option>
+              <option value="GURU">Pendidik (Guru &amp; KS)</option>
+              <option value="TENDIK">Tenaga Kependidikan (Staf/TU)</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
+              className="h-10 rounded-lg border border-indigo-200/80 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-600"
             >
-              <Printer className="h-4 w-4" />
-              <span>Cetak</span>
-            </button>
+              <option value="ALL">Semua Status</option>
+              <option value="ACTIVE">Aktif</option>
+              <option value="INACTIVE">Nonaktif</option>
+            </select>
           </div>
-        </div>
-
-        {!isAdmin && (
-          <div className="mt-4 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
-            <span>
-              Mode Lihat Saja: Penambahan, pengubahan, dan penghapusan data PTK hanya dapat dilakukan oleh Admin Sekolah.
-            </span>
-          </div>
-        )}
-
-        {/* Summary Metrics */}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-            <p className="text-xs text-slate-500">Total PTK</p>
-            <p className="mt-0.5 text-xl font-bold tabular-nums text-navy-900">{stats.total}</p>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-            <p className="text-xs text-slate-500">Pendidik (Guru &amp; KS)</p>
-            <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">{stats.guruCount}</p>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-            <p className="text-xs text-slate-500">Tendik (TU / Staf)</p>
-            <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">{stats.tendikCount}</p>
-          </div>
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
-            <p className="text-xs text-emerald-700">Status Aktif</p>
-            <p className="mt-0.5 text-xl font-bold tabular-nums text-emerald-800">{stats.activeCount}</p>
-          </div>
-        </div>
-
-        {/* Search & Filter Row */}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama PTK, NIP/NUPTK, jabatan, atau bidang tugas..."
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm text-slate-800 outline-none focus:border-navy-900"
-            />
-          </div>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | 'GURU' | 'TENDIK')}
-            className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-navy-900"
-          >
-            <option value="ALL">Semua Kategori PTK</option>
-            <option value="GURU">Pendidik (Guru &amp; KS)</option>
-            <option value="TENDIK">Tenaga Kependidikan (Staf/TU)</option>
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
-            className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-navy-900"
-          >
-            <option value="ALL">Semua Status</option>
-            <option value="ACTIVE">Aktif</option>
-            <option value="INACTIVE">Nonaktif</option>
-          </select>
         </div>
       </div>
 
       {/* Printable & Interactive Table Area */}
-      <div id="ptk-print-area" className="rounded-xl border border-slate-200 bg-white p-5">
+      <div id="ptk-print-area" className="rounded-2xl border border-indigo-200/75 bg-white p-5 shadow-xs">
         {/* Print-Only Header */}
         <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
           <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
@@ -626,8 +630,8 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
 
         <div className="no-print mb-3 flex items-center justify-between gap-2">
           <p className="text-xs font-medium text-slate-500">
-            Menampilkan <span className="font-semibold tabular-nums text-slate-800">{filteredList.length}</span> dari{' '}
-            <span className="font-semibold tabular-nums text-slate-800">{teachersList.length}</span> data PTK
+            Menampilkan <span className="font-semibold tabular-nums text-indigo-950">{filteredList.length}</span> dari{' '}
+            <span className="font-semibold tabular-nums text-indigo-950">{teachersList.length}</span> data PTK
           </p>
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
             <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
@@ -636,8 +640,8 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
         </div>
 
         {filteredList.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 py-12 text-center">
-            <Users className="mx-auto h-9 w-9 text-slate-300" />
+          <div className="rounded-lg border border-dashed border-indigo-200 py-12 text-center">
+            <Users className="mx-auto h-9 w-9 text-indigo-300" />
             <p className="mt-2 text-sm font-semibold text-slate-700">
               {teachersList.length === 0
                 ? 'Belum ada data PTK tersimpan'
@@ -653,7 +657,7 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                <tr className="border-b border-indigo-200/80 bg-indigo-50/75 text-xs font-semibold text-indigo-950">
                   <th className="w-12 px-3 py-2.5 text-center">No</th>
                   <th className="px-3 py-2.5">Nama Lengkap &amp; Gelar</th>
                   <th className="px-3 py-2.5">NIP / NUPTK</th>
@@ -666,7 +670,7 @@ export const MasterPtkView: React.FC<MasterPtkViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredList.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70">
+                  <tr key={item.id} className="hover:bg-indigo-50/35">
                     <td className="px-3 py-2.5 text-center font-mono text-xs tabular-nums text-slate-500">
                       {idx + 1}
                     </td>

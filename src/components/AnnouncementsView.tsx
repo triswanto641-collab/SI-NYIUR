@@ -135,16 +135,20 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Header Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
+      <div className="relative overflow-hidden rounded-2xl border border-sky-700/30 bg-[linear-gradient(132deg,#072A50_0%,#0E4B85_55%,#0284C7_100%)] p-5 text-white shadow-sm sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -right-12 h-48 w-48 rounded-full bg-[radial-gradient(circle_at_center,rgba(125,211,252,0.28)_0%,transparent_70%)]"
+        />
+        <div className="relative z-10 flex items-center gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-xs">
             <Megaphone className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-navy-900 sm:text-lg">
+            <h2 className="text-base font-bold text-white sm:text-lg">
               Papan Pengumuman Resmi Sekolah
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-sky-100/90">
               {schoolName} · Informasi resmi dari Admin Sekolah untuk seluruh guru dan wali kelas.
             </p>
           </div>
@@ -155,12 +159,14 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
       {isAdmin ? (
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
+          className="rounded-2xl border border-sky-200/80 bg-[linear-gradient(180deg,#F2F8FF_0%,#FFFFFF_36%)] p-5 shadow-xs sm:p-6"
         >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-3">
             <div className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-navy-800" />
-              <h3 className="text-sm font-bold text-navy-900">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-100 text-sky-700">
+                <Plus className="h-4 w-4" />
+              </div>
+              <h3 className="text-sm font-bold text-slate-900">
                 {editingId ? 'Edit Pengumuman Sekolah' : 'Buat Pengumuman Baru (Khusus Admin)'}
               </h3>
             </div>
@@ -168,7 +174,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
               <button
                 type="button"
                 onClick={resetForm}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-sky-200 bg-white px-2.5 text-xs font-medium text-sky-800 hover:bg-sky-50"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>Batal Edit</span>
@@ -189,7 +195,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Contoh: Jadwal Rapat Dewan Guru / Libur Sekolah"
-                className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-sky-200/90 bg-white px-3 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
               />
             </div>
 
@@ -203,7 +209,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 onChange={(e) =>
                   setPriority(e.target.value === 'penting' ? 'penting' : 'normal')
                 }
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
+                className="h-10 w-full rounded-lg border border-sky-200/90 bg-white px-3 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
               >
                 <option value="normal">Informasi Umum</option>
                 <option value="penting">Penting / Segera</option>
@@ -211,12 +217,12 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
             </div>
 
             <div className="flex items-end sm:col-span-3">
-              <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700">
+              <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-sky-200/90 bg-sky-50/70 px-3 text-xs font-semibold text-sky-900 transition-colors hover:bg-sky-100/70">
                 <input
                   type="checkbox"
                   checked={isPinned}
                   onChange={(e) => setIsPinned(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-navy-900"
+                  className="h-4 w-4 rounded border-sky-300 text-sky-700"
                 />
                 <span>Sematkan di Atas</span>
               </label>
@@ -234,16 +240,16 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="Tuliskan isi pengumuman secara lengkap untuk seluruh guru dan wali kelas..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="w-full rounded-lg border border-sky-200/90 bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
               />
             </div>
           </div>
 
-          <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
+          <div className="mt-4 flex justify-end border-t border-sky-100 pt-4">
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-5 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-sky-700 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-sky-800 disabled:opacity-60"
             >
               <Save className="h-4 w-4" />
               <span>
@@ -257,8 +263,8 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
           </div>
         </form>
       ) : (
-        <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/90 p-4 text-xs text-slate-700">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" />
+        <div className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/80 p-4 text-xs text-sky-950">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
           <p>
             Menu Pengumuman hanya dapat diisi, diubah, atau dihapus oleh akun <strong>Admin Sekolah</strong>. Anda dapat membaca pengumuman resmi sekolah di bawah ini secara real-time.
           </p>
@@ -267,8 +273,8 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
 
       {/* Announcements List */}
       {announcements.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+        <div className="rounded-2xl border border-sky-200/75 bg-white px-6 py-12 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
             <Megaphone className="h-6 w-6" />
           </div>
           <h3 className="mt-4 text-base font-semibold text-slate-900">
@@ -287,15 +293,21 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
             return (
               <article
                 key={item.id}
-                className={`rounded-xl border bg-white p-5 sm:p-6 ${
-                  isImportant ? 'border-amber-300 bg-amber-50/25' : 'border-slate-200'
+                className={`rounded-2xl border p-5 shadow-xs sm:p-6 ${
+                  isImportant
+                    ? 'border-amber-300 bg-[linear-gradient(180deg,#FFFBEB_0%,#FFFFFF_45%)]'
+                    : 'border-sky-200/80 bg-[linear-gradient(180deg,#F8FBFF_0%,#FFFFFF_35%)]'
                 }`}
               >
-                <div className="flex flex-col gap-3 border-b border-slate-100 pb-3.5 sm:flex-row sm:items-start sm:justify-between">
+                <div
+                  className={`flex flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-start sm:justify-between ${
+                    isImportant ? 'border-amber-100' : 'border-sky-100'
+                  }`}
+                >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                       {item.isPinned && (
-                        <span className="inline-flex items-center gap-1 text-navy-800">
+                        <span className="inline-flex items-center gap-1 text-sky-800">
                           <Pin className="h-3.5 w-3.5" />
                           <span>Disematkan</span>
                         </span>
@@ -311,7 +323,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                           <span>Penting</span>
                         </span>
                       ) : (
-                        <span className="text-slate-500">Informasi Umum</span>
+                        <span className="text-sky-700">Informasi Umum</span>
                       )}
                       <span aria-hidden="true" className="text-slate-300">
                         ·
@@ -320,7 +332,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                         {formatDateTimeID(item.updatedAtMs || item.createdAtMs)}
                       </span>
                     </div>
-                    <h3 className="mt-1.5 text-base font-bold text-navy-900 sm:text-lg">
+                    <h3 className="mt-1.5 text-base font-bold text-slate-900 sm:text-lg">
                       {item.title}
                     </h3>
                   </div>
@@ -330,7 +342,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleStartEdit(item)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-navy-800 hover:bg-slate-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-2.5 text-xs font-semibold text-sky-800 hover:bg-sky-50"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         <span>Edit</span>
@@ -354,7 +366,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
 
                 <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
                   Diterbitkan oleh:{' '}
-                  <span className="font-semibold text-slate-700">{item.authorName}</span>
+                  <span className="font-semibold text-slate-800">{item.authorName}</span>
                 </p>
               </article>
             );

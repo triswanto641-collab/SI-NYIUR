@@ -779,122 +779,124 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Header & Top Actions */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
-              <CalendarDays className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-navy-900 sm:text-lg">
-                Jadwal Pelajaran
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {settings.schoolName} · Hari Efektif Belajar Senin–Jumat untuk seluruh rombel ({classList.map((c) => getShortClassLabel(c)).join(', ')}).
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Pilihan Semester Ganjil / Genap */}
-            <div
-              className="flex h-10 rounded-lg border border-sky-200 bg-sky-50 p-1"
-              role="group"
-              aria-label="Pilih Semester Jadwal Pelajaran"
-            >
-              {(['Ganjil', 'Genap'] as const).map((sem) => {
-                const active = selectedSemester === sem;
-                return (
-                  <button
-                    key={sem}
-                    type="button"
-                    onClick={() => {
-                      hasManuallyPickedSemesterRef.current = true;
-                      setSelectedSemester(sem);
-                    }}
-                    className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                      active
-                        ? 'bg-sky-700 text-white shadow-sm'
-                        : 'text-sky-900 hover:bg-sky-100'
-                    }`}
-                  >
-                    Semester {sem}
-                  </button>
-                );
-              })}
+      <div className="no-print overflow-hidden rounded-2xl border border-teal-200/80 bg-white shadow-xs">
+        <div className="bg-[linear-gradient(132deg,#091A31_0%,#0F294A_48%,#0F766E_100%)] p-5 text-white sm:p-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-teal-100">
+                <CalendarDays className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-white sm:text-lg">
+                  Jadwal Pelajaran
+                </h2>
+                <p className="mt-0.5 text-xs text-teal-100/90">
+                  {settings.schoolName} · Hari Efektif Belajar Senin–Jumat untuk seluruh rombel ({classList.map((c) => getShortClassLabel(c)).join(', ')}).
+                </p>
+              </div>
             </div>
 
-            <div className="flex h-10 rounded-lg border border-slate-200 bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('class')}
-                className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                  viewMode === 'class'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Pilihan Semester Ganjil / Genap */}
+              <div
+                className="flex h-10 rounded-lg border border-white/25 bg-white/10 p-1"
+                role="group"
+                aria-label="Pilih Semester Jadwal Pelajaran"
               >
-                Jadwal Per Rombel
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('summary')}
-                className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                  viewMode === 'summary'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Rekap Semua Rombel
-              </button>
-            </div>
+                {(['Ganjil', 'Genap'] as const).map((sem) => {
+                  const active = selectedSemester === sem;
+                  return (
+                    <button
+                      key={sem}
+                      type="button"
+                      onClick={() => {
+                        hasManuallyPickedSemesterRef.current = true;
+                        setSelectedSemester(sem);
+                      }}
+                      className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-white text-teal-950 shadow-sm'
+                          : 'text-teal-50 hover:bg-white/10'
+                      }`}
+                    >
+                      Semester {sem}
+                    </button>
+                  );
+                })}
+              </div>
 
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Export Excel</span>
-            </button>
-            <button
-              type="button"
-              disabled={exportingPdf}
-              onClick={handleExportPdfF4}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-rose-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-800 disabled:opacity-60"
-            >
-              <FileText className="h-4 w-4" />
-              <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Cetak PDF (F4)'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                printDocument({
-                  title:
+              <div className="flex h-10 rounded-lg border border-white/20 bg-white/10 p-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('class')}
+                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                     viewMode === 'class'
-                      ? `Jadwal_Pelajaran_${activeClass}_F4`
-                      : 'Rekap_Jadwal_Pelajaran_Semua_Rombel_F4',
-                  orientation: 'landscape',
-                  paperSize: 'F4',
-                })
-              }
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
-            >
-              <Printer className="h-4 w-4" />
-              <span>Cetak (F4)</span>
-            </button>
+                      ? 'bg-white text-teal-950 shadow-sm'
+                      : 'text-teal-50 hover:bg-white/10'
+                  }`}
+                >
+                  Jadwal Per Rombel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('summary')}
+                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                    viewMode === 'summary'
+                      ? 'bg-white text-teal-950 shadow-sm'
+                      : 'text-teal-50 hover:bg-white/10'
+                  }`}
+                >
+                  Rekap Semua Rombel
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-500/85 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-600"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Export Excel</span>
+              </button>
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={handleExportPdfF4}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-rose-300/40 bg-rose-600/90 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+              >
+                <FileText className="h-4 w-4" />
+                <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Cetak PDF (F4)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printDocument({
+                    title:
+                      viewMode === 'class'
+                        ? `Jadwal_Pelajaran_${activeClass}_F4`
+                        : 'Rekap_Jadwal_Pelajaran_Semua_Rombel_F4',
+                    orientation: 'landscape',
+                    paperSize: 'F4',
+                  })
+                }
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
+              >
+                <Printer className="h-4 w-4" />
+                <span>Cetak (F4)</span>
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Interactive Rombel Bar (Kelas 1A - 6B, tanpa angka jumlah) */}
         {viewMode === 'class' && (
-          <div className="mt-4 border-t border-slate-100 pt-4">
+          <div className="bg-[linear-gradient(180deg,#F2FAF8_0%,#FFFFFF_60%)] p-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-slate-700">
+              <span className="font-semibold text-teal-950">
                 Pilih Rombongan Belajar (Rombel)
               </span>
               <span>
-                Aktif: <strong className="text-slate-700">{activeClass}</strong>
+                Aktif: <strong className="text-teal-900">{activeClass}</strong>
                 {activeTeacher?.name ? ` · Wali Kelas: ${activeTeacher.name}` : ''}
               </span>
             </div>
@@ -915,8 +917,8 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                     title={cls}
                     className={`flex h-10 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors lg:min-w-[84px] lg:flex-1 ${
                       isSelected
-                        ? 'border-navy-900 bg-navy-900 text-white shadow-sm'
-                        : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                        ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                        : 'border-teal-200/80 bg-white text-teal-950 hover:border-teal-300 hover:bg-teal-50'
                     }`}
                   >
                     <span className="truncate">Kls {getShortClassLabel(cls)}</span>
@@ -930,16 +932,16 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
 
       {/* Toolbar (Per Class View) */}
       {viewMode === 'class' && (
-        <div className="no-print flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="no-print flex flex-col gap-3 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex h-10 rounded-lg border border-slate-200 bg-slate-100 p-1">
+            <div className="flex h-10 rounded-lg border border-teal-200/80 bg-teal-50/70 p-1">
               <button
                 type="button"
                 onClick={() => setLayoutMode('matrix')}
                 className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                   layoutMode === 'matrix'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-teal-700 text-white shadow-sm'
+                    : 'text-teal-900 hover:bg-white'
                 }`}
               >
                 Matriks Mingguan
@@ -949,8 +951,8 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                 onClick={() => setLayoutMode('list')}
                 className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                   layoutMode === 'list'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-teal-700 text-white shadow-sm'
+                    : 'text-teal-900 hover:bg-white'
                 }`}
               >
                 Daftar Per Hari
@@ -961,7 +963,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
               aria-label="Filter hari jadwal pelajaran"
               value={selectedDayFilter}
               onChange={(e) => setSelectedDayFilter(e.target.value as 'ALL' | ScheduleDay)}
-              className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-navy-700 focus:outline-none"
+              className="h-10 rounded-lg border border-teal-200/80 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-teal-700 focus:outline-none"
             >
               <option value="ALL">Semua Hari Efektif (Senin–Jumat)</option>
               {SCHEDULE_DAYS.map((day) => (
@@ -972,7 +974,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
             </select>
 
             <div className="relative flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
               <input
                 type="text"
                 value={searchQuery}

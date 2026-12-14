@@ -432,91 +432,93 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Header & Top Action Bar */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
-              <Boxes className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-navy-900 sm:text-lg">
-                Sarana &amp; Prasarana (Sarpras)
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {settings.schoolName} · Inventaris aset per kelas, Ruang Guru, dan Ruang Kepala Sekolah.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex h-10 rounded-lg border border-slate-200 bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('room')}
-                className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                  viewMode === 'room'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Daftar Per Ruang / Kelas
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('summary')}
-                className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                  viewMode === 'summary'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Rekap Semua Ruangan
-              </button>
+      <div className="no-print overflow-hidden rounded-2xl border border-teal-200/80 bg-white shadow-xs">
+        <div className="bg-[linear-gradient(132deg,#091A31_0%,#0F294A_48%,#0F766E_100%)] p-5 text-white sm:p-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-teal-100">
+                <Boxes className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-white sm:text-lg">
+                  Sarana &amp; Prasarana (Sarpras)
+                </h2>
+                <p className="mt-0.5 text-xs text-teal-100/90">
+                  {settings.schoolName} · Inventaris aset per kelas, Ruang Guru, dan Ruang Kepala Sekolah.
+                </p>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Export Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                printDocument({
-                  title:
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex h-10 rounded-lg border border-white/20 bg-white/10 p-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('room')}
+                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                     viewMode === 'room'
-                      ? `Sarpras_${activeRoom.replace(/\s+/g, '_')}`
-                      : 'Rekap_Sarpras_Sekolah',
-                  orientation: 'portrait',
-                  paperSize: 'F4',
-                })
-              }
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <Printer className="h-4 w-4" />
-              <span>Cetak (F4)</span>
-            </button>
+                      ? 'bg-white text-teal-950 shadow-sm'
+                      : 'text-teal-50 hover:bg-white/10'
+                  }`}
+                >
+                  Daftar Per Ruang / Kelas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('summary')}
+                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                    viewMode === 'summary'
+                      ? 'bg-white text-teal-950 shadow-sm'
+                      : 'text-teal-50 hover:bg-white/10'
+                  }`}
+                >
+                  Rekap Semua Ruangan
+                </button>
+              </div>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Tambah Aset</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-500/85 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-600"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Export Excel</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  printDocument({
+                    title:
+                      viewMode === 'room'
+                        ? `Sarpras_${activeRoom.replace(/\s+/g, '_')}`
+                        : 'Rekap_Sarpras_Sekolah',
+                    orientation: 'portrait',
+                    paperSize: 'F4',
+                  })
+                }
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+              >
+                <Printer className="h-4 w-4" />
+                <span>Cetak (F4)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-4 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tambah Aset</span>
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Bilah Atas Pilihan Kelas & Ruang Sekolah */}
         {viewMode === 'room' && (
-          <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
+          <div className="space-y-3 bg-[linear-gradient(180deg,#F2FAF8_0%,#FFFFFF_60%)] p-5">
             <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-800">
                 Pilihan Kelas
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -529,8 +531,8 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                       onClick={() => onRoomChange(cls)}
                       className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
                         isActive
-                          ? 'border-navy-900 bg-navy-900 text-white shadow-sm'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-navy-900'
+                          ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                          : 'border-teal-200/80 bg-white text-teal-950 hover:bg-teal-50'
                       }`}
                     >
                       {cls}
@@ -541,7 +543,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
             </div>
 
             <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-800">
                 Ruangan Pimpinan &amp; Guru
               </p>
               <div className="flex flex-wrap gap-2">
@@ -554,8 +556,8 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                       onClick={() => onRoomChange(room)}
                       className={`h-9 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
                         isActive
-                          ? 'border-navy-900 bg-navy-900 text-white shadow-sm'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-navy-900'
+                          ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                          : 'border-teal-200/80 bg-white text-teal-950 hover:bg-teal-50'
                       }`}
                     >
                       {room}
@@ -572,23 +574,23 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
       {viewMode === 'room' && (
         <div className="no-print space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="rounded-xl border border-teal-200/80 bg-teal-50/55 px-4 py-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-800">
                 Jenis Aset
               </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-navy-900">
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-teal-950">
                 {roomStats.totalItems}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="rounded-xl border border-sky-200/80 bg-sky-50/55 px-4 py-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">
                 Total Unit
               </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-sky-950">
                 {roomStats.totalUnits}
               </p>
             </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-4 py-3.5">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/55 px-4 py-3.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
                 Kondisi Baik (Unit)
               </p>
@@ -596,7 +598,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                 {roomStats.goodUnits}
               </p>
             </div>
-            <div className="rounded-xl border border-rose-200 bg-rose-50/50 px-4 py-3.5">
+            <div className="rounded-xl border border-rose-200 bg-rose-50/55 px-4 py-3.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">
                 Kondisi Rusak (Unit)
               </p>
@@ -606,15 +608,15 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1 sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={`Cari aset di ${activeRoom}...`}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 w-full rounded-lg border border-teal-200/80 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               />
             </div>
 
@@ -627,8 +629,8 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                   onClick={() => setConditionFilter(cond)}
                   className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
                     conditionFilter === cond
-                      ? 'border-navy-900 bg-navy-900 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-teal-700 bg-teal-700 text-white'
+                      : 'border-teal-200/80 bg-white text-slate-700 hover:bg-teal-50'
                   }`}
                 >
                   {cond === 'ALL' ? 'Semua' : cond}

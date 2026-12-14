@@ -882,12 +882,12 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
   };
 
   return (
-    <div className="print-card modulku-shell bg-slate-50 text-slate-900 flex flex-col rounded-xl overflow-hidden border border-slate-200 print:border-0 print:rounded-none print:shadow-none print:overflow-visible print:bg-white">
+    <div className="print-card modulku-shell bg-slate-50 text-slate-900 flex flex-col rounded-2xl overflow-hidden border border-sky-200/80 shadow-xs print:border-0 print:rounded-none print:shadow-none print:overflow-visible print:bg-white">
       {/* Header Aplikasi dengan Logo Sekolah */}
-      <header className="no-print bg-white border-b border-slate-200">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <header className="no-print bg-[linear-gradient(132deg,#0B2D48_0%,#155E8E_55%,#0D9488_100%)] text-white border-b border-sky-900/20">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="h-10 w-10 rounded-xl bg-white/95 border border-white/30 p-1 flex items-center justify-center shrink-0 shadow-xs">
               <img
                 src={getSchoolLogoSrc(settings)}
                 alt="Logo Sekolah"
@@ -895,10 +895,10 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
+              <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-white truncate">
                 ModulKu
               </h1>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-sky-100/90 truncate">
                 {formData.namaSekolah || settings?.schoolName || 'Sekolah Dasar'}
               </p>
             </div>
@@ -908,7 +908,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
             <button
               type="button"
               onClick={() => setArchiveModalOpen(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-amber-200/90 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
             >
               <Archive className="h-3.5 w-3.5 shrink-0" />
               <span>Arsip Modul ({modulArchives.length})</span>
@@ -918,7 +918,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
               type="button"
               disabled={isGenerating}
               onClick={handleUseSampleData}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               <ClipboardPen className="h-3.5 w-3.5 shrink-0" />
               <span>Isi Contoh</span>
@@ -927,7 +927,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
             <button
               type="button"
               onClick={handleReset}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" />
               <span>Reset</span>
@@ -937,16 +937,16 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
       </header>
 
       {/* Sub-header Konteks Singkat (Desktop & Mobile) */}
-      <div className="no-print bg-blue-900 text-white border-b border-blue-950">
+      <div className="no-print bg-sky-950 text-sky-100 border-b border-sky-900">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs sm:text-sm">
-          <p className="font-medium text-blue-50">
+          <p className="font-medium text-sky-50">
             Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C)
           </p>
           <div className="flex flex-col sm:items-end gap-1.5">
-            <p className="text-blue-200 text-xs sm:whitespace-nowrap">
+            <p className="text-sky-200/90 text-xs sm:whitespace-nowrap">
               Informasi Umum · Komponen Inti · LKPD &amp; Lampiran
             </p>
-            <p className="inline-block w-fit rounded-md bg-white px-2.5 py-0.5 text-xs font-bold text-red-600 shadow-xs sm:whitespace-nowrap">
+            <p className="inline-block w-fit rounded-md bg-white px-2.5 py-0.5 text-xs font-bold text-rose-700 shadow-xs sm:whitespace-nowrap tabular-nums">
               Limit Modul : {MODUL_DAILY_QUOTA} Modul /hari (Sisa hari ini: {remainingQuota} Modul)
             </p>
           </div>

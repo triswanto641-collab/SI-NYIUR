@@ -584,81 +584,83 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Control & Filter Card */}
-      <section className="no-print rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-navy-900 text-white shadow-sm">
-              <NotebookPen className="h-5 w-5" />
+      <section className="no-print overflow-hidden rounded-2xl border border-sky-200/80 bg-white shadow-xs">
+        <div className="bg-[linear-gradient(132deg,#0B2D48_0%,#155E8E_55%,#059669_100%)] p-5 text-white">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-emerald-100 shadow-xs">
+                <NotebookPen className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Jurnal Harian Mengajar Guru (JurnalKu)
+                </h2>
+                <p className="mt-0.5 text-xs text-sky-100/90">
+                  Catat pelaksanaan pembelajaran harian per kelas, semester, dan mata pelajaran. Kolom
+                  kehadiran (S / I / A) terhubung otomatis dengan data menu Absensi.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-navy-900">
-                Jurnal Harian Mengajar Guru (JurnalKu)
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Catat pelaksanaan pembelajaran harian per kelas, semester, dan mata pelajaran. Kolom
-                kehadiran (S / I / A) terhubung otomatis dengan data menu Absensi.
-              </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingRowId(null);
+                  setComposerOpen((prev) => !prev);
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-xs font-semibold text-sky-950 shadow-xs transition-colors hover:bg-sky-50"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{composerOpen ? 'Tutup Form' : 'Tambah Entri Jurnal'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLoadSamples}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Muat Contoh Isian</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300/40 bg-emerald-500/85 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-600"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>Excel</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Cetak</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={handleExportPdf}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-300/40 bg-rose-600/90 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-rose-700 disabled:opacity-60"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Simpan PDF'}</span>
+              </button>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setEditingRowId(null);
-                setComposerOpen((prev) => !prev);
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-navy-800"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{composerOpen ? 'Tutup Form' : 'Tambah Entri Jurnal'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLoadSamples}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Muat Contoh Isian</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              <span>Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>Cetak</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={exportingPdf}
-              onClick={handleExportPdf}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-rose-700 disabled:opacity-60"
-            >
-              <FileDown className="h-3.5 w-3.5" />
-              <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Simpan PDF'}</span>
-            </button>
           </div>
         </div>
 
         {/* Selector Row: Kelas, Semester, Mata Pelajaran */}
-        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 bg-[linear-gradient(180deg,#F0F9FF_0%,#FFFFFF_65%)] p-5 sm:grid-cols-3">
           <div>
             <label
               htmlFor="jurnalku-class-select"
-              className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600"
+              className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-sky-950"
             >
               <span>Kelas</span>
               {isClassLocked && (
@@ -676,7 +678,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                 setEditingRowId(null);
                 onClassChange(e.target.value as ClassName);
               }}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-75"
+              className="h-10 w-full rounded-lg border border-sky-200/90 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-75"
             >
               {classList.map((cls) => (
                 <option key={cls} value={cls}>
@@ -689,7 +691,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           <div>
             <label
               htmlFor="jurnalku-semester-select"
-              className="mb-1 block text-xs font-semibold text-slate-600"
+              className="mb-1 block text-xs font-semibold text-sky-950"
             >
               Semester
             </label>
@@ -700,7 +702,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                 setEditingRowId(null);
                 setSemester(e.target.value === 'Genap' ? 'Genap' : 'Ganjil');
               }}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:bg-white focus:outline-none"
+              className="h-10 w-full rounded-lg border border-sky-200/90 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none"
             >
               <option value="Ganjil">Semester Ganjil ({academicYear})</option>
               <option value="Genap">Semester Genap ({academicYear})</option>
@@ -710,9 +712,9 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           <div>
             <label
               htmlFor="jurnalku-subject-select"
-              className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600"
+              className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-sky-950"
             >
-              <BookOpen className="h-3.5 w-3.5 text-navy-800" />
+              <BookOpen className="h-3.5 w-3.5 text-sky-700" />
               <span>Mata Pelajaran</span>
             </label>
             <select
@@ -722,7 +724,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                 setEditingRowId(null);
                 setSubjectFilter(e.target.value);
               }}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50/70 px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:bg-white focus:outline-none"
+              className="h-10 w-full rounded-lg border border-sky-200/90 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none"
             >
               <option value="ALL">Semua Mata Pelajaran</option>
               {subjectOptions.map((subj) => (

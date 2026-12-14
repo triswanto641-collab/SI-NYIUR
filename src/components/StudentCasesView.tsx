@@ -494,15 +494,15 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
       </div>
 
       {/* Header Card */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <div className="no-print overflow-hidden rounded-2xl border border-rose-700/20 bg-[linear-gradient(132deg,#1E293B_0%,#6D1D3A_55%,#B45309_100%)] p-5 text-white shadow-sm sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-amber-100">
               <BookOpen className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-navy-900 sm:text-lg">Buku Kasus Siswa</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <h2 className="text-base font-bold text-white sm:text-lg">Buku Kasus Siswa</h2>
+              <p className="mt-0.5 text-xs text-rose-100/90">
                 {settings.schoolName} · Pencatatan pembinaan dan kasus siswa memuat Nomor, Tanggal, Nama Siswa per kelas, Catatan Kasus, serta Guru Piket / Penanggung Jawab.
               </p>
             </div>
@@ -512,9 +512,9 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-500/85 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-600"
             >
-              <FileDown className="h-4 w-4 text-emerald-700" />
+              <FileDown className="h-4 w-4" />
               <span>Export Excel</span>
             </button>
             <button
@@ -525,9 +525,9 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
                   orientation: 'landscape',
                 })
               }
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-xs font-semibold text-rose-950 shadow-xs transition-colors hover:bg-rose-50"
             >
-              <Printer className="h-4 w-4 text-navy-800" />
+              <Printer className="h-4 w-4" />
               <span>Cetak</span>
             </button>
           </div>
@@ -537,12 +537,14 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
       {/* Form Input Buku Kasus Siswa */}
       <form
         onSubmit={handleSubmit}
-        className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
+        className="no-print rounded-2xl border border-rose-200/80 bg-[linear-gradient(180deg,#FFF8F6_0%,#FFFFFF_35%)] p-5 shadow-xs sm:p-6"
       >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-rose-100 pb-3">
           <div className="flex items-center gap-2">
-            <Plus className="h-4 w-4 text-navy-800" />
-            <h3 className="text-sm font-bold text-navy-900">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-100 text-rose-800">
+              <Plus className="h-4 w-4" />
+            </div>
+            <h3 className="text-sm font-bold text-rose-950">
               {editingId ? 'Edit Catatan Kasus Siswa' : 'Tambah Catatan Kasus Siswa'}
             </h3>
           </div>
@@ -550,7 +552,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
             <button
               type="button"
               onClick={() => resetForm(cases)}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 text-xs font-medium text-rose-800 hover:bg-rose-50"
             >
               <X className="h-3.5 w-3.5" />
               <span>Batal Edit</span>
@@ -575,7 +577,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
                 setIsCaseNumberDirty(true);
               }}
               placeholder="Contoh: 001 atau BK-001"
-              className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm tabular-nums text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="h-10 w-full rounded-lg border border-rose-200/90 bg-white px-3 font-mono text-sm tabular-nums text-slate-900 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/15"
             />
           </div>
 
@@ -589,7 +591,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
               required
               value={caseDate}
               onChange={(e) => setCaseDate(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm tabular-nums text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="h-10 w-full rounded-lg border border-rose-200/90 bg-white px-3 font-mono text-sm tabular-nums text-slate-900 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/15"
             />
           </div>
 
@@ -605,7 +607,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
               required={dutyTeacherSelect !== MANUAL_TEACHER_VALUE}
               value={dutyTeacherSelect}
               onChange={(e) => handleDutyTeacherSelectChange(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="h-10 w-full rounded-lg border border-rose-200/90 bg-white px-3 text-sm text-slate-900 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/15"
             >
               <option value="">
                 {hasConfiguredTeachers
@@ -731,12 +733,12 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
           </div>
 
           {selectedStudent && (
-            <div className="sm:col-span-12 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-700">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
-                <span className="font-semibold text-navy-900">
+            <div className="sm:col-span-12 rounded-xl border border-amber-200/80 bg-amber-50/55 px-4 py-3 text-xs text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 pb-2">
+                <span className="font-semibold text-amber-950">
                   Identitas Siswa (Data Model 8355) — {selectedStudent.name}
                 </span>
-                <span className="font-mono tabular-nums text-slate-600">
+                <span className="font-mono tabular-nums text-amber-900">
                   {selectedStudent.className}
                   {selectedStudent8355?.gender
                     ? ` · ${selectedStudent8355.gender === 'L' ? 'Laki-laki' : 'Perempuan'}`
@@ -794,16 +796,16 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
               value={caseNote}
               onChange={(e) => setCaseNote(e.target.value)}
               placeholder="Tuliskan kronologi, catatan perilaku/kedisiplinan, serta tindak lanjut pembinaan siswa..."
-              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="w-full rounded-lg border border-rose-200/90 bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/15"
             />
           </div>
         </div>
 
-        <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
+        <div className="mt-4 flex justify-end border-t border-rose-100 pt-4">
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-5 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-rose-900 disabled:opacity-60"
           >
             <Save className="h-4 w-4" />
             <span>
@@ -818,16 +820,16 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
       </form>
 
       {/* Filter & Search Toolbar */}
-      <div className="no-print flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="no-print flex flex-col gap-3 rounded-2xl border border-rose-200/75 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 sm:flex-initial">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-rose-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nomor, nama siswa, guru piket, atau catatan..."
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 sm:w-80"
+              className="h-10 w-full rounded-lg border border-rose-200/80 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/15 sm:w-80"
             />
           </div>
 
@@ -835,7 +837,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
             aria-label="Filter berdasarkan kelas"
             value={filterClass}
             onChange={(e) => setFilterClass(e.target.value)}
-            className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-navy-700 focus:outline-none"
+            className="h-10 rounded-lg border border-rose-200/80 bg-white px-3 text-sm text-slate-800 focus:border-rose-700 focus:outline-none"
           >
             <option value="ALL">Semua Kelas</option>
             {classList.map((cls) => (
@@ -846,7 +848,7 @@ export const StudentCasesView: React.FC<StudentCasesViewProps> = ({
           </select>
         </div>
 
-        <p className="font-mono text-xs font-medium tabular-nums text-slate-600">
+        <p className="font-mono text-xs font-medium tabular-nums text-rose-900">
           Menampilkan {filteredCases.length} dari {cases.length} catatan kasus
         </p>
       </div>

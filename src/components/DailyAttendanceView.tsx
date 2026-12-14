@@ -336,17 +336,17 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
       </div>
 
       {/* Action Toolbar */}
-      <div className="no-print flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="no-print flex flex-col gap-4 rounded-2xl border border-emerald-200/80 bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-4 shadow-xs sm:p-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <label htmlFor="daily-date-picker" className="mb-1 block text-xs font-medium text-slate-500">
+            <label htmlFor="daily-date-picker" className="mb-1 block text-xs font-semibold text-emerald-950">
               Tanggal Absensi ({holidayInfo.dayName})
             </label>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => shiftDate(-1)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-200/90 bg-white text-slate-600 hover:bg-emerald-50 hover:text-emerald-900"
                 title="Hari sebelumnya"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -356,12 +356,12 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
                 id="daily-date-picker"
                 value={selectedDate}
                 onChange={(e) => e.target.value && onDateChange(e.target.value)}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 rounded-lg border border-emerald-200/90 bg-white px-3 font-mono text-sm text-slate-900 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
               />
               <button
                 type="button"
                 onClick={() => shiftDate(1)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-200/90 bg-white text-slate-600 hover:bg-emerald-50 hover:text-emerald-900"
                 title="Hari berikutnya"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -369,7 +369,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={() => onDateChange(getLocalDateISO())}
-                className="h-10 shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="h-10 shrink-0 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
               >
                 Hari Ini
               </button>
@@ -377,18 +377,18 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
           </div>
 
           <div className="min-w-[210px] flex-1 sm:flex-initial">
-            <label htmlFor="daily-search" className="mb-1 block text-xs font-medium text-slate-500">
+            <label htmlFor="daily-search" className="mb-1 block text-xs font-semibold text-emerald-950">
               Cari Siswa
             </label>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-500" />
               <input
                 type="text"
                 id="daily-search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Nama, NIS, atau NISN..."
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 sm:w-60"
+                className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15 sm:w-60"
               />
             </div>
           </div>
@@ -399,7 +399,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
             type="button"
             disabled={savingBatch}
             onClick={handleMarkAllPresent}
-            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               isInputLocked
                 ? 'bg-emerald-600/60 hover:bg-emerald-600/75'
                 : 'bg-emerald-600 hover:bg-emerald-700'
@@ -412,10 +412,10 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
             type="button"
             disabled={savingBatch}
             onClick={handleExplicitSave}
-            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               isInputLocked
-                ? 'bg-navy-900/60 hover:bg-navy-900/75'
-                : 'bg-navy-900 hover:bg-navy-800'
+                ? 'bg-sky-700/60 hover:bg-sky-700/75'
+                : 'bg-sky-700 hover:bg-sky-800'
             }`}
           >
             <Save className="h-4 w-4" />
@@ -429,9 +429,9 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
                 orientation: 'landscape',
               })
             }
-            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-200/90 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-emerald-50"
           >
-            <Printer className="h-4 w-4" />
+            <Printer className="h-4 w-4 text-sky-700" />
             <span>Cetak</span>
           </button>
         </div>
@@ -488,10 +488,10 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
 
       {/* Real-Time Summary Cards */}
       <div className="print-summary-strip grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Total Siswa</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-navy-900">{counts.total}</p>
-          <p className="mt-1 truncate text-xs text-slate-500">
+        <div className="rounded-xl border border-sky-200/80 bg-sky-50/55 p-4">
+          <p className="text-xs font-medium text-sky-900">Total Siswa</p>
+          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-sky-950">{counts.total}</p>
+          <p className="mt-1 truncate text-xs text-sky-800/80">
             {formatIndonesianDateWithDay(selectedDate)}
           </p>
         </div>

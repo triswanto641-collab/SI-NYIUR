@@ -380,10 +380,10 @@ export const RecapView: React.FC<RecapViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Filters & Export Controls */}
-      <div className="no-print flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 xl:flex-row xl:items-end xl:justify-between">
+      <div className="no-print flex flex-col gap-4 rounded-2xl border border-emerald-200/80 bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-4 shadow-xs sm:p-5 xl:flex-row xl:items-end xl:justify-between">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label htmlFor="recap-class-select" className="mb-1 block text-xs font-medium text-slate-500">
+            <label htmlFor="recap-class-select" className="mb-1 block text-xs font-semibold text-emerald-950">
               Kelas
             </label>
             <select
@@ -391,7 +391,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
               value={activeClass}
               onChange={(e) => onClassChange(e.target.value as ClassName)}
               disabled={classList.length <= 1}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:bg-slate-50 disabled:text-slate-700"
+              className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 text-sm font-medium text-slate-900 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15 disabled:bg-slate-50 disabled:text-slate-700"
             >
               {classList.map((cls) => (
                 <option key={cls} value={cls}>
@@ -401,14 +401,14 @@ export const RecapView: React.FC<RecapViewProps> = ({
             </select>
           </div>
           <div>
-            <label htmlFor="recap-month-select" className="mb-1 block text-xs font-medium text-slate-500">
+            <label htmlFor="recap-month-select" className="mb-1 block text-xs font-semibold text-emerald-950">
               Bulan
             </label>
             <select
               id="recap-month-select"
               value={selectedMonth}
               onChange={(e) => onMonthChange(Number(e.target.value))}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 text-sm font-medium text-slate-900 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
             >
               {MONTH_NAMES.map((name, idx) => (
                 <option key={name} value={idx + 1}>
@@ -418,14 +418,14 @@ export const RecapView: React.FC<RecapViewProps> = ({
             </select>
           </div>
           <div>
-            <label htmlFor="recap-year-select" className="mb-1 block text-xs font-medium text-slate-500">
+            <label htmlFor="recap-year-select" className="mb-1 block text-xs font-semibold text-emerald-950">
               Tahun
             </label>
             <select
               id="recap-year-select"
               value={selectedYear}
               onChange={(e) => onYearChange(Number(e.target.value))}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm font-medium text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 font-mono text-sm font-medium text-slate-900 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15"
             >
               {yearOptions.map((y) => (
                 <option key={y} value={y}>
@@ -435,15 +435,15 @@ export const RecapView: React.FC<RecapViewProps> = ({
             </select>
           </div>
           <div>
-            <span className="mb-1 block text-xs font-medium text-slate-500">Tampilan Tabel</span>
-            <div className="flex h-10 rounded-lg border border-slate-200 bg-slate-100 p-1">
+            <span className="mb-1 block text-xs font-semibold text-emerald-950">Tampilan Tabel</span>
+            <div className="flex h-10 rounded-lg border border-emerald-200/90 bg-emerald-50/70 p-1">
               <button
                 type="button"
                 onClick={() => setMode('matrix')}
                 className={`flex-1 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold transition-colors ${
                   mode === 'matrix'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-sky-700 text-white shadow-sm'
+                    : 'text-sky-900 hover:bg-white'
                 }`}
               >
                 Tgl 1–31
@@ -453,8 +453,8 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 onClick={() => setMode('summary')}
                 className={`flex-1 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold transition-colors ${
                   mode === 'summary'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-sky-700 text-white shadow-sm'
+                    : 'text-sky-900 hover:bg-white'
                 }`}
               >
                 Ringkasan
@@ -467,7 +467,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
           <button
             type="button"
             onClick={handleDownloadExcel}
-            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
           >
             <FileSpreadsheet className="h-4 w-4" />
             <span>Download Rekap Excel (.xlsx)</span>
@@ -480,7 +480,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
                 orientation: 'landscape',
               })
             }
-            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800"
+            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-sky-700 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-sky-800"
           >
             <Printer className="h-4 w-4" />
             <span>Cetak / Simpan PDF</span>

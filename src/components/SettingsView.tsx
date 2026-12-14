@@ -881,7 +881,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Sub-Menu Navigasi Pengaturan Sekolah */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+      <div className="rounded-2xl border border-cyan-200/80 bg-[linear-gradient(180deg,#F0F9FB_0%,#FFFFFF_70%)] p-3 shadow-xs sm:p-4">
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Menu Pengaturan Sekolah">
           {(
             [
@@ -902,8 +902,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => setActiveSection(id)}
                 className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
                   isTabActive
-                    ? 'border-navy-900 bg-navy-900 text-white shadow-sm'
-                    : 'border-slate-200 bg-slate-50/80 text-slate-700 hover:bg-slate-100'
+                    ? 'border-cyan-800 bg-cyan-800 text-white shadow-sm'
+                    : 'border-cyan-200/70 bg-white text-slate-700 hover:bg-cyan-50 hover:text-cyan-950'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -917,10 +917,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {(activeSection === 'all' || activeSection === 'school') && (
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Identitas Sekolah & Kepala Sekolah */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="overflow-hidden rounded-2xl border border-cyan-200/80 bg-[linear-gradient(180deg,#F4FAFC_0%,#FFFFFF_22%)] p-5 shadow-xs sm:p-6">
+          <div className="-mx-5 -mt-5 mb-5 flex flex-wrap items-center justify-between gap-3 bg-[linear-gradient(132deg,#0F172A_0%,#1E293B_52%,#0E7490_100%)] px-5 py-4 text-white sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-5">
             <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-1">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/95 p-1 shadow-xs">
                 <img
                   src={getSchoolLogoSrc(formSettings)}
                   alt="Logo Resmi Sekolah"
@@ -928,8 +928,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
               <div>
-                <h2 className="text-base font-bold text-navy-900">Identitas Sekolah &amp; Kepala Sekolah</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <h2 className="font-display text-base font-bold text-white">Identitas Sekolah &amp; Kepala Sekolah</h2>
+                <p className="mt-0.5 text-xs text-cyan-100/90">
                   Logo resmi dan data identitas ini tampil pada portal login, kop laporan, serta dokumen cetak seluruh akun.
                 </p>
               </div>
@@ -938,7 +938,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-4 text-sm font-semibold text-cyan-950 shadow-xs transition-colors hover:bg-cyan-50 disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
                 <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
@@ -947,8 +947,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {!isAdmin && (
-            <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-              <Lock className="h-4 w-4 shrink-0 text-navy-700" />
+            <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-cyan-200 bg-cyan-50/70 px-3.5 py-2.5 text-xs text-slate-700">
+              <Lock className="h-4 w-4 shrink-0 text-cyan-800" />
               <span>
                 <strong>Mode Lihat Saja:</strong> Identitas Sekolah &amp; Kepala Sekolah hanya dapat diatur atau diperbarui oleh <strong>Admin Sekolah</strong>.
               </span>
@@ -1295,15 +1295,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Menu Akun Guru (Pendaftaran Email Google Guru & Kelola Peran Akses) */}
       {(activeSection === 'all' || activeSection === 'accounts') && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="overflow-hidden rounded-2xl border border-cyan-200/80 bg-white p-5 shadow-xs sm:p-6">
+          <div className="-mx-5 -mt-5 mb-5 flex flex-wrap items-start justify-between gap-3 bg-[linear-gradient(132deg,#0F172A_0%,#1E293B_52%,#0E7490_100%)] px-5 py-4 text-white sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-5">
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-cyan-200">
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-navy-900">Akun Guru</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <h2 className="font-display text-base font-bold text-white">Akun Guru</h2>
+                <p className="mt-0.5 text-xs text-cyan-100/90">
                   Daftarkan email akun Google / Belajar.id guru dan pilih <strong>Kelas / Rombel</strong> tugasnya. Hanya akun aktif yang terdaftar di sini (atau Admin Sekolah) yang dapat login, dan menu Absensi otomatis menampilkan kelas yang ditetapkan.
                 </p>
               </div>
@@ -1312,7 +1312,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={resetAccountForm}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-semibold text-white hover:bg-white/25"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>Batal Edit</span>
@@ -1321,8 +1321,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {!isAdmin ? (
-            <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" />
+            <div className="flex items-start gap-3 rounded-lg border border-cyan-200 bg-cyan-50/70 p-4 text-xs text-slate-700">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-cyan-800" />
               <p>
                 Pengelolaan pendaftaran Akun Guru dan hak akses Admin dikelola oleh <strong>Admin Sekolah</strong>.
               </p>
@@ -1331,7 +1331,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="space-y-6">
               <form
                 onSubmit={handleSaveTeacherAccount}
-                className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-12"
+                className="grid grid-cols-1 gap-3 rounded-xl border border-cyan-200/80 bg-cyan-50/40 p-4 sm:grid-cols-12"
               >
                 {teachersList.length > 0 && (
                   <div className="sm:col-span-4">
@@ -1724,30 +1724,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Kalender Hari Libur Nasional, Akhir Pekan & Cuti Bersama */}
       {(activeSection === 'all' || activeSection === 'holidays') && (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+      <div className="overflow-hidden rounded-2xl border border-rose-200/80 bg-white p-5 shadow-xs sm:p-6">
+        <div className="-mx-5 -mt-5 mb-5 flex flex-wrap items-center justify-between gap-3 bg-[linear-gradient(132deg,#1E293B_0%,#6D1D3A_55%,#B45309_100%)] px-5 py-4 text-white sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-5">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-rose-100">
               <CalendarOff className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-navy-900">
+              <h2 className="font-display text-base font-bold text-white">
                 Kalender Hari Libur Nasional, Akhir Pekan &amp; Cuti Bersama
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-rose-100/90">
                 Hari <strong>Sabtu &amp; Minggu</strong> serta Hari Libur Nasional Indonesia otomatis ditandai libur pada Absensi Harian dan Rekap Kehadiran. Tambahkan Cuti Bersama atau Libur Sekolah di bawah ini jika diperlukan.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <label htmlFor="holiday-year-filter" className="text-xs font-medium text-slate-600">
+            <label htmlFor="holiday-year-filter" className="text-xs font-medium text-rose-100">
               Tahun:
             </label>
             <select
               id="holiday-year-filter"
               value={holidayYear}
               onChange={(e) => setHolidayYear(Number(e.target.value))}
-              className="h-9 rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm font-semibold text-slate-900 focus:border-navy-700 focus:outline-none"
+              className="h-9 rounded-lg border border-white/25 bg-white/95 px-3 font-mono text-sm font-semibold text-slate-900 focus:border-amber-300 focus:outline-none"
             >
               {holidayYearOptions.map((y) => (
                 <option key={y} value={y}>
@@ -1761,7 +1761,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Form Tambah Cuti Bersama / Libur Sekolah */}
         <form
           onSubmit={handleAddHoliday}
-          className="mb-5 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-12 sm:items-end"
+          className="mb-5 grid grid-cols-1 gap-3 rounded-xl border border-rose-200/80 bg-rose-50/45 p-4 sm:grid-cols-12 sm:items-end"
         >
           <div className="sm:col-span-3">
             <label htmlFor="custom-holiday-date" className="mb-1 block text-xs font-semibold text-slate-700">
@@ -1851,29 +1851,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Manajemen Menu & Pembaruan Aplikasi Real-Time (Khusus Admin) */}
       {(activeSection === 'all' || activeSection === 'menus') && (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+      <div className="overflow-hidden rounded-2xl border border-cyan-200/80 bg-white p-5 shadow-xs sm:p-6">
+        <div className="-mx-5 -mt-5 mb-5 flex flex-wrap items-start justify-between gap-3 bg-[linear-gradient(132deg,#0F172A_0%,#1E293B_52%,#0E7490_100%)] px-5 py-4 text-white sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-5">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-cyan-200">
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-navy-900">
+              <h2 className="font-display text-base font-bold text-white">
                 Manajemen Menu &amp; Sinkronisasi Otomatis Aplikasi Tertaut
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-cyan-100/90">
                 Setiap perubahan menu, label, pengumuman, atau penambahan menu baru di sini langsung tersinkronisasi otomatis secara real-time ke seluruh perangkat dan domain tertaut (Cloudflare Dashboard, Web Khusus SI-NYIUR, Firebase Hosting, &amp; PWA).
               </p>
             </div>
           </div>
-          <div className="text-right font-mono text-xs text-slate-500">
-            Versi Konfigurasi: <span className="font-bold text-navy-900 tabular-nums">v{appConfig.configVersion}</span>
+          <div className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 font-mono text-xs text-cyan-100">
+            Versi Konfigurasi: <span className="font-bold text-white tabular-nums">v{appConfig.configVersion}</span>
           </div>
         </div>
 
         {!isAdmin ? (
-          <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" />
+          <div className="flex items-start gap-3 rounded-lg border border-cyan-200 bg-cyan-50/70 p-4 text-xs text-slate-700">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-cyan-800" />
             <p>
               Pengaturan struktur menu, penambahan menu dinamis, dan siaran pembaruan otomatis hanya dapat diubah oleh akun <strong>Admin Sekolah</strong>. Perubahan dari Admin akan otomatis muncul di layar Anda secara langsung.
             </p>
@@ -2411,7 +2411,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 disabled={migrating}
                 onClick={handleMigrateLegacy}
-                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-navy-200 bg-navy-50 px-3.5 text-xs font-semibold text-navy-900 hover:bg-navy-100 disabled:opacity-60"
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-cyan-200 bg-cyan-50 px-3.5 text-xs font-semibold text-cyan-900 hover:bg-cyan-100 disabled:opacity-60"
               >
                 <CloudUpload className="h-4 w-4" />
                 <span>{migrating ? 'Mengunggah...' : 'Migrasikan Data Lokal ke Cloud'}</span>

@@ -1241,244 +1241,248 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Header & Filter Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
-          <div className="min-w-0">
-            <h2 className="font-display text-lg font-bold tracking-tight text-navy-900">
-              NilaiKu — Administrasi Penilaian Formatif &amp; Sumatif
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Kelola nilai per mata pelajaran dan kelas mencakup Penilaian Formatif (Lingkup Materi &amp; TP) serta Penilaian Sumatif (Lingkup Materi, STS, SAS) dengan Nilai Akhir otomatis.
-            </p>
-          </div>
+      <div className="overflow-hidden rounded-2xl border border-emerald-200/80 bg-white shadow-xs">
+        <div className="bg-[linear-gradient(132deg,#0B2D48_0%,#155E8E_55%,#059669_100%)] p-5 text-white">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold tracking-tight text-white">
+                NilaiKu — Administrasi Penilaian Formatif &amp; Sumatif
+              </h2>
+              <p className="mt-0.5 text-xs text-sky-100/90">
+                Kelola nilai per mata pelajaran dan kelas mencakup Penilaian Formatif (Lingkup Materi &amp; TP) serta Penilaian Sumatif (Lingkup Materi, STS, SAS) dengan Nilai Akhir otomatis.
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-navy-900">
-              TA {academicYear}
-            </span>
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
-              {(['Ganjil', 'Genap'] as const).map((sem) => (
-                <button
-                  key={sem}
-                  type="button"
-                  onClick={() => setSemester(sem)}
-                  className={`h-8 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                    semester === sem
-                      ? 'bg-navy-900 text-white'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                >
-                  Sem. {sem}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex h-10 items-center rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-semibold text-white">
+                TA {academicYear}
+              </span>
+              <div className="flex items-center rounded-lg border border-white/25 bg-white/15 p-1">
+                {(['Ganjil', 'Genap'] as const).map((sem) => (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => setSemester(sem)}
+                    className={`h-8 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                      semester === sem
+                        ? 'bg-white text-emerald-950 shadow-xs'
+                        : 'text-sky-100 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    Sem. {sem}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
         {/* Context Selectors */}
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div>
-            <label
-              htmlFor="nilaiku-kelas"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
-            >
-              Kelas Aktif
-            </label>
-            {isClassLocked ? (
-              <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-navy-900">
-                <span>{effectiveClass}</span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                  <Lock className="h-3.5 w-3.5" />
-                  Kelas Anda
-                </span>
-              </div>
-            ) : (
-              <select
-                id="nilaiku-kelas"
-                value={effectiveClass}
-                onChange={(e) => onClassChange(e.target.value)}
-                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+        <div className="bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label
+                htmlFor="nilaiku-kelas"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
               >
-                {availableClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    {cls}
+                Kelas Aktif
+              </label>
+              {isClassLocked ? (
+                <div className="flex h-10 items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 text-sm font-semibold text-emerald-950">
+                  <span>{effectiveClass}</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                    <Lock className="h-3.5 w-3.5" />
+                    Kelas Anda
+                  </span>
+                </div>
+              ) : (
+                <select
+                  id="nilaiku-kelas"
+                  value={effectiveClass}
+                  onChange={(e) => onClassChange(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none"
+                >
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="nilaiku-mapel"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Mata Pelajaran ({activeFase})
+              </label>
+              <select
+                id="nilaiku-mapel"
+                value={activeSubject}
+                onChange={(e) => setSelectedSubject(e.target.value)}
+                className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none"
+              >
+                {subjectOptions.map((subj) => (
+                  <option key={subj} value={subj}>
+                    {subj}
                   </option>
                 ))}
               </select>
-            )}
-          </div>
+            </div>
 
-          <div>
-            <label
-              htmlFor="nilaiku-mapel"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
-            >
-              Mata Pelajaran ({activeFase})
-            </label>
-            <select
-              id="nilaiku-mapel"
-              value={activeSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
-            >
-              {subjectOptions.map((subj) => (
-                <option key={subj} value={subj}>
-                  {subj}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="nilaiku-calc-mode"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
-            >
-              Perhitungan Nilai Akhir Otomatis
-            </label>
-            <div className="flex items-center gap-2">
-              <select
-                id="nilaiku-calc-mode"
-                value={calculationMode}
-                onChange={(e) => {
-                  dirtyConfigRef.current = true;
-                  setCalculationMode(e.target.value as NilaiKuCalculationMode);
-                }}
-                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-navy-900 focus:outline-none"
+            <div>
+              <label
+                htmlFor="nilaiku-calc-mode"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
               >
-                <option value="rata_terisi">Rata-rata Semua Nilai Terisi</option>
-                <option value="bobot_komponen">Bobot Formatif &amp; Sumatif (%)</option>
-              </select>
+                Perhitungan Nilai Akhir Otomatis
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  id="nilaiku-calc-mode"
+                  value={calculationMode}
+                  onChange={(e) => {
+                    dirtyConfigRef.current = true;
+                    setCalculationMode(e.target.value as NilaiKuCalculationMode);
+                  }}
+                  className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-sky-700 focus:outline-none"
+                >
+                  <option value="rata_terisi">Rata-rata Semua Nilai Terisi</option>
+                  <option value="bobot_komponen">Bobot Formatif &amp; Sumatif (%)</option>
+                </select>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Optional Weight Config when Bobot Mode is Active */}
-        {calculationMode === 'bobot_komponen' && (
-          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-navy-900">
-              <Calculator className="h-3.5 w-3.5" />
-              Proporsi Bobot:
-            </span>
-            <label className="inline-flex items-center gap-1.5">
-              <span>Formatif</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={formativeWeight}
-                onChange={(e) => {
-                  dirtyConfigRef.current = true;
-                  const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                  setFormativeWeight(val);
-                  setSummativeWeight(Math.max(0, 100 - val));
-                }}
-                className="h-8 w-16 rounded-md border border-slate-300 bg-white px-2 text-center font-mono text-xs font-bold tabular-nums text-navy-900 focus:border-navy-900 focus:outline-none"
-              />
-              <span>%</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5">
-              <span>Sumatif (LM + STS + SAS)</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={summativeWeight}
-                onChange={(e) => {
-                  dirtyConfigRef.current = true;
-                  const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                  setSummativeWeight(val);
-                  setFormativeWeight(Math.max(0, 100 - val));
-                }}
-                className="h-8 w-16 rounded-md border border-slate-300 bg-white px-2 text-center font-mono text-xs font-bold tabular-nums text-navy-900 focus:border-navy-900 focus:outline-none"
-              />
-              <span>%</span>
-            </label>
-            <span className="text-[11px] text-slate-500">
-              Jika salah satu komponen belum diisi, Nilai Akhir otomatis menyesuaikan komponen yang sudah terisi.
-            </span>
-          </div>
-        )}
+          {/* Optional Weight Config when Bobot Mode is Active */}
+          {calculationMode === 'bobot_komponen' && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 text-xs text-slate-700">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-950">
+                <Calculator className="h-3.5 w-3.5 text-emerald-700" />
+                Proporsi Bobot:
+              </span>
+              <label className="inline-flex items-center gap-1.5">
+                <span>Formatif</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={formativeWeight}
+                  onChange={(e) => {
+                    dirtyConfigRef.current = true;
+                    const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                    setFormativeWeight(val);
+                    setSummativeWeight(Math.max(0, 100 - val));
+                  }}
+                  className="h-8 w-16 rounded-md border border-emerald-200 bg-white px-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-950 focus:border-sky-700 focus:outline-none"
+                />
+                <span>%</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span>Sumatif (LM + STS + SAS)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={summativeWeight}
+                  onChange={(e) => {
+                    dirtyConfigRef.current = true;
+                    const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                    setSummativeWeight(val);
+                    setFormativeWeight(Math.max(0, 100 - val));
+                  }}
+                  className="h-8 w-16 rounded-md border border-emerald-200 bg-white px-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-950 focus:border-sky-700 focus:outline-none"
+                />
+                <span>%</span>
+              </label>
+              <span className="text-[11px] text-slate-500">
+                Jika salah satu komponen belum diisi, Nilai Akhir otomatis menyesuaikan komponen yang sudah terisi.
+              </span>
+            </div>
+          )}
 
-        {/* Action Toolbar & Clean Typographic Metadata */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 tabular-nums">
-            <span>
-              KKM: <strong className="font-mono text-navy-900">{kkm}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <strong className="font-mono text-navy-900">{classStats.gradedStudents}</strong>/{classStudents.length} Siswa Dinilai
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Tuntas: <strong className="font-mono text-emerald-700">{classStats.tuntasCount}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Rata-rata Kelas: <strong className="font-mono text-navy-900">{formatNilaiKuScore(classStats.classAvg)}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {formativeUnits.length} LM Formatif ({totalFormativeTpCols} TP) / {summativeUnits.length} LM Sumatif
-            </span>
-          </div>
+          {/* Action Toolbar & Clean Typographic Metadata */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-emerald-100 pt-4">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 tabular-nums">
+              <span>
+                KKM: <strong className="font-mono text-emerald-950">{kkm}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                <strong className="font-mono text-emerald-950">{classStats.gradedStudents}</strong>/{classStudents.length} Siswa Dinilai
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Tuntas: <strong className="font-mono text-emerald-700">{classStats.tuntasCount}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Rata-rata Kelas: <strong className="font-mono text-sky-900">{formatNilaiKuScore(classStats.classAvg)}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {formativeUnits.length} LM Formatif ({totalFormativeTpCols} TP) / {summativeUnits.length} LM Sumatif
+              </span>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowColumnEditor((v) => !v)}
-              className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors ${
-                showColumnEditor
-                  ? 'border-navy-900 bg-navy-50 text-navy-900'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Atur Materi &amp; TP</span>
-              {showColumnEditor ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowColumnEditor((v) => !v)}
+                className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                  showColumnEditor
+                    ? 'border-sky-700 bg-sky-50 text-sky-900'
+                    : 'border-emerald-200 bg-white text-slate-700 hover:bg-emerald-50'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Atur Materi &amp; TP</span>
+                {showColumnEditor ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <Download className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Export Excel</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-emerald-50"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Export Excel</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={!hasAnyDeletableGrades || isSaving || isDeletingAll || deletingStudentId !== null}
-              onClick={handleRequestDeleteAll}
-              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isDeletingAll ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              <span>{isDeletingAll ? 'Menghapus...' : 'Hapus Nilai'}</span>
-            </button>
+              <button
+                type="button"
+                disabled={!hasAnyDeletableGrades || isSaving || isDeletingAll || deletingStudentId !== null}
+                onClick={handleRequestDeleteAll}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDeletingAll ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                <span>{isDeletingAll ? 'Menghapus...' : 'Hapus Nilai'}</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={isSaving || isDeletingAll || deletingStudentId !== null}
-              onClick={handleSaveAll}
-              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-            >
-              {isSaving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              <span>{isSaving ? 'Menyimpan...' : 'Simpan Data'}</span>
-            </button>
+              <button
+                type="button"
+                disabled={isSaving || isDeletingAll || deletingStudentId !== null}
+                onClick={handleSaveAll}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-800 disabled:opacity-60"
+              >
+                {isSaving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{isSaving ? 'Menyimpan...' : 'Simpan Data'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

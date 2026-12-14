@@ -3245,7 +3245,7 @@ export default function App() {
 
       {/* Left Sidebar: 11 Rombel */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-50 flex w-[264px] shrink-0 flex-col bg-navy-900 text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-50 flex w-[264px] shrink-0 flex-col bg-[linear-gradient(180deg,#091A31_0%,#0F294A_60%,#12375C_100%)] text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label="Navigasi Rombongan Belajar"
@@ -3313,7 +3313,7 @@ export default function App() {
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Home className="h-4 w-4 shrink-0" />
+              <Home className={`h-4 w-4 shrink-0 ${activeTab === 'home' ? 'text-navy-900' : 'text-blue-300'}`} />
               <span className="truncate">{appConfig.homeLabel}</span>
             </button>
             <button
@@ -3330,7 +3330,7 @@ export default function App() {
               }`}
             >
               <span className="flex min-w-0 items-center gap-2.5">
-                <Megaphone className="h-4 w-4 shrink-0" />
+                <Megaphone className={`h-4 w-4 shrink-0 ${activeTab === 'announcements' ? 'text-sky-700' : 'text-sky-300'}`} />
                 <span className="truncate">Pengumuman</span>
               </span>
               {unreadAnnouncementsCount > 0 && (
@@ -3357,7 +3357,7 @@ export default function App() {
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
-                  <Database className="h-4 w-4 shrink-0" />
+                  <Database className="h-4 w-4 shrink-0 text-indigo-300" />
                   <span className="truncate">Data Master</span>
                 </span>
                 <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
@@ -3370,7 +3370,7 @@ export default function App() {
               </button>
 
               {dataMasterOpen && (
-                <div className="mt-1.5 ml-2 space-y-1 border-l border-white/15 pl-2.5">
+                <div className="mt-1.5 ml-2 space-y-1 border-l border-indigo-300/25 pl-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -3384,7 +3384,7 @@ export default function App() {
                         : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <Briefcase className="h-4 w-4 shrink-0" />
+                    <Briefcase className={`h-4 w-4 shrink-0 ${activeTab === 'ptk' ? 'text-indigo-700' : 'text-indigo-300'}`} />
                     <span className="truncate">PTK</span>
                   </button>
 
@@ -3401,7 +3401,7 @@ export default function App() {
                         : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <BookOpenCheck className="h-4 w-4 shrink-0" />
+                    <BookOpenCheck className={`h-4 w-4 shrink-0 ${activeTab === 'master-students' ? 'text-indigo-700' : 'text-indigo-300'}`} />
                     <span className="truncate">Siswa</span>
                   </button>
                 </div>
@@ -3426,7 +3426,7 @@ export default function App() {
               }`}
             >
               <span className="flex items-center gap-2.5 truncate">
-                <Building2 className="h-4 w-4 shrink-0" />
+                <Building2 className="h-4 w-4 shrink-0 text-teal-300" />
                 <span className="truncate">Administrasi Sekolah</span>
               </span>
               <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
@@ -3439,7 +3439,7 @@ export default function App() {
             </button>
 
             {administrasiSekolahOpen && (
-              <div className="mt-1.5 ml-2 space-y-1 border-l border-white/15 pl-2.5">
+              <div className="mt-1.5 ml-2 space-y-1 border-l border-teal-300/25 pl-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -3453,7 +3453,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <FileSpreadsheet className="h-4 w-4 shrink-0" />
+                  <FileSpreadsheet className={`h-4 w-4 shrink-0 ${activeTab === 'model8355' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Model 8355</span>
                 </button>
 
@@ -3470,7 +3470,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <CalendarDays className="h-4 w-4 shrink-0" />
+                  <CalendarDays className={`h-4 w-4 shrink-0 ${activeTab === 'schedules' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Jadwal Pelajaran</span>
                 </button>
 
@@ -3487,7 +3487,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <Boxes className="h-4 w-4 shrink-0" />
+                  <Boxes className={`h-4 w-4 shrink-0 ${activeTab === 'sarpras' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Sarpras</span>
                 </button>
 
@@ -3504,7 +3504,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <Mail className="h-4 w-4 shrink-0" />
+                  <Mail className={`h-4 w-4 shrink-0 ${activeTab === 'letters' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Administrasi Surat</span>
                 </button>
 
@@ -3521,7 +3521,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <FolderArchive className="h-4 w-4 shrink-0" />
+                  <FolderArchive className={`h-4 w-4 shrink-0 ${activeTab === 'documentation' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Dokumentasi</span>
                 </button>
               </div>
@@ -3549,7 +3549,7 @@ export default function App() {
               }`}
             >
               <span className="flex items-center gap-2.5 truncate">
-                <BookMarked className="h-4 w-4 shrink-0" />
+                <BookMarked className="h-4 w-4 shrink-0 text-emerald-300" />
                 <span className="truncate">Administrasi Kelas</span>
               </span>
               <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
@@ -3562,7 +3562,7 @@ export default function App() {
             </button>
 
             {administrasiKelasOpen && (
-              <div className="mt-1.5 ml-2 space-y-1.5 border-l border-white/15 pl-2.5">
+              <div className="mt-1.5 ml-2 space-y-1.5 border-l border-emerald-300/25 pl-2.5">
                 <div>
                   <button
                     type="button"
@@ -3578,7 +3578,7 @@ export default function App() {
                     }`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
-                      <ClipboardCheck className="h-4 w-4 shrink-0" />
+                      <ClipboardCheck className="h-4 w-4 shrink-0 text-sky-300" />
                       <span className="truncate">Absensi</span>
                     </span>
                     <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
@@ -3592,7 +3592,7 @@ export default function App() {
 
                   {absensiMenuOpen && (
                     <nav
-                      className="mt-1.5 ml-2 space-y-1 border-l border-white/15 pl-2.5"
+                      className="mt-1.5 ml-2 space-y-1 border-l border-sky-300/25 pl-2.5"
                       aria-label="Daftar Kelas"
                     >
                       {absensiClasses.map((cls) => {
@@ -3637,7 +3637,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <NotebookPen className="h-4 w-4 shrink-0" />
+                  <NotebookPen className={`h-4 w-4 shrink-0 ${activeTab === 'jurnalku' ? 'text-sky-700' : 'text-sky-300'}`} />
                   <span className="truncate">JurnalKu</span>
                 </button>
 
@@ -3654,7 +3654,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <BookOpen className={`h-4 w-4 shrink-0 ${activeTab === 'cases' ? 'text-rose-700' : 'text-rose-300'}`} />
                   <span className="truncate">Buku Kasus Siswa</span>
                 </button>
 
@@ -3671,7 +3671,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <GraduationCap className="h-4 w-4 shrink-0" />
+                  <GraduationCap className={`h-4 w-4 shrink-0 ${activeTab === 'modulku' ? 'text-sky-700' : 'text-sky-300'}`} />
                   <span className="truncate">ModulKu</span>
                 </button>
 
@@ -3688,7 +3688,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <FileCheck2 className="h-4 w-4 shrink-0" />
+                  <FileCheck2 className={`h-4 w-4 shrink-0 ${activeTab === 'kisisoal' ? 'text-sky-700' : 'text-sky-300'}`} />
                   <span className="truncate">KisiSoal</span>
                 </button>
 
@@ -3705,7 +3705,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <ClipboardList className="h-4 w-4 shrink-0" />
+                  <ClipboardList className={`h-4 w-4 shrink-0 ${activeTab === 'nilaiku' ? 'text-emerald-700' : 'text-emerald-300'}`} />
                   <span className="truncate">NilaiKu</span>
                 </button>
 
@@ -3722,7 +3722,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <Award className="h-4 w-4 shrink-0" />
+                  <Award className={`h-4 w-4 shrink-0 ${activeTab === 'raporku' ? 'text-emerald-700' : 'text-emerald-300'}`} />
                   <span className="truncate">RaporKu</span>
                 </button>
               </div>
@@ -3742,7 +3742,7 @@ export default function App() {
               }`}
             >
               <span className="flex items-center gap-2.5 truncate">
-                <Library className="h-4 w-4 shrink-0" />
+                <Library className="h-4 w-4 shrink-0 text-amber-300" />
                 <span className="truncate">Perpustakaan</span>
               </span>
               <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
@@ -3755,7 +3755,7 @@ export default function App() {
             </button>
 
             {libraryMenuOpen && (
-              <div className="mt-1.5 ml-2 space-y-1 border-l border-white/15 pl-2.5">
+              <div className="mt-1.5 ml-2 space-y-1 border-l border-amber-300/25 pl-2.5">
                 {canAccessCirculation && (
                   <button
                     type="button"
@@ -3770,7 +3770,7 @@ export default function App() {
                         : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <ArrowLeftRight className="h-4 w-4 shrink-0" />
+                    <ArrowLeftRight className={`h-4 w-4 shrink-0 ${activeTab === 'library-circulation' ? 'text-amber-700' : 'text-amber-300'}`} />
                     <span className="truncate">Sirkulasi</span>
                   </button>
                 )}
@@ -3788,7 +3788,7 @@ export default function App() {
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <BookCopy className="h-4 w-4 shrink-0" />
+                  <BookCopy className={`h-4 w-4 shrink-0 ${activeTab === 'library-books' ? 'text-amber-700' : 'text-amber-300'}`} />
                   <span className="truncate">Data &amp; Aset Buku</span>
                 </button>
 
@@ -3806,7 +3806,7 @@ export default function App() {
                         : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <Armchair className="h-4 w-4 shrink-0" />
+                    <Armchair className={`h-4 w-4 shrink-0 ${activeTab === 'library-assets' ? 'text-amber-700' : 'text-amber-300'}`} />
                     <span className="truncate">Aset Perpustakaan Lainnya</span>
                   </button>
                 )}
@@ -3944,7 +3944,7 @@ export default function App() {
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Settings className="h-4 w-4 shrink-0" />
+              <Settings className={`h-4 w-4 shrink-0 ${activeTab === 'settings' ? 'text-cyan-800' : 'text-cyan-300'}`} />
               <span className="truncate">{appConfig.settingsLabel}</span>
             </button>
           </div>
@@ -3982,7 +3982,37 @@ export default function App() {
         className="flex min-w-0 flex-1 flex-col bg-[#e9eef5] bg-[linear-gradient(155deg,#e6ecf4_0%,#eef2f7_52%,#e2e8f2_100%)] lg:overflow-hidden print:bg-white"
       >
         {/* Top Bar (3-Zone Contract) */}
-        <header className="no-print sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 border-b border-slate-300/75 bg-white/90 px-4 py-3 shadow-[0_1px_2px_rgba(15,41,74,0.04)] backdrop-blur-md sm:px-6 lg:flex-nowrap lg:gap-8">
+        <header
+          className={`no-print sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 bg-white/92 px-4 py-3 shadow-[0_1px_2px_rgba(15,41,74,0.04)] backdrop-blur-md sm:px-6 lg:flex-nowrap lg:gap-8 ${
+            activeTab === 'announcements'
+              ? 'border-b-2 border-sky-500/40'
+              : activeTab === 'ptk' || activeTab === 'master-students'
+              ? 'border-b-2 border-indigo-500/40'
+              : activeTab === 'model8355' ||
+                activeTab === 'schedules' ||
+                activeTab === 'sarpras' ||
+                activeTab === 'letters' ||
+                activeTab === 'documentation' ||
+                activeTab === 'homeroom'
+              ? 'border-b-2 border-teal-500/40'
+              : activeTab === 'cases'
+              ? 'border-b-2 border-rose-500/40'
+              : activeTab === 'daily' ||
+                activeTab === 'recap' ||
+                activeTab === 'students' ||
+                activeTab === 'jurnalku' ||
+                activeTab === 'modulku' ||
+                activeTab === 'kisisoal' ||
+                activeTab === 'nilaiku' ||
+                activeTab === 'raporku'
+              ? 'border-b-2 border-emerald-500/40'
+              : isLibraryTab
+              ? 'border-b-2 border-amber-500/45'
+              : activeTab === 'settings'
+              ? 'border-b-2 border-cyan-600/40'
+              : 'border-b border-slate-300/75'
+          }`}
+        >
           {/* Zone 1: Active Class Context */}
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -4096,8 +4126,8 @@ export default function App() {
                     onClick={() => setActiveTab(id)}
                     className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-colors ${
                       isActive
-                        ? 'bg-navy-900 text-white'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        ? 'bg-sky-700 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-sky-50 hover:text-sky-900'
                     }`}
                   >
                     <Icon className="h-4 w-4" />

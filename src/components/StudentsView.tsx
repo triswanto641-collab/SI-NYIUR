@@ -275,19 +275,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       </div>
 
       {/* Toolbar */}
-      <div className="no-print flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="no-print flex flex-col gap-4 rounded-2xl border border-sky-200/80 bg-[linear-gradient(180deg,#F0F7FF_0%,#FFFFFF_55%)] p-4 shadow-xs sm:p-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 sm:flex-initial">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-500" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari NIS, NISN, atau nama siswa..."
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 sm:w-72"
+              className="h-10 w-full rounded-lg border border-sky-200/90 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-700/15 sm:w-72"
             />
           </div>
-          <span className="text-xs font-medium tabular-nums text-slate-500">
+          <span className="text-xs font-semibold tabular-nums text-sky-900">
             {students.length} siswa terdaftar di {activeClass}
           </span>
         </div>
@@ -297,7 +297,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <button
               type="button"
               onClick={onGoToMasterStudents}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-navy-200 bg-navy-50 px-3.5 text-sm font-semibold text-navy-900 transition-colors hover:bg-navy-100"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 text-sm font-semibold text-indigo-900 transition-colors hover:bg-indigo-100"
             >
               <BookOpenCheck className="h-4 w-4" />
               <span>Buka Data Master Siswa</span>
@@ -307,7 +307,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             type="button"
             disabled={busy}
             onClick={openAddModal}
-            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-sky-700 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-sky-800 disabled:opacity-60"
           >
             <UserPlus className="h-4 w-4" />
             <span>Tambah Siswa</span>
@@ -320,9 +320,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 orientation: 'landscape',
               })
             }
-            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-sky-200/90 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-sky-50"
           >
-            <Printer className="h-4 w-4" />
+            <Printer className="h-4 w-4 text-sky-700" />
             <span>Cetak</span>
           </button>
           <button
@@ -338,23 +338,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       </div>
 
       {/* Auto-Sync Notice */}
-      <div className="no-print rounded-xl border border-slate-200 bg-navy-50/60 px-5 py-3.5 text-xs text-slate-700">
+      <div className="no-print rounded-xl border border-sky-200 bg-sky-50/75 px-5 py-3.5 text-xs text-sky-950">
         <div className="flex flex-wrap items-center gap-2">
-          <Info className="h-4 w-4 shrink-0 text-navy-700" />
+          <Info className="h-4 w-4 shrink-0 text-sky-700" />
           <span>
             Seluruh daftar siswa pada rombel ini terhubung dan diambil otomatis dari{' '}
-            <strong className="text-navy-900">Data Master → Siswa (Buku Induk Siswa)</strong> serta
+            <strong className="text-sky-900">Data Master → Siswa (Buku Induk Siswa)</strong> serta
             tersinkronisasi ke Absensi &amp; Buku Kasus Siswa.
           </span>
         </div>
       </div>
 
       {/* Students Table */}
-      <div className="print-card overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="print-card overflow-hidden rounded-2xl border border-sky-200/80 bg-white shadow-xs">
         {students.length > 0 ? (
           <div className="print-table-wrap overflow-x-auto">
             <table className="print-table w-full min-w-[780px] border-collapse text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+              <thead className="border-b border-sky-200/80 bg-sky-50/80 text-xs font-semibold text-sky-950">
                 <tr>
                   <th className="w-14 px-4 py-3 text-center">No</th>
                   <th className="w-28 px-4 py-3">NIS</th>

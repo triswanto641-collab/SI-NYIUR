@@ -803,218 +803,222 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Toolbar */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
-              <BookOpenCheck className="h-5 w-5" />
+      <div className="no-print overflow-hidden rounded-2xl border border-indigo-200/80 bg-white shadow-xs">
+        <div className="relative bg-[linear-gradient(132deg,#141C44_0%,#1E3A8A_55%,#3730A3_100%)] p-5 text-white">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white">
+                <BookOpenCheck className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold tracking-tight text-white">
+                  Data Master Siswa — Buku Induk Siswa
+                </h2>
+                <p className="text-xs text-indigo-100/90">
+                  Pengelolaan biodata induk siswa lintas rombel {settings.schoolName} yang tersinkronisasi dengan Absensi &amp; Model 8355.
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-lg font-bold tracking-tight text-navy-900">
-                Data Master Siswa — Buku Induk Siswa
-              </h2>
-              <p className="text-xs text-slate-500">
-                Pengelolaan biodata induk siswa lintas rombel {settings.schoolName} yang tersinkronisasi dengan Absensi &amp; Model 8355.
-              </p>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-navy-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Siswa</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openPromotionModal()}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
-                >
-                  <GraduationCap className="h-4 w-4" />
-                  <span>Naik Kelas</span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                setActiveSubView((prev) =>
-                  prev === 'promotion-recap' ? 'master' : 'promotion-recap'
-                )
-              }
-              className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
-                activeSubView === 'promotion-recap'
-                  ? 'border-navy-900 bg-navy-900 text-white'
-                  : 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
-              }`}
-            >
-              <BarChart3 className="h-4 w-4" />
-              <span>Rekap Naik Kelas</span>
-            </button>
-            {activeSubView === 'master' && (
-              <>
-                {isAdmin && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleDownloadTemplate}
-                      className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                    >
-                      <FileDown className="h-4 w-4" />
-                      <span>Template Excel</span>
-                    </button>
-                    <div className="inline-flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-sm font-semibold text-indigo-950 shadow-xs transition-colors hover:bg-indigo-50"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Siswa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openPromotionModal()}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-400/20 px-3.5 text-xs font-semibold text-emerald-50 transition-colors hover:bg-emerald-400/30"
+                  >
+                    <GraduationCap className="h-4 w-4" />
+                    <span>Naik Kelas</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSubView((prev) =>
+                    prev === 'promotion-recap' ? 'master' : 'promotion-recap'
+                  )
+                }
+                className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                  activeSubView === 'promotion-recap'
+                    ? 'border-white bg-white text-indigo-950'
+                    : 'border-sky-300/40 bg-sky-400/20 text-sky-50 hover:bg-sky-400/30'
+                }`}
+              >
+                <BarChart3 className="h-4 w-4" />
+                <span>Rekap Naik Kelas</span>
+              </button>
+              {activeSubView === 'master' && (
+                <>
+                  {isAdmin && (
+                    <>
                       <button
                         type="button"
-                        disabled={importing}
-                        onClick={() => excelInputRef.current?.click()}
-                        className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                        onClick={handleDownloadTemplate}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
                       >
-                        <Upload className="h-4 w-4" />
-                        <span>{importing ? 'Mengimpor...' : 'Impor Excel'}</span>
+                        <FileDown className="h-4 w-4" />
+                        <span>Template Excel</span>
                       </button>
-                      <input
-                        ref={excelInputRef}
-                        type="file"
-                        accept=".xlsx,.xls,.csv"
-                        onChange={handleImportExcelFile}
-                        className="hidden"
-                      />
-                    </div>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  <span>Ekspor Excel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printDocument({
-                      title: `Buku Induk Siswa - ${settings.schoolName}`,
-                      orientation: 'landscape',
-                    })
-                  }
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                >
-                  <Printer className="h-4 w-4" />
-                  <span>Cetak Daftar</span>
-                </button>
-              </>
-            )}
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={importing}
+                          onClick={() => excelInputRef.current?.click()}
+                          className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-50"
+                        >
+                          <Upload className="h-4 w-4" />
+                          <span>{importing ? 'Mengimpor...' : 'Impor Excel'}</span>
+                        </button>
+                        <input
+                          ref={excelInputRef}
+                          type="file"
+                          accept=".xlsx,.xls,.csv"
+                          onChange={handleImportExcelFile}
+                          className="hidden"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-400/20 px-3 text-xs font-semibold text-emerald-50 transition-colors hover:bg-emerald-400/30"
+                  >
+                    <FileSpreadsheet className="h-4 w-4" />
+                    <span>Ekspor Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printDocument({
+                        title: `Buku Induk Siswa - ${settings.schoolName}`,
+                        orientation: 'landscape',
+                      })
+                    }
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                  >
+                    <Printer className="h-4 w-4" />
+                    <span>Cetak Daftar</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
-        {!isAdmin && (
-          <div className="mt-3.5 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2 text-xs text-amber-900">
-            <strong>Mode Lihat Saja:</strong> Data Master Siswa (tambah, edit, hapus, impor Excel, dan proses kenaikan kelas) hanya dapat dikelola oleh <strong>Admin</strong> sekolah.
+        <div className="bg-[linear-gradient(180deg,#F5F7FF_0%,#FFFFFF_55%)] p-5">
+          {!isAdmin && (
+            <div className="mb-3.5 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2 text-xs text-amber-900">
+              <strong>Mode Lihat Saja:</strong> Data Master Siswa (tambah, edit, hapus, impor Excel, dan proses kenaikan kelas) hanya dapat dikelola oleh <strong>Admin</strong> sekolah.
+            </div>
+          )}
+
+          {/* Sub-view Switcher */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-indigo-100 pb-3.5">
+            <button
+              type="button"
+              onClick={() => setActiveSubView('master')}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                activeSubView === 'master'
+                  ? 'bg-indigo-800 text-white shadow-xs'
+                  : 'border border-indigo-200/70 bg-white text-indigo-900 hover:bg-indigo-50'
+              }`}
+            >
+              <BookOpenCheck className="h-3.5 w-3.5" />
+              <span>Buku Induk Siswa</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubView('promotion-recap')}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                activeSubView === 'promotion-recap'
+                  ? 'bg-indigo-800 text-white shadow-xs'
+                  : 'border border-indigo-200/70 bg-white text-indigo-900 hover:bg-indigo-50'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Rekap Siswa Naik Kelas</span>
+            </button>
           </div>
-        )}
 
-        {/* Sub-view Switcher */}
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3.5">
-          <button
-            type="button"
-            onClick={() => setActiveSubView('master')}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-              activeSubView === 'master'
-                ? 'bg-navy-900 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <BookOpenCheck className="h-3.5 w-3.5" />
-            <span>Buku Induk Siswa</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubView('promotion-recap')}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-              activeSubView === 'promotion-recap'
-                ? 'bg-navy-900 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            <span>Rekap Siswa Naik Kelas</span>
-          </button>
+          {activeSubView === 'master' && (
+            <>
+              {/* Summary Stats */}
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3.5 py-2.5">
+                  <p className="text-xs font-medium text-indigo-800">Total Siswa Terdaftar</p>
+                  <p className="mt-0.5 text-xl font-bold tabular-nums text-indigo-950">{stats.total}</p>
+                </div>
+                <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3.5 py-2.5">
+                  <p className="text-xs font-medium text-sky-800">Laki-laki (L)</p>
+                  <p className="mt-0.5 text-xl font-bold tabular-nums text-sky-950">{stats.maleCount}</p>
+                </div>
+                <div className="rounded-xl border border-violet-200/80 bg-violet-50/70 px-3.5 py-2.5">
+                  <p className="text-xs font-medium text-violet-800">Perempuan (P)</p>
+                  <p className="mt-0.5 text-xl font-bold tabular-nums text-violet-950">{stats.femaleCount}</p>
+                </div>
+                <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5">
+                  <p className="text-xs font-medium text-emerald-700">Biodata Induk Lengkap</p>
+                  <p className="mt-0.5 text-xl font-bold tabular-nums text-emerald-900">{stats.completeCount}</p>
+                </div>
+              </div>
+
+              {/* Filter Row */}
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <div className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-indigo-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama siswa, NIS, NISN, NIK, orang tua, atau alamat..."
+                    className="h-10 w-full rounded-lg border border-indigo-200/80 bg-white pr-3 pl-9 text-sm text-slate-800 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/15"
+                  />
+                </div>
+                <select
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value as 'ALL' | ClassName)}
+                  className="h-10 rounded-lg border border-indigo-200/80 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-600"
+                >
+                  <option value="ALL">Semua Kelas ({allStudents.length})</option>
+                  {classList.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls} ({allStudents.filter((s) => s.className === cls).length})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={genderFilter}
+                  onChange={(e) => setGenderFilter(e.target.value as 'ALL' | 'L' | 'P')}
+                  className="h-10 rounded-lg border border-indigo-200/80 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-600"
+                >
+                  <option value="ALL">Semua Jenis Kelamin</option>
+                  <option value="L">Laki-laki (L)</option>
+                  <option value="P">Perempuan (P)</option>
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'OTHER')}
+                  className="h-10 rounded-lg border border-indigo-200/80 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-600"
+                >
+                  <option value="ALL">Semua Status</option>
+                  <option value="ACTIVE">Aktif</option>
+                  <option value="OTHER">Mutasi / Lulus / Keluar</option>
+                </select>
+              </div>
+            </>
+          )}
         </div>
-
-        {activeSubView === 'master' && (
-          <>
-            {/* Summary Stats */}
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-                <p className="text-xs text-slate-500">Total Siswa Terdaftar</p>
-                <p className="mt-0.5 text-xl font-bold tabular-nums text-navy-900">{stats.total}</p>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-                <p className="text-xs text-slate-500">Laki-laki (L)</p>
-                <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">{stats.maleCount}</p>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-                <p className="text-xs text-slate-500">Perempuan (P)</p>
-                <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">{stats.femaleCount}</p>
-              </div>
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
-                <p className="text-xs text-emerald-700">Biodata Induk Lengkap</p>
-                <p className="mt-0.5 text-xl font-bold tabular-nums text-emerald-800">{stats.completeCount}</p>
-              </div>
-            </div>
-
-            {/* Filter Row */}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <div className="relative min-w-[220px] flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari nama siswa, NIS, NISN, NIK, orang tua, atau alamat..."
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm text-slate-800 outline-none focus:border-navy-900"
-                />
-              </div>
-              <select
-                value={classFilter}
-                onChange={(e) => setClassFilter(e.target.value as 'ALL' | ClassName)}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-navy-900"
-              >
-                <option value="ALL">Semua Kelas ({allStudents.length})</option>
-                {classList.map((cls) => (
-                  <option key={cls} value={cls}>
-                    {cls} ({allStudents.filter((s) => s.className === cls).length})
-                  </option>
-                ))}
-              </select>
-              <select
-                value={genderFilter}
-                onChange={(e) => setGenderFilter(e.target.value as 'ALL' | 'L' | 'P')}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-navy-900"
-              >
-                <option value="ALL">Semua Jenis Kelamin</option>
-                <option value="L">Laki-laki (L)</option>
-                <option value="P">Perempuan (P)</option>
-              </select>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'OTHER')}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-navy-900"
-              >
-                <option value="ALL">Semua Status</option>
-                <option value="ACTIVE">Aktif</option>
-                <option value="OTHER">Mutasi / Lulus / Keluar</option>
-              </select>
-            </div>
-          </>
-        )}
       </div>
 
       {activeSubView === 'promotion-recap' ? (
@@ -1034,7 +1038,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
       /* Table Section */
       <div
         id="induk-siswa-print-area"
-        className={`rounded-xl border border-slate-200 bg-white p-5 ${
+        className={`rounded-2xl border border-indigo-200/75 bg-white p-5 shadow-xs ${
           detailStudent ? 'no-print' : ''
         }`}
       >
@@ -1056,8 +1060,8 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
 
         <div className="no-print mb-3 flex items-center justify-between gap-2">
           <p className="text-xs font-medium text-slate-500">
-            Menampilkan <span className="font-semibold tabular-nums text-slate-800">{filteredStudents.length}</span> dari{' '}
-            <span className="font-semibold tabular-nums text-slate-800">{allStudents.length}</span> siswa
+            Menampilkan <span className="font-semibold tabular-nums text-indigo-950">{filteredStudents.length}</span> dari{' '}
+            <span className="font-semibold tabular-nums text-indigo-950">{allStudents.length}</span> siswa
           </p>
           <span className="text-xs text-slate-500">
             Klik ikon mata untuk melihat &amp; mencetak Lembar Buku Induk per siswa
@@ -1065,8 +1069,8 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
         </div>
 
         {filteredStudents.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 py-12 text-center">
-            <Users className="mx-auto h-9 w-9 text-slate-300" />
+          <div className="rounded-lg border border-dashed border-indigo-200 py-12 text-center">
+            <Users className="mx-auto h-9 w-9 text-indigo-300" />
             <p className="mt-2 text-sm font-semibold text-slate-700">
               {allStudents.length === 0
                 ? 'Belum ada data siswa di Buku Induk'
@@ -1082,7 +1086,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1480px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                <tr className="border-b border-indigo-200/80 bg-indigo-50/75 text-[11px] font-semibold text-indigo-950">
                   <th className="w-10 px-2.5 py-2.5 text-center">No</th>
                   <th className="whitespace-nowrap px-2.5 py-2.5">Kelas</th>
                   <th className="min-w-[170px] px-2.5 py-2.5">Nama</th>
@@ -1117,7 +1121,7 @@ export const MasterStudentsView: React.FC<MasterStudentsViewProps> = ({
                   const isActiveStatus = statusText.trim().toLowerCase() === 'aktif';
 
                   return (
-                    <tr key={stu.id} className="align-top hover:bg-slate-50/70">
+                    <tr key={stu.id} className="align-top hover:bg-indigo-50/35">
                       <td className="px-2.5 py-2.5 text-center font-mono tabular-nums text-slate-500">
                         {idx + 1}
                       </td>

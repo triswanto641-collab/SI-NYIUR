@@ -417,15 +417,15 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Header & Controls */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <div className="no-print overflow-hidden rounded-2xl border border-teal-700/25 bg-[linear-gradient(132deg,#091A31_0%,#0F294A_48%,#0F766E_100%)] p-5 text-white shadow-sm sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-teal-100">
               <FileSpreadsheet className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-navy-900 sm:text-lg">Model 8355</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <h2 className="text-base font-bold text-white sm:text-lg">Model 8355</h2>
+              <p className="mt-0.5 text-xs text-teal-100/90">
                 {settings.schoolName} ·{' '}
                 {isAdmin
                   ? 'Data diambil otomatis dari Data Master → Siswa ke setiap rombel/kelas'
@@ -436,14 +436,14 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex h-10 rounded-lg border border-slate-200 bg-slate-100 p-1">
+            <div className="flex h-10 rounded-lg border border-white/20 bg-white/10 p-1">
               <button
                 type="button"
                 onClick={() => setViewMode('class')}
                 className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                   viewMode === 'class'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-teal-950 shadow-sm'
+                    : 'text-teal-50 hover:bg-white/10'
                 }`}
               >
                 Daftar Per Kelas
@@ -453,8 +453,8 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
                 onClick={() => setViewMode('summary')}
                 className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                   viewMode === 'summary'
-                    ? 'bg-white text-navy-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-teal-950 shadow-sm'
+                    : 'text-teal-50 hover:bg-white/10'
                 }`}
               >
                 Rekap Semua Kelas
@@ -464,7 +464,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-500/85 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-600"
             >
               <FileSpreadsheet className="h-4 w-4" />
               <span>Export Excel 8355</span>
@@ -506,7 +506,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
                   setExportingPdf(false);
                 }
               }}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-rose-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-800 disabled:opacity-60"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-rose-300/40 bg-rose-600/90 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
             >
               <FileText className="h-4 w-4" />
               <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Cetak PDF (F4)'}</span>
@@ -523,7 +523,7 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
                   paperSize: 'F4',
                 })
               }
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
             >
               <Printer className="h-4 w-4" />
               <span>Cetak 8355 (F4)</span>
@@ -533,8 +533,8 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
       </div>
 
       {!isAdmin && (
-        <div className="no-print flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
-          <Lock className="h-4 w-4 shrink-0 text-navy-800" />
+        <div className="no-print flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50/75 px-4 py-3 text-xs text-teal-950">
+          <Lock className="h-4 w-4 shrink-0 text-teal-700" />
           <span>
             <strong>Mode Lihat Saja:</strong> Data identitas siswa pada Model 8355 hanya dapat diperbarui atau diedit oleh <strong>Admin Sekolah</strong>. Anda tetap dapat melihat, mengekspor Excel, maupun mencetak laporan.
           </span>
@@ -544,13 +544,13 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
       {/* Filter & Excel Import Toolbar (Class View) */}
       {viewMode === 'class' && (
         <div className="no-print space-y-3">
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-col gap-3 rounded-2xl border border-teal-200/80 bg-[linear-gradient(180deg,#F2FAF8_0%,#FFFFFF_55%)] p-4 shadow-xs xl:flex-row xl:items-center xl:justify-between">
             <div className="flex flex-wrap items-center gap-3">
               <select
                 aria-label="Pilih kelas untuk Model 8355"
                 value={activeClass}
                 onChange={(e) => onClassChange(e.target.value as ClassName)}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                className="h-10 rounded-lg border border-teal-200/90 bg-white px-3 text-sm font-medium text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               >
                 {classList.map((cls) => (
                   <option key={cls} value={cls}>
@@ -560,13 +560,13 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
               </select>
 
               <div className="relative flex-1 sm:flex-initial">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari nama, NIS, NISN, NIK, ayah, ibu, alamat..."
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 sm:w-72"
+                  className="h-10 w-full rounded-lg border border-teal-200/90 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15 sm:w-72"
                 />
               </div>
 
@@ -587,13 +587,13 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
 
             {onGoToMasterStudents && (
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-xs font-medium text-emerald-700">
+                <span className="text-xs font-medium text-teal-700">
                   Otomatis tersinkronisasi dari Data Master Siswa
                 </span>
                 <button
                   type="button"
                   onClick={onGoToMasterStudents}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-navy-200 bg-navy-50 px-3.5 text-xs font-semibold text-navy-900 transition-colors hover:bg-navy-100"
+                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-teal-300 bg-teal-50 px-3.5 text-xs font-semibold text-teal-900 transition-colors hover:bg-teal-100"
                 >
                   <BookOpenCheck className="h-4 w-4" />
                   <span>Buka Data Master Siswa</span>

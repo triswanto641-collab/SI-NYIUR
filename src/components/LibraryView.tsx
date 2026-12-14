@@ -960,155 +960,159 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Summary Stat Cards */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
-              <Library className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-lg font-bold tracking-tight text-navy-900">
-                Manajemen Perpustakaan Sekolah
-              </h2>
-              <p className="text-xs text-slate-500">
-                Kelola sirkulasi peminjaman buku siswa &amp; guru, koleksi buku, serta inventaris ruang perpustakaan {settings.schoolName}.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportCurrentExcel}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-              <span>Ekspor Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                printDocument({
-                  title: `Laporan Perpustakaan - ${settings.schoolName}`,
-                  orientation: 'landscape',
-                })
-              }
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <Printer className="h-4 w-4 text-navy-900" />
-              <span>Cetak Laporan</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 4 Summary Stat Cards */}
-        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-500">Total Judul Buku</span>
-              <BookOpen className="h-4 w-4 text-navy-700" />
-            </div>
-            <p className="mt-1.5 text-2xl font-bold tabular-nums text-navy-900">
-              {stats.totalTitles}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">Judul terdaftar</p>
-          </div>
-
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-emerald-800">Total Eksemplar</span>
-              <BookCopy className="h-4 w-4 text-emerald-700" />
-            </div>
-            <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-900">
-              {stats.totalCopies}
-            </p>
-            <p className="mt-0.5 text-[11px] text-emerald-700">Total fisik koleksi buku</p>
-          </div>
-
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-amber-900">Buku Sedang Dipinjam</span>
-              <ArrowLeftRight className="h-4 w-4 text-amber-700" />
-            </div>
-            <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-900">
-              {stats.activeBorrowed}
-            </p>
-            <p className="mt-0.5 text-[11px] text-amber-800">
-              {canAccessCirculation ? 'Transaksi aktif' : 'Eksemplar sedang dipinjam'}
-            </p>
-          </div>
-
-          {canManageLibrary ? (
-            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-sky-900">Total Aset Non-Buku</span>
-                <Armchair className="h-4 w-4 text-sky-700" />
+      <div className="no-print overflow-hidden rounded-2xl border border-amber-200/80 bg-white shadow-xs">
+        <div className="relative bg-[linear-gradient(132deg,#1C2434_0%,#422A1B_52%,#B45309_100%)] p-5 text-white">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-amber-100">
+                <Library className="h-5 w-5" />
               </div>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
-                {stats.totalNonBookAssets}
-              </p>
-              <p className="mt-0.5 text-[11px] text-sky-800">Unit sarana ruang baca</p>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-sky-900">Stok Tersedia</span>
-                <BookOpen className="h-4 w-4 text-sky-700" />
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold tracking-tight text-white">
+                  Manajemen Perpustakaan Sekolah
+                </h2>
+                <p className="text-xs text-amber-100/90">
+                  Kelola sirkulasi peminjaman buku siswa &amp; guru, koleksi buku, serta inventaris ruang perpustakaan {settings.schoolName}.
+                </p>
               </div>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
-                {stats.totalAvailableStock}
-              </p>
-              <p className="mt-0.5 text-[11px] text-sky-800">Eksemplar siap dipinjam</p>
             </div>
-          )}
-        </div>
 
-        {/* Sub-Menu Tabs sesuai peran */}
-        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-          {(
-            [
-              ...(canAccessCirculation
-                ? [
-                    {
-                      id: 'circulation' as const,
-                      label: 'Sirkulasi (Peminjaman & Pengembalian)',
-                      Icon: ArrowLeftRight,
-                    },
-                  ]
-                : []),
-              {
-                id: 'books' as const,
-                label: 'Data & Aset Buku',
-                Icon: BookCopy,
-              },
-              ...(canManageLibrary
-                ? [
-                    {
-                      id: 'assets' as const,
-                      label: 'Aset Perpustakaan Lainnya',
-                      Icon: Armchair,
-                    },
-                  ]
-                : []),
-            ]
-          ).map(({ id, label, Icon }) => {
-            const isActive = activeSubTab === id;
-            return (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                key={id}
                 type="button"
-                onClick={() => onSubTabChange(id)}
-                className={`inline-flex h-10 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                  isActive
-                    ? 'bg-navy-900 text-white shadow-xs'
-                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                }`}
+                onClick={handleExportCurrentExcel}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-300/40 bg-emerald-400/20 px-3 text-xs font-semibold text-emerald-50 transition-colors hover:bg-emerald-400/30"
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{label}</span>
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Ekspor Excel</span>
               </button>
-            );
-          })}
+              <button
+                type="button"
+                onClick={() =>
+                  printDocument({
+                    title: `Laporan Perpustakaan - ${settings.schoolName}`,
+                    orientation: 'landscape',
+                  })
+                }
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+              >
+                <Printer className="h-4 w-4" />
+                <span>Cetak Laporan</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[linear-gradient(180deg,#FFFBF2_0%,#FFFFFF_55%)] p-5">
+          {/* 4 Summary Stat Cards */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-amber-900">Total Judul Buku</span>
+                <BookOpen className="h-4 w-4 text-amber-700" />
+              </div>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-950">
+                {stats.totalTitles}
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-800">Judul terdaftar</p>
+            </div>
+
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-emerald-800">Total Eksemplar</span>
+                <BookCopy className="h-4 w-4 text-emerald-700" />
+              </div>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-900">
+                {stats.totalCopies}
+              </p>
+              <p className="mt-0.5 text-[11px] text-emerald-700">Total fisik koleksi buku</p>
+            </div>
+
+            <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-orange-900">Buku Sedang Dipinjam</span>
+                <ArrowLeftRight className="h-4 w-4 text-orange-700" />
+              </div>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-orange-950">
+                {stats.activeBorrowed}
+              </p>
+              <p className="mt-0.5 text-[11px] text-orange-800">
+                {canAccessCirculation ? 'Transaksi aktif' : 'Eksemplar sedang dipinjam'}
+              </p>
+            </div>
+
+            {canManageLibrary ? (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-sky-900">Total Aset Non-Buku</span>
+                  <Armchair className="h-4 w-4 text-sky-700" />
+                </div>
+                <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
+                  {stats.totalNonBookAssets}
+                </p>
+                <p className="mt-0.5 text-[11px] text-sky-800">Unit sarana ruang baca</p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-sky-900">Stok Tersedia</span>
+                  <BookOpen className="h-4 w-4 text-sky-700" />
+                </div>
+                <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-950">
+                  {stats.totalAvailableStock}
+                </p>
+                <p className="mt-0.5 text-[11px] text-sky-800">Eksemplar siap dipinjam</p>
+              </div>
+            )}
+          </div>
+
+          {/* Sub-Menu Tabs sesuai peran */}
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-amber-100 pt-4">
+            {(
+              [
+                ...(canAccessCirculation
+                  ? [
+                      {
+                        id: 'circulation' as const,
+                        label: 'Sirkulasi (Peminjaman & Pengembalian)',
+                        Icon: ArrowLeftRight,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'books' as const,
+                  label: 'Data & Aset Buku',
+                  Icon: BookCopy,
+                },
+                ...(canManageLibrary
+                  ? [
+                      {
+                        id: 'assets' as const,
+                        label: 'Aset Perpustakaan Lainnya',
+                        Icon: Armchair,
+                      },
+                    ]
+                  : []),
+              ]
+            ).map(({ id, label, Icon }) => {
+              const isActive = activeSubTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSubTabChange(id)}
+                  className={`inline-flex h-10 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-amber-800 text-white shadow-xs'
+                      : 'border border-amber-200/80 bg-white text-amber-950 hover:bg-amber-50'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -1116,17 +1120,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {activeSubTab === 'circulation' && canAccessCirculation && (
         <div className="space-y-5">
           {/* Form Catat Peminjaman */}
-          <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="no-print rounded-2xl border border-amber-200/80 bg-[linear-gradient(180deg,#FFFDF7_0%,#FFFFFF_45%)] p-5 shadow-xs">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-navy-900">
+                <h3 className="text-sm font-bold text-amber-950">
                   Catat Peminjaman Buku Baru
                 </h3>
                 <p className="text-xs text-slate-500">
                   Pilih peminjam dari data master Siswa atau Guru/PTK dan judul buku. Stok tersedia otomatis berkurang saat peminjaman disimpan.
                 </p>
               </div>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
+              <div className="inline-flex rounded-lg border border-amber-200/80 bg-amber-50/70 p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1135,8 +1139,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                     borrowerType === 'siswa'
-                      ? 'bg-navy-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-white'
+                      ? 'bg-amber-800 text-white shadow-xs'
+                      : 'text-amber-900 hover:bg-white'
                   }`}
                 >
                   <Users className="h-3.5 w-3.5" />
@@ -1150,8 +1154,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                     borrowerType === 'guru'
-                      ? 'bg-navy-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-white'
+                      ? 'bg-amber-800 text-white shadow-xs'
+                      : 'text-amber-900 hover:bg-white'
                   }`}
                 >
                   <UserCheck className="h-3.5 w-3.5" />
@@ -1291,7 +1295,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingLoan || books.length === 0}
-                  className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-50"
+                  className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-800 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-900 disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" />
                   <span>{savingLoan ? 'Menyimpan...' : 'Pinjamkan'}</span>
@@ -1301,7 +1305,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
 
           {/* Tabel Riwayat Peminjaman */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-amber-200/75 bg-white p-5 shadow-xs">
             {/* Print Header */}
             <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
               <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
@@ -1316,18 +1320,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </div>
 
             <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-bold text-navy-900">
+              <h3 className="text-sm font-bold text-amber-950">
                 Riwayat Peminjaman &amp; Pengembalian Buku ({filteredLoans.length})
               </h3>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-amber-500" />
                   <input
                     type="text"
                     value={loanSearch}
                     onChange={(e) => setLoanSearch(e.target.value)}
                     placeholder="Cari peminjam atau judul buku..."
-                    className="h-9 w-56 rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-xs text-slate-800 outline-none focus:border-navy-900"
+                    className="h-9 w-56 rounded-lg border border-amber-200/80 bg-white pr-3 pl-9 text-xs text-slate-800 outline-none focus:border-amber-700"
                   />
                 </div>
                 <select
@@ -1335,7 +1339,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   onChange={(e) =>
                     setLoanStatusFilter(e.target.value as 'ALL' | 'Dipinjam' | 'Dikembalikan')
                   }
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-navy-900"
+                  className="h-9 rounded-lg border border-amber-200/80 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-amber-700"
                 >
                   <option value="ALL">Semua Status ({loans.length})</option>
                   <option value="Dipinjam">
@@ -1349,8 +1353,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </div>
 
             {filteredLoans.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-200 py-12 text-center">
-                <ArrowLeftRight className="mx-auto h-9 w-9 text-slate-300" />
+              <div className="rounded-lg border border-dashed border-amber-200 py-12 text-center">
+                <ArrowLeftRight className="mx-auto h-9 w-9 text-amber-300" />
                 <p className="mt-2 text-sm font-semibold text-slate-700">
                   Belum ada riwayat peminjaman buku
                 </p>
@@ -1362,7 +1366,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                    <tr className="border-b border-amber-200/80 bg-amber-50/75 text-[11px] font-semibold text-amber-950">
                       <th className="w-10 px-3 py-2.5 text-center">No</th>
                       <th className="px-3 py-2.5">Peminjam</th>
                       <th className="px-3 py-2.5">Buku Dipinjam</th>
@@ -1378,7 +1382,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       const isOverdue =
                         loan.status === 'Dipinjam' && loan.dueDate && loan.dueDate < todayIso;
                       return (
-                        <tr key={loan.id} className="hover:bg-slate-50/70">
+                        <tr key={loan.id} className="hover:bg-amber-50/35">
                           <td className="px-3 py-2.5 text-center font-mono tabular-nums text-slate-500">
                             {idx + 1}
                           </td>
@@ -1465,7 +1469,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {/* ==================== TAB 2: DATA & ASET BUKU ==================== */}
       {activeSubTab === 'books' && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-amber-200/75 bg-white p-5 shadow-xs">
           {/* Print Header */}
           <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
             <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
@@ -1482,13 +1486,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-amber-500" />
                 <input
                   type="text"
                   value={bookSearch}
                   onChange={(e) => setBookSearch(e.target.value)}
                   placeholder="Cari kode, judul, kategori, pengarang..."
-                  className="h-10 w-64 rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-xs text-slate-800 outline-none focus:border-navy-900"
+                  className="h-10 w-64 rounded-lg border border-amber-200/80 bg-white pr-3 pl-9 text-xs text-slate-800 outline-none focus:border-amber-700"
                 />
               </div>
               <select
@@ -1496,7 +1500,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 onChange={(e) =>
                   setBookConditionFilter(e.target.value as 'ALL' | LibraryCondition)
                 }
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-navy-900"
+                className="h-10 rounded-lg border border-amber-200/80 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-amber-700"
               >
                 <option value="ALL">Semua Kondisi</option>
                 {LIBRARY_CONDITION_OPTIONS.map((c) => (
@@ -1519,9 +1523,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadBooksTemplate}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-amber-200/80 bg-white px-3 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-50"
                 >
-                  <Download className="h-4 w-4 text-navy-800" />
+                  <Download className="h-4 w-4 text-amber-700" />
                   <span>Template Excel</span>
                 </button>
                 <button
@@ -1536,7 +1540,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={openAddBookModal}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-800 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-900"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Tambah Buku</span>
@@ -1546,8 +1550,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
 
           {!canManageLibrary && (
-            <div className="no-print mb-4 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-              <Lock className="h-4 w-4 shrink-0 text-navy-800" />
+            <div className="no-print mb-4 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
+              <Lock className="h-4 w-4 shrink-0 text-amber-700" />
               <span>
                 <strong>Mode Lihat Saja:</strong> Data &amp; Aset Buku hanya dapat ditambah, diimpor, atau diperbarui oleh <strong>Admin Sekolah</strong> atau <strong>Pustakawan</strong>.
               </span>
@@ -1555,8 +1559,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           )}
 
           {filteredBooks.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 py-12 text-center">
-              <BookCopy className="mx-auto h-9 w-9 text-slate-300" />
+            <div className="rounded-lg border border-dashed border-amber-200 py-12 text-center">
+              <BookCopy className="mx-auto h-9 w-9 text-amber-300" />
               <p className="mt-2 text-sm font-semibold text-slate-700">
                 {books.length === 0
                   ? 'Belum ada koleksi buku terdaftar'
@@ -1572,7 +1576,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr className="border-b border-amber-200/80 bg-amber-50/75 text-[11px] font-semibold text-amber-950">
                     <th className="w-10 px-3 py-2.5 text-center">No</th>
                     <th className="whitespace-nowrap px-3 py-2.5">Kode Buku</th>
                     <th className="px-3 py-2.5">Judul Buku</th>
@@ -1586,11 +1590,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredBooks.map((book, idx) => (
-                    <tr key={book.id} className="hover:bg-slate-50/70">
+                    <tr key={book.id} className="hover:bg-amber-50/35">
                       <td className="px-3 py-2.5 text-center font-mono tabular-nums text-slate-500">
                         {idx + 1}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-navy-900">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-amber-900">
                         {book.bookCode}
                       </td>
                       <td className="px-3 py-2.5 font-semibold text-slate-900">{book.title}</td>
@@ -1654,7 +1658,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {/* ==================== TAB 3: ASET PERPUSTAKAAN LAINNYA ==================== */}
       {activeSubTab === 'assets' && canManageLibrary && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-amber-200/75 bg-white p-5 shadow-xs">
           {/* Print Header */}
           <div className="hidden print:mb-4 print:flex print:items-center print:gap-4 print:border-b-2 print:border-slate-800 print:pb-3">
             <img src={getSchoolLogoSrc(settings)} alt="Logo Sekolah" className="h-14 w-14 object-contain" />
@@ -1671,13 +1675,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-amber-500" />
                 <input
                   type="text"
                   value={assetSearch}
                   onChange={(e) => setAssetSearch(e.target.value)}
                   placeholder="Cari kode aset, nama barang, keterangan..."
-                  className="h-10 w-64 rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-xs text-slate-800 outline-none focus:border-navy-900"
+                  className="h-10 w-64 rounded-lg border border-amber-200/80 bg-white pr-3 pl-9 text-xs text-slate-800 outline-none focus:border-amber-700"
                 />
               </div>
               <select
@@ -1685,7 +1689,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 onChange={(e) =>
                   setAssetConditionFilter(e.target.value as 'ALL' | LibraryCondition)
                 }
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-navy-900"
+                className="h-10 rounded-lg border border-amber-200/80 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-amber-700"
               >
                 <option value="ALL">Semua Kondisi</option>
                 {LIBRARY_CONDITION_OPTIONS.map((c) => (
@@ -1707,9 +1711,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadAssetsTemplate}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-amber-200/80 bg-white px-3 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-50"
               >
-                <Download className="h-4 w-4 text-navy-800" />
+                <Download className="h-4 w-4 text-amber-700" />
                 <span>Template Excel</span>
               </button>
               <button
@@ -1724,7 +1728,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <button
                 type="button"
                 onClick={openAddAssetModal}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-800 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-900"
               >
                 <Plus className="h-4 w-4" />
                 <span>Tambah Aset Non-Buku</span>
@@ -1733,8 +1737,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
 
           {filteredAssets.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 py-12 text-center">
-              <Armchair className="mx-auto h-9 w-9 text-slate-300" />
+            <div className="rounded-lg border border-dashed border-amber-200 py-12 text-center">
+              <Armchair className="mx-auto h-9 w-9 text-amber-300" />
               <p className="mt-2 text-sm font-semibold text-slate-700">
                 {assets.length === 0
                   ? 'Belum ada aset non-buku perpustakaan tercatat'
@@ -1748,7 +1752,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr className="border-b border-amber-200/80 bg-amber-50/75 text-[11px] font-semibold text-amber-950">
                     <th className="w-10 px-3 py-2.5 text-center">No</th>
                     <th className="whitespace-nowrap px-3 py-2.5">Kode Aset</th>
                     <th className="px-3 py-2.5">Nama Barang</th>
@@ -1760,11 +1764,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredAssets.map((asset, idx) => (
-                    <tr key={asset.id} className="hover:bg-slate-50/70">
+                    <tr key={asset.id} className="hover:bg-amber-50/35">
                       <td className="px-3 py-2.5 text-center font-mono tabular-nums text-slate-500">
                         {idx + 1}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-navy-900">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-amber-900">
                         {asset.assetCode}
                       </td>
                       <td className="px-3 py-2.5 font-semibold text-slate-900">{asset.assetName}</td>

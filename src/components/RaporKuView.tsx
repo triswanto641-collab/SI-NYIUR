@@ -545,70 +545,74 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Navigation & Periode Card */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-navy-900">
-              RaporKu — Pengolahan Rapor Kurikulum Merdeka
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, Kokurikuler (8 Dimensi Profil Lulusan), Cetak / Simpan PDF, hingga Rekap Nilai dalam satu tempat.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-navy-900">
-              TA {academicYear}
+      <div className="no-print overflow-hidden rounded-2xl border border-emerald-200/80 bg-white shadow-xs">
+        <div className="bg-[linear-gradient(132deg,#0B2D48_0%,#155E8E_52%,#059669_100%)] p-5 text-white">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-lg font-bold tracking-tight text-white">
+                RaporKu — Pengolahan Rapor Kurikulum Merdeka
+              </h2>
+              <p className="mt-0.5 text-xs text-emerald-100/90">
+                Kelola TP &amp; KKM, Nilai Rapor, Kelengkapan Rapor, Kokurikuler (8 Dimensi Profil Lulusan), Cetak / Simpan PDF, hingga Rekap Nilai dalam satu tempat.
+              </p>
             </div>
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
-              {(['Ganjil', 'Genap'] as const).map((sem) => (
-                <button
-                  key={sem}
-                  type="button"
-                  onClick={() => setSemester(sem)}
-                  className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
-                    semester === sem
-                      ? 'bg-navy-900 text-white'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                >
-                  Sem. {sem}
-                </button>
-              ))}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex h-10 items-center rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-semibold text-white">
+                TA {academicYear}
+              </div>
+              <div className="flex items-center rounded-lg border border-white/25 bg-white/15 p-1">
+                {(['Ganjil', 'Genap'] as const).map((sem) => (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => setSemester(sem)}
+                    className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors ${
+                      semester === sem
+                        ? 'bg-white text-emerald-950 shadow-xs'
+                        : 'text-emerald-50 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    Sem. {sem}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
         {/* 7 Sub-menu Navigation */}
-        <nav
-          className="mt-4 flex flex-wrap gap-2"
-          aria-label="Sub-menu RaporKu"
-        >
-          {RAPOR_SUB_TABS.map(({ id, label, Icon }) => {
-            const isActive = subTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setSubTab(id);
-                  if (id !== 'cetak-rapor') {
-                    setPreviewStudentId(null);
-                    setPreviewBatchMode(false);
-                  }
-                }}
-                className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                  isActive
-                    ? 'bg-navy-900 text-white shadow-sm'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_65%)] p-5">
+          <nav
+            className="flex flex-wrap gap-2"
+            aria-label="Sub-menu RaporKu"
+          >
+            {RAPOR_SUB_TABS.map(({ id, label, Icon }) => {
+              const isActive = subTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setSubTab(id);
+                    if (id !== 'cetak-rapor') {
+                      setPreviewStudentId(null);
+                      setPreviewBatchMode(false);
+                    }
+                  }}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-emerald-700 text-white shadow-sm'
+                      : 'border border-emerald-200/80 bg-white text-slate-700 hover:bg-emerald-50 hover:text-emerald-950'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </div>
 
       {/* Sub-Menu 1: Input TP & KKM */}

@@ -973,17 +973,17 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Header Card */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <div className="no-print overflow-hidden rounded-2xl border border-teal-700/25 bg-[linear-gradient(132deg,#091A31_0%,#0F294A_48%,#0F766E_100%)] p-5 text-white shadow-sm sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-white">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-teal-100">
               <Mail className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-navy-900 sm:text-lg">
+              <h2 className="text-base font-bold text-white sm:text-lg">
                 Administrasi Surat
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-teal-100/90">
                 {settings.schoolName} · Pengarsipan Surat Masuk, Surat Keluar, dan Surat Lainnya tersimpan langsung di database aplikasi.
               </p>
             </div>
@@ -993,7 +993,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/40 bg-emerald-500/85 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-600"
             >
               <FileSpreadsheet className="h-4 w-4" />
               <span>Export Agenda Excel</span>
@@ -1008,7 +1008,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                   paperSize: 'F4',
                 })
               }
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
             >
               <Printer className="h-4 w-4" />
               <span>Cetak Agenda (F4)</span>
@@ -1017,7 +1017,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             <button
               type="button"
               onClick={() => openAddModal(typeFilter === 'ALL' ? 'Surat Masuk' : typeFilter)}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-4 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
             >
               <Plus className="h-4 w-4" />
               <span>Arsipkan Surat Baru</span>
@@ -1034,14 +1034,14 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             onClick={() => setTypeFilter('ALL')}
             className={`rounded-xl border px-4 py-3.5 text-left transition-all ${
               typeFilter === 'ALL'
-                ? 'border-navy-900 bg-white ring-2 ring-navy-900/15'
-                : 'border-slate-200 bg-white hover:border-slate-300'
+                ? 'border-teal-700 bg-teal-50/70 ring-2 ring-teal-700/15'
+                : 'border-teal-200/75 bg-white hover:border-teal-300'
             }`}
           >
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-800">
               Total Arsip
             </p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-navy-900">
+            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-teal-950">
               {stats.total}
             </p>
           </button>
@@ -1093,7 +1093,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
               {stats.other}
             </p>
           </button>
-          <div className="col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-4 py-3.5 sm:col-span-1">
+          <div className="col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/55 px-4 py-3.5 sm:col-span-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
               Berkas Tersimpan
             </p>
@@ -1103,7 +1103,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-1.5">
             {(['ALL', ...LETTER_TYPES] as const).map((t) => {
               const active = typeFilter === t;
@@ -1114,8 +1114,8 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                   onClick={() => setTypeFilter(t)}
                   className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
                     active
-                      ? 'border-navy-900 bg-navy-900 text-white shadow-sm'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-navy-900'
+                      ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                      : 'border-teal-200/80 bg-teal-50/40 text-teal-950 hover:bg-teal-50'
                   }`}
                 >
                   {t === 'Surat Masuk' && <Inbox className="h-3.5 w-3.5" />}
@@ -1128,13 +1128,13 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
           </div>
 
           <div className="relative flex-1 lg:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari no. agenda, no. surat, perihal, pengirim..."
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              className="h-10 w-full rounded-lg border border-teal-200/80 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
             />
           </div>
         </div>
