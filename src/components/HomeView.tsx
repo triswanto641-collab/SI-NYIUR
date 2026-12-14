@@ -108,12 +108,41 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [allStudents, model8355ByStudent]);
 
   return (
-    <section className="space-y-6">
-      {/* School Welcome Header Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-3">
+    <section className="space-y-5">
+      {/* School Welcome Header Card (Modern Institutional Hero) */}
+      <div className="relative overflow-hidden rounded-2xl border border-navy-800/30 bg-[linear-gradient(132deg,#091A31_0%,#0F294A_40%,#155E8E_78%,#1B7A72_100%)] p-5 text-white shadow-sm sm:p-6">
+        {/* Ambient radial accents */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.24)_0%,rgba(250,204,21,0.12)_48%,transparent_72%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-[radial-gradient(circle_at_center,rgba(52,211,153,0.2)_0%,transparent_70%)]"
+        />
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 800 260"
+          preserveAspectRatio="xMidYMid slice"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.09]"
+        >
+          <defs>
+            <pattern id="home-hero-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path
+                d="M 40 0 L 0 0 0 40"
+                fill="none"
+                stroke="rgba(224,242,254,0.55)"
+                strokeWidth="0.75"
+              />
+              <circle cx="0" cy="0" r="1.2" fill="rgba(167,243,208,0.8)" />
+            </pattern>
+          </defs>
+          <rect width="800" height="260" fill="url(#home-hero-grid)" />
+        </svg>
+
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/95 p-1.5 shadow-sm">
               <img
                 src={getSchoolLogoSrc(settings)}
                 alt="Logo Resmi Sekolah"
@@ -125,24 +154,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 const brand = splitAppBrandName(appConfig.appName);
                 return (
                   <>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-navy-700">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-200">
                       Selamat Datang di Portal
                     </p>
-                    <p className="mt-0.5 font-display text-sm font-extrabold leading-tight tracking-wide text-navy-900 sm:text-base">
+                    <p className="mt-0.5 font-display text-sm font-extrabold leading-tight tracking-wide text-white sm:text-base">
                       {brand.title}
                     </p>
                     {brand.subtitle && (
-                      <p className="text-[11px] font-medium leading-snug text-slate-600">
+                      <p className="text-[11px] font-medium leading-snug text-sky-100/90">
                         {brand.subtitle}
                       </p>
                     )}
                   </>
                 );
               })()}
-              <h2 className="mt-1 text-lg font-bold text-navy-900 sm:text-xl">
+              <h2 className="mt-1 text-lg font-bold text-amber-100 sm:text-xl [text-wrap:balance]">
                 {settings.schoolName}
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-sky-100/85">
                 {settings.schoolAddress} · Tahun Pelajaran {settings.academicYear} · Semester{' '}
                 {settings.semester}
               </p>
@@ -152,14 +181,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => setAboutModalOpen(true)}
-            className="no-print group flex shrink-0 flex-col items-center gap-1 rounded-lg px-1.5 py-1 text-center transition-colors hover:bg-navy-50/70 focus:outline-none focus:ring-2 focus:ring-navy-700/30"
+            className="no-print group inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-xl border border-white/25 bg-white/12 px-3 py-2 text-left text-white backdrop-blur-xs transition-colors hover:bg-white/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             title="Lihat Sambutan & Biodata Inisiator Aplikasi SI-NYIUR"
             aria-label="Tentang Aplikasi"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-navy-700 bg-navy-50 text-base font-extrabold leading-none text-navy-900 shadow-xs transition-transform group-hover:scale-105 group-hover:bg-navy-900 group-hover:text-white">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-emerald-200/60 bg-emerald-300/20 text-xs font-extrabold leading-none text-emerald-100 transition-transform group-hover:scale-105 group-hover:bg-white group-hover:text-navy-900">
               !
             </span>
-            <span className="whitespace-nowrap text-[10px] font-semibold leading-tight text-navy-800">
+            <span className="whitespace-nowrap text-xs font-semibold leading-tight text-white">
               Tentang Aplikasi
             </span>
           </button>
@@ -168,10 +197,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Pengumuman Real-Time dari Admin */}
       {(latestAnnouncement || appConfig.announcementText.trim()) && (
-        <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-4 sm:px-5">
+        <div className="rounded-xl border border-sky-200/90 bg-[linear-gradient(135deg,#F0F9FF_0%,#ECFEFF_55%,#F0FDF9_100%)] p-4 sm:px-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-700 text-white">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[linear-gradient(135deg,#0284C7_0%,#0F766E_100%)] text-white shadow-xs">
                 <Megaphone className="h-4 w-4" />
               </div>
               <div className="min-w-0">
@@ -187,7 +216,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenAnnouncements}
-                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-sky-300 bg-white px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+                className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg border border-sky-300 bg-white px-3.5 text-xs font-semibold text-sky-900 transition-colors hover:bg-sky-50"
               >
                 Buka Menu Pengumuman
               </button>
@@ -202,24 +231,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* Ringkasan Singkat Sekolah */}
-      <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="rounded-xl border border-sky-200/80 bg-[linear-gradient(180deg,#F3F8FF_0%,#FFFFFF_55%)] p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-medium text-slate-500">Rombongan Belajar</p>
-            <GraduationCap className="h-3.5 w-3.5 text-navy-700" />
+            <p className="text-xs font-semibold text-sky-900/80">Rombongan Belajar</p>
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-100 text-sky-800">
+              <GraduationCap className="h-4 w-4" />
+            </div>
           </div>
-          <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-navy-900">
+          <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-navy-900">
             {classList.length}
           </p>
-          <div className="mt-2 grid grid-cols-4 gap-1 sm:grid-cols-6">
+          <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-6">
             {classList.map((cls) => (
               <div
                 key={cls}
-                className="flex items-center justify-between gap-1 rounded border border-slate-200 bg-slate-50/80 px-2 py-1 text-[11px]"
+                className="flex items-center justify-between gap-1 rounded-lg border border-sky-200/70 bg-sky-50/70 px-2.5 py-1.5 text-[11px] transition-colors hover:bg-sky-100/75"
                 title={cls}
               >
-                <span className="truncate font-medium text-slate-600">{getShortClassLabel(cls)}:</span>
-                <span className="font-mono font-bold tabular-nums text-navy-900">
+                <span className="truncate font-medium text-slate-700">{getShortClassLabel(cls)}:</span>
+                <span className="font-mono font-bold tabular-nums text-sky-900">
                   {rombelCounts[cls] || 0}
                 </span>
               </div>
@@ -227,28 +258,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-3">
+        <div className="flex flex-col justify-between rounded-xl border border-teal-200/80 bg-[linear-gradient(180deg,#F2FBF8_0%,#FFFFFF_55%)] p-4">
           <div>
             <div className="flex items-center justify-between">
-              <p className="text-[11px] font-medium text-slate-500">Jumlah Siswa Terdaftar</p>
-              <Users className="h-3.5 w-3.5 text-navy-700" />
+              <p className="text-xs font-semibold text-teal-900/80">Jumlah Siswa Terdaftar</p>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-100 text-teal-800">
+                <Users className="h-4 w-4" />
+              </div>
             </div>
-            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-navy-900">
+            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-navy-900">
               {allStudents.length}
             </p>
           </div>
 
-          <div className="mt-2 space-y-1.5">
-            <div className="grid grid-cols-2 gap-1.5">
-              <div className="flex items-center justify-between rounded border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-[11px]">
-                <span className="font-medium text-slate-600">L :</span>
-                <span className="font-mono text-xs font-bold tabular-nums text-navy-900">
+          <div className="mt-3 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center justify-between rounded-lg border border-sky-200/80 bg-sky-50/80 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-sky-900/80">Laki-laki (L) :</span>
+                <span className="font-mono text-sm font-bold tabular-nums text-sky-900">
                   {genderCounts.male}
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-[11px]">
-                <span className="font-medium text-slate-600">P :</span>
-                <span className="font-mono text-xs font-bold tabular-nums text-navy-900">
+              <div className="flex items-center justify-between rounded-lg border border-rose-200/80 bg-rose-50/75 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-rose-900/80">Perempuan (P) :</span>
+                <span className="font-mono text-sm font-bold tabular-nums text-rose-900">
                   {genderCounts.female}
                 </span>
               </div>
@@ -264,14 +297,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Visi, Misi dan Tujuan Sekolah (SD Negeri 06 Nyiur Melambai) */}
       {appConfig.showVisiMisi && (
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
         {/* Section Header */}
-        <div className="border-b border-slate-200 bg-navy-900 px-5 py-4 text-white sm:px-6">
+        <div className="border-b border-navy-800/20 bg-[linear-gradient(128deg,#091A31_0%,#0F294A_48%,#155E8E_85%,#1B7A72_100%)] px-5 py-4 text-white sm:px-6">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-200">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-200">
               SD Negeri 06 Nyiur Melambai · Kec. Jawai Selatan
             </p>
-            <h3 className="mt-0.5 text-base font-bold tracking-tight sm:text-lg">
+            <h3 className="mt-0.5 text-base font-bold tracking-tight sm:text-lg [text-wrap:balance]">
               Visi, Misi dan Tujuan Sekolah
             </h3>
           </div>
@@ -279,20 +312,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         <div className="p-5 sm:p-6">
           {/* Visi Sekolah Highlight */}
-          <div className="mb-6 rounded-xl border border-sky-200 bg-sky-50/70 p-5 text-center">
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-navy-800">
-              <Compass className="h-4 w-4 text-sky-700" />
+          <div className="mb-6 rounded-xl border border-sky-200/90 bg-[linear-gradient(135deg,#EFF6FF_0%,#ECFEFF_52%,#ECFDF5_100%)] p-5 text-center">
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-900">
+              <Compass className="h-4 w-4 text-teal-700" />
               <span>Visi Sekolah</span>
             </div>
-            <p className="mt-2 text-base font-bold uppercase tracking-wide text-navy-900 sm:text-lg">
+            <p className="mt-2 text-base font-bold uppercase tracking-wide text-navy-900 sm:text-lg [text-wrap:balance]">
               &ldquo;Terwujudnya Peserta Didik yang Beriman, Bernalar Kritis, Kreatif, dan Sehat&rdquo;
             </p>
           </div>
 
           {/* Misi & Tujuan Sekolah (2 Columns) */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-5">
-              <div className="mb-3 flex items-center gap-2 border-b border-slate-200 pb-2.5">
+            <div className="rounded-xl border border-indigo-200/75 bg-[linear-gradient(180deg,#F6F8FF_0%,#FFFFFF_55%)] p-5">
+              <div className="mb-3 flex items-center gap-2 border-b border-indigo-100 pb-2.5">
                 <Target className="h-4 w-4 text-navy-800" />
                 <h4 className="text-sm font-bold uppercase tracking-wide text-navy-900">
                   Misi Sekolah
@@ -301,7 +334,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <ol className="space-y-2.5 text-xs leading-relaxed text-slate-700 sm:text-sm">
                 {MISI_SEKOLAH.map((item, idx) => (
                   <li key={idx} className="flex items-start gap-2.5">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-navy-900 font-mono text-[11px] font-bold tabular-nums text-white">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[linear-gradient(135deg,#1E3A8A_0%,#0F294A_100%)] font-mono text-[11px] font-bold tabular-nums text-white">
                       {idx + 1}
                     </span>
                     <span>{item}</span>
@@ -310,9 +343,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </ol>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-5">
-              <div className="mb-3 flex items-center gap-2 border-b border-slate-200 pb-2.5">
-                <GraduationCap className="h-4 w-4 text-sky-700" />
+            <div className="rounded-xl border border-teal-200/75 bg-[linear-gradient(180deg,#F2FBF9_0%,#FFFFFF_55%)] p-5">
+              <div className="mb-3 flex items-center gap-2 border-b border-teal-100 pb-2.5">
+                <GraduationCap className="h-4 w-4 text-teal-700" />
                 <h4 className="text-sm font-bold uppercase tracking-wide text-navy-900">
                   Tujuan Sekolah
                 </h4>
@@ -320,7 +353,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <ol className="space-y-2.5 text-xs leading-relaxed text-slate-700 sm:text-sm">
                 {TUJUAN_SEKOLAH.map((item, idx) => (
                   <li key={idx} className="flex items-start gap-2.5">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-sky-700 font-mono text-[11px] font-bold tabular-nums text-white">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[linear-gradient(135deg,#0F766E_0%,#0369A1_100%)] font-mono text-[11px] font-bold tabular-nums text-white">
                       {idx + 1}
                     </span>
                     <span>{item}</span>
@@ -331,13 +364,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Motto & Contact Strip */}
-          <div className="mt-5 flex flex-col gap-2 rounded-lg border border-slate-200 bg-navy-50/60 px-4 py-3 text-xs text-slate-700 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-5 flex flex-col gap-2 rounded-xl border border-sky-200/80 bg-[linear-gradient(90deg,#EFF6FF_0%,#F0FDFA_100%)] px-4 py-3 text-xs text-slate-700 sm:flex-row sm:items-center sm:justify-between">
             <p className="font-semibold italic text-navy-900">
               &ldquo;Mari bersama-sama mewujudkan visi dan misi sekolah kita demi masa depan yang lebih cemerlang&rdquo;
             </p>
             <div className="flex flex-wrap items-center gap-3 font-medium text-slate-600">
               <span className="inline-flex items-center gap-1">
-                <Mail className="h-3.5 w-3.5 text-navy-700" />
+                <Mail className="h-3.5 w-3.5 text-teal-700" />
                 sdnnyiurmelambai@gmail.com
               </span>
               <span aria-hidden="true">·</span>
