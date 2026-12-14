@@ -1128,21 +1128,31 @@ export default function App() {
             : DEFAULT_DEVELOPER_PROFILE.educations;
           const updatedAtMs =
             typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : undefined;
+          const replacePengembangTerm = (text: string): string =>
+            text.replace(/\bpengembang\b/gi, (match) =>
+              match === match.toUpperCase()
+                ? 'INISIATOR'
+                : match[0] === match[0].toUpperCase()
+                ? 'Inisiator'
+                : 'inisiator'
+            );
           setDeveloperProfile({
             schoolId: typeof d.schoolId === 'string' && d.schoolId ? d.schoolId : SCHOOL_ID,
-            greeting:
+            greeting: replacePengembangTerm(
               typeof d.greeting === 'string'
                 ? d.greeting
-                : DEFAULT_DEVELOPER_PROFILE.greeting,
+                : DEFAULT_DEVELOPER_PROFILE.greeting
+            ),
             fullName:
               typeof d.fullName === 'string' && d.fullName.trim()
                 ? d.fullName.trim()
                 : DEFAULT_DEVELOPER_PROFILE.fullName,
             educations: rawEducations,
-            roleTitle:
+            roleTitle: replacePengembangTerm(
               typeof d.roleTitle === 'string'
                 ? d.roleTitle
-                : DEFAULT_DEVELOPER_PROFILE.roleTitle,
+                : DEFAULT_DEVELOPER_PROFILE.roleTitle
+            ),
             institution:
               typeof d.institution === 'string'
                 ? d.institution
@@ -1151,10 +1161,11 @@ export default function App() {
               typeof d.domicile === 'string'
                 ? d.domicile
                 : DEFAULT_DEVELOPER_PROFILE.domicile,
-            visionNote:
+            visionNote: replacePengembangTerm(
               typeof d.visionNote === 'string'
                 ? d.visionNote
-                : DEFAULT_DEVELOPER_PROFILE.visionNote,
+                : DEFAULT_DEVELOPER_PROFILE.visionNote
+            ),
             phone: typeof d.phone === 'string' ? d.phone : DEFAULT_DEVELOPER_PROFILE.phone,
             email: typeof d.email === 'string' ? d.email : DEFAULT_DEVELOPER_PROFILE.email,
             appCreatedDate:
@@ -3960,7 +3971,7 @@ export default function App() {
             </button>
           </div>
           <p className="mt-3 border-t border-white/10 pt-2.5 text-[11px] text-blue-200/75">
-            Pengembang: <span className="font-medium text-blue-100">Triswanto, S.I.P.</span>
+            Inisiator: <span className="font-medium text-blue-100">Triswanto, S.I.P.</span>
           </p>
         </div>
       </aside>

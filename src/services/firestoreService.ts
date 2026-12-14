@@ -5517,7 +5517,7 @@ export async function saveDeveloperProfileInFirestore(params: {
   const currentUser = auth.currentUser;
   const callerEmail = (currentUser?.email || '').trim().toLowerCase();
   if (!currentUser?.emailVerified || callerEmail !== ADMIN_EMAIL) {
-    throw new Error('Hanya akun pengembang yang diizinkan mengubah profil pengembang.');
+    throw new Error('Hanya akun inisiator yang diizinkan mengubah profil inisiator.');
   }
   const effectiveUid = currentUser.uid || params.uid;
   const ref = doc(db, 'developer_profile', 'main');

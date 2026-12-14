@@ -153,7 +153,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => setAboutModalOpen(true)}
             className="no-print group flex shrink-0 flex-col items-center gap-1 rounded-lg px-1.5 py-1 text-center transition-colors hover:bg-navy-50/70 focus:outline-none focus:ring-2 focus:ring-navy-700/30"
-            title="Lihat Sambutan & Biodata Pengembang Aplikasi SI-NYIUR"
+            title="Lihat Sambutan & Biodata Inisiator Aplikasi SI-NYIUR"
             aria-label="Tentang Aplikasi"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-navy-700 bg-navy-50 text-base font-extrabold leading-none text-navy-900 shadow-xs transition-transform group-hover:scale-105 group-hover:bg-navy-900 group-hover:text-white">
@@ -196,7 +196,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       )}
 
-      {/* Sambutan Pengembang Aplikasi (Hanya di Tampilan Awal - Versi Ringkas) */}
+      {/* Sambutan Inisiator Aplikasi (Hanya di Tampilan Awal - Versi Ringkas) */}
       {appConfig.showDeveloperBanner && (
         <DeveloperBanner compact developerProfile={developerProfile} />
       )}

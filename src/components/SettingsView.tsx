@@ -1993,7 +1993,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                     className="h-4 w-4 rounded border-slate-300 text-navy-900 focus:ring-navy-700"
                   />
-                  <span>Tampilkan Sambutan Pengembang (Beranda)</span>
+                  <span>Tampilkan Sambutan Inisiator (Beranda)</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-800">
                   <input

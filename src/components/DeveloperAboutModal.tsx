@@ -129,12 +129,12 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isDeveloperAccount) {
-      showToast('Hanya akun pengembang yang dapat mengedit informasi ini.', 'error');
+      showToast('Hanya akun inisiator yang dapat mengedit informasi ini.', 'error');
       return;
     }
     const cleanFullName = fullName.trim();
     if (!cleanFullName) {
-      showToast('Nama Lengkap & Gelar pengembang tidak boleh kosong.', 'error');
+      showToast('Nama Lengkap & Gelar inisiator tidak boleh kosong.', 'error');
       return;
     }
 
@@ -157,12 +157,12 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
         email: email.trim(),
         appCreatedDate: appCreatedDate.trim(),
       });
-      showToast('Sambutan & biodata pengembang berhasil disimpan.', 'success');
+      showToast('Sambutan & biodata inisiator berhasil disimpan.', 'success');
       setEditing(false);
     } catch (err) {
       console.error('Save developer profile error:', err);
       showToast(
-        formatAppErrorMessage(err, 'Gagal menyimpan sambutan & biodata pengembang.'),
+        formatAppErrorMessage(err, 'Gagal menyimpan sambutan & biodata inisiator.'),
         'error'
       );
     } finally {
@@ -197,7 +197,7 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
               id="tentang-aplikasi-title"
               className="mt-0.5 truncate text-base font-bold tracking-tight sm:text-lg"
             >
-              Sambutan &amp; Biodata Pengembang Aplikasi SI-NYIUR
+              Sambutan &amp; Biodata Inisiator Aplikasi SI-NYIUR
             </h3>
           </div>
 
@@ -233,7 +233,7 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
                   htmlFor="dev-greeting-input"
                   className="block text-xs font-bold uppercase tracking-wide text-navy-900"
                 >
-                  Sambutan Pengembang Aplikasi SI-NYIUR
+                  Sambutan Inisiator Aplikasi SI-NYIUR
                 </label>
                 <textarea
                   id="dev-greeting-input"
@@ -241,7 +241,7 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
                   maxLength={2500}
                   value={greeting}
                   onChange={(e) => setGreeting(e.target.value)}
-                  placeholder="Tuliskan kata sambutan pengembang aplikasi SI-NYIUR..."
+                  placeholder="Tuliskan kata sambutan inisiator aplikasi SI-NYIUR..."
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
                 />
                 <p className="mt-1 text-right font-mono text-[11px] text-slate-500">
@@ -251,7 +251,7 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
 
               <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 <h4 className="text-xs font-bold uppercase tracking-wide text-navy-900">
-                  Biodata Pengembang
+                  Biodata Inisiator
                 </h4>
 
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -462,20 +462,20 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
             </form>
           ) : (
             <div className="space-y-5">
-              {/* Sambutan Pengembang Aplikasi SI-NYIUR */}
+              {/* Sambutan Inisiator Aplikasi SI-NYIUR */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                   <div className="flex shrink-0 items-center gap-3.5 sm:block">
                     <div className="h-24 w-20 overflow-hidden rounded-xl border border-navy-200 bg-gradient-to-b from-navy-50 to-slate-100 shadow-xs sm:h-28 sm:w-24">
                       <img
                         src={DEVELOPER_PHOTO_URL}
-                        alt={`Foto Pengembang ${developerProfile.fullName}`}
+                        alt={`Foto Inisiator ${developerProfile.fullName}`}
                         className="h-full w-full object-cover object-top"
                       />
                     </div>
                     <div className="sm:hidden">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-navy-700">
-                        Sambutan Pengembang Aplikasi SI-NYIUR
+                        Sambutan Inisiator Aplikasi SI-NYIUR
                       </p>
                       <h4 className="mt-0.5 text-sm font-bold text-navy-900">
                         {developerProfile.fullName}
@@ -487,7 +487,7 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
                     <div className="hidden items-center gap-1.5 sm:flex">
                       <Quote className="h-3.5 w-3.5 text-navy-700" />
                       <p className="text-xs font-bold uppercase tracking-wide text-navy-800">
-                        Sambutan Pengembang Aplikasi SI-NYIUR
+                        Sambutan Inisiator Aplikasi SI-NYIUR
                       </p>
                     </div>
                     <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">
@@ -497,15 +497,15 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
                 </div>
               </div>
 
-              {/* Biodata Pengembang */}
+              {/* Biodata Inisiator */}
               <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
                 <div className="mb-3.5 flex items-center justify-between border-b border-slate-200 pb-2.5">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-navy-900">
-                    Biodata Pengembang
+                    Biodata Inisiator
                   </h4>
                   {!isDeveloperAccount && (
                     <span className="text-[11px] font-medium text-slate-500">
-                      Mode Baca (Hanya Pengembang dapat menyunting)
+                      Mode Baca (Hanya Inisiator dapat menyunting)
                     </span>
                   )}
                 </div>

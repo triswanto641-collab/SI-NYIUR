@@ -232,13 +232,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </div>
 
-        {/* Bagian Bawah: Informasi Versi & Pengembang */}
+        {/* Bagian Bawah: Informasi Versi & Inisiator */}
         <div className="relative z-10 border-t border-white/15 pt-4">
           <span className="block font-mono text-xs font-semibold tracking-wide tabular-nums text-amber-200/95 sm:text-sm">
             Versi {APP_VERSION}
           </span>
           <div className="mt-1.5 flex items-center gap-1.5 text-xs text-sky-100/90 sm:text-sm">
-            <span>Pengembang</span>
+            <span>Inisiator</span>
             <User className="h-3.5 w-3.5 shrink-0 text-emerald-200" aria-hidden="true" />
             <span className="font-semibold tracking-wide text-white">TRISWANTO, S.I.P.</span>
           </div>
@@ -380,14 +380,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </main>
 
-        {/* Footer Aplikasi Pengembang (Pojok Kiri Bawah) & Update Terakhir (Pojok Kanan Bawah) */}
+        {/* Footer Aplikasi Inisiator (Pojok Kiri Bawah) & Update Terakhir (Pojok Kanan Bawah) */}
         <footer className="relative z-10 flex w-full flex-wrap items-end justify-between gap-4 text-xs text-slate-600">
           <div
-            aria-label="Aplikasi yang dikembangkan oleh pengembang: SI-NYIUR dan Didik.In"
+            aria-label="Aplikasi Inisiator: SI-NYIUR dan Didik.In"
             className="flex flex-col items-start gap-1.5"
           >
             <span className="text-[10px] font-semibold tracking-wide text-slate-600">
-              Aplikasi Pengembang
+              Aplikasi Inisiator
             </span>
             <div className="flex items-center gap-2.5">
               <div className="flex flex-col items-center gap-0.5" title="SI-NYIUR">

@@ -39,14 +39,14 @@ export const DeveloperBanner: React.FC<DeveloperBannerProps> = ({
   if (compact) {
     return (
       <section
-        aria-label="Sambutan Pengembang Aplikasi"
+        aria-label="Sambutan Inisiator Aplikasi"
         className={`no-print rounded-lg border border-slate-200 bg-white/95 px-3 py-2 sm:px-3.5 sm:py-2.5 ${className}`}
       >
         <div className="flex items-start gap-2.5">
           <div className="h-11 w-9 shrink-0 overflow-hidden rounded-md border border-navy-100 bg-gradient-to-b from-navy-50 to-slate-100 shadow-xs">
             <img
               src={DEVELOPER_PHOTO_URL}
-              alt={`Foto Pengembang Aplikasi ${displayName}`}
+              alt={`Foto Inisiator Aplikasi ${displayName}`}
               className="h-full w-full object-cover object-top"
             />
           </div>
@@ -54,7 +54,7 @@ export const DeveloperBanner: React.FC<DeveloperBannerProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <p className="text-[9.5px] font-semibold uppercase tracking-wide text-navy-700">
-                Sambutan Pengembang Aplikasi
+                Sambutan Inisiator Aplikasi
               </p>
               <span aria-hidden="true" className="hidden text-slate-300 sm:inline">
                 ·
@@ -73,7 +73,7 @@ export const DeveloperBanner: React.FC<DeveloperBannerProps> = ({
 
   return (
     <section
-      aria-label="Sambutan Pengembang Aplikasi"
+      aria-label="Sambutan Inisiator Aplikasi"
       className={`no-print rounded-xl border border-slate-200 bg-white p-5 sm:p-6 ${className}`}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
@@ -81,13 +81,13 @@ export const DeveloperBanner: React.FC<DeveloperBannerProps> = ({
           <div className="h-28 w-24 overflow-hidden rounded-xl border border-navy-100 bg-gradient-to-b from-navy-50 to-slate-100 shadow-xs sm:h-36 sm:w-28">
             <img
               src={DEVELOPER_PHOTO_URL}
-              alt={`Foto Pengembang Aplikasi ${displayName}`}
+              alt={`Foto Inisiator Aplikasi ${displayName}`}
               className="h-full w-full object-cover object-top"
             />
           </div>
           <div className="sm:hidden">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-navy-700">
-              Sambutan Pengembang Aplikasi
+              Sambutan Inisiator Aplikasi
             </p>
             <h2 className="mt-0.5 text-sm font-bold text-navy-900">{displayName}</h2>
           </div>
@@ -96,7 +96,7 @@ export const DeveloperBanner: React.FC<DeveloperBannerProps> = ({
         <div className="min-w-0 flex-1">
           <div className="hidden sm:block">
             <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">
-              Sambutan Pengembang Aplikasi
+              Sambutan Inisiator Aplikasi
             </p>
             <h2 className="mt-0.5 text-base font-bold text-navy-900">{displayName}</h2>
           </div>
