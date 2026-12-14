@@ -154,43 +154,43 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Pojok Atas: Logo Tut Wuri Handayani, Pemda, Logo Sekolah & Nama Sekolah dalam 1 kotak abu-abu samar */}
         <div className="relative z-10">
           <div
-            aria-label="Logo Tut Wuri Handayani, Pemerintah Kabupaten Sambas, dan SD Negeri 06 Nyiur Melambai"
-            className="inline-flex w-fit max-w-full flex-wrap items-center gap-3 rounded-2xl border border-white/20 bg-slate-300/20 px-4 py-2.5 shadow-xs backdrop-blur-sm sm:gap-3.5"
+            aria-label="Logo Tut Wuri Handayani, Pemerintah Kabupaten Sambas, dan SD NEGERI 06 NYIUR MELAMBAI"
+            className="inline-flex w-fit max-w-full flex-wrap items-center gap-2.5 rounded-2xl border border-white/20 bg-slate-300/20 px-3.5 py-2 shadow-xs backdrop-blur-sm sm:flex-nowrap sm:gap-3"
           >
             <div className="flex shrink-0 items-center gap-2">
               <img
                 src={TUT_WURI_LOGO_URL}
                 alt="Logo Tut Wuri Handayani"
-                width={36}
-                height={36}
+                width={34}
+                height={34}
                 referrerPolicy="no-referrer"
                 decoding="async"
-                className="h-8 w-8 object-contain drop-shadow-xs sm:h-9 sm:w-9"
+                className="h-7 w-7 object-contain drop-shadow-xs sm:h-8 sm:w-8"
               />
               <img
                 src={PEMDA_SAMBAS_LOGO_URL}
                 alt="Logo Pemerintah Kabupaten Sambas"
-                width={36}
-                height={36}
+                width={34}
+                height={34}
                 referrerPolicy="no-referrer"
                 decoding="async"
-                className="h-8 w-8 object-contain drop-shadow-xs sm:h-9 sm:w-9"
+                className="h-7 w-7 object-contain drop-shadow-xs sm:h-8 sm:w-8"
               />
               <img
                 src={LOGIN_SCHOOL_LOGO_URL}
-                alt="Logo SD Negeri 06 Nyiur Melambai"
-                width={36}
-                height={36}
+                alt="Logo SD NEGERI 06 NYIUR MELAMBAI"
+                width={34}
+                height={34}
                 referrerPolicy="no-referrer"
                 decoding="async"
-                className="h-8 w-8 object-contain drop-shadow-xs sm:h-9 sm:w-9"
+                className="h-7 w-7 object-contain drop-shadow-xs sm:h-8 sm:w-8"
               />
             </div>
 
-            <span aria-hidden="true" className="hidden h-6 w-px bg-white/25 sm:inline-block" />
+            <span aria-hidden="true" className="hidden h-6 w-px shrink-0 bg-white/25 sm:inline-block" />
 
-            <p className="font-display text-sm font-bold tracking-tight text-white sm:text-base">
-              SD Negeri 06 Nyiur Melambai
+            <p className="font-display whitespace-nowrap text-xs font-bold tracking-tight text-white sm:text-sm xl:text-[15px]">
+              SD NEGERI 06 NYIUR MELAMBAI
             </p>
           </div>
         </div>
@@ -232,15 +232,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </div>
 
-        {/* Bagian Bawah: Informasi Versi & Inisiator */}
-        <div className="relative z-10 border-t border-white/15 pt-4">
-          <span className="block font-mono text-xs font-semibold tracking-wide tabular-nums text-amber-200/95 sm:text-sm">
-            Versi {APP_VERSION}
-          </span>
-          <div className="mt-1.5 flex items-center gap-1.5 text-xs text-sky-100/90 sm:text-sm">
-            <span>Inisiator</span>
-            <User className="h-3.5 w-3.5 shrink-0 text-emerald-200" aria-hidden="true" />
-            <span className="font-semibold tracking-wide text-white">TRISWANTO, S.I.P.</span>
+        {/* Bagian Bawah: Informasi Versi, Inisiator & Update Terakhir */}
+        <div className="relative z-10 flex flex-col gap-2.5 border-t border-white/15 pt-4">
+          <div>
+            <span className="block font-mono text-xs font-semibold tracking-wide tabular-nums text-amber-200/95 sm:text-sm">
+              Versi {APP_VERSION}
+            </span>
+            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-sky-100/90 sm:text-sm">
+              <span>Inisiator</span>
+              <User className="h-3.5 w-3.5 shrink-0 text-emerald-200" aria-hidden="true" />
+              <span className="font-semibold tracking-wide text-white">TRISWANTO, S.I.P.</span>
+            </div>
+          </div>
+
+          <div className="self-end inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-lg border border-white/15 bg-white/[0.08] px-3 py-1.5 text-right text-xs backdrop-blur-xs">
+            <span className="text-sky-100/85">Update Terakhir:</span>
+            <span className="font-semibold tabular-nums text-white">{lastUpdatedText}</span>
           </div>
         </div>
       </aside>
@@ -380,53 +387,50 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </main>
 
-        {/* Footer Aplikasi Inisiator (Pojok Kiri Bawah) & Update Terakhir (Pojok Kanan Bawah) */}
-        <footer className="relative z-10 flex w-full flex-wrap items-end justify-between gap-4 text-xs text-slate-600">
+        {/* Footer Aplikasi Inisiator (Tengah Bawah Bilah Kanan dalam 1 Kotak Tanpa Sudut) */}
+        <footer className="relative z-10 flex w-full justify-center text-xs text-slate-600">
           <div
             aria-label="Aplikasi Inisiator: SI-NYIUR dan Didik.In"
-            className="flex flex-col items-start gap-1.5"
+            className="flex flex-col items-center gap-1.5"
           >
             <span className="text-[10px] font-semibold tracking-wide text-slate-600">
               Aplikasi Inisiator
             </span>
-            <div className="flex items-center gap-2.5">
+            <div className="inline-flex items-center justify-center gap-3.5 rounded-none border border-slate-300/80 bg-white/80 px-3.5 py-1.5 shadow-xs backdrop-blur-xs">
               <div className="flex flex-col items-center gap-0.5" title="SI-NYIUR">
-                <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-slate-300/80 bg-white p-0.5 shadow-xs sm:h-9 sm:w-9">
+                <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-none border border-slate-300/80 bg-white p-0.5 sm:h-7 sm:w-7">
                   <img
                     src={DEVELOPER_APP_SINYIUR_LOGO_URL}
                     alt="Logo Aplikasi SI-NYIUR"
-                    width={36}
-                    height={36}
+                    width={28}
+                    height={28}
                     decoding="async"
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <span className="text-[9.5px] font-semibold tracking-tight text-slate-700">
+                <span className="text-[9px] font-semibold tracking-tight text-slate-700">
                   SI-NYIUR
                 </span>
               </div>
 
+              <span aria-hidden="true" className="h-6 w-px bg-slate-300/75" />
+
               <div className="flex flex-col items-center gap-0.5" title="Didik.In">
-                <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-slate-300/80 bg-white p-0.5 shadow-xs sm:h-9 sm:w-9">
+                <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-none border border-slate-300/80 bg-white p-0.5 sm:h-7 sm:w-7">
                   <img
                     src={DEVELOPER_APP_DIDIKIN_LOGO_URL}
                     alt="Logo Aplikasi Didik.In"
-                    width={36}
-                    height={36}
+                    width={28}
+                    height={28}
                     decoding="async"
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <span className="text-[9.5px] font-semibold tracking-tight text-slate-700">
+                <span className="text-[9px] font-semibold tracking-tight text-slate-700">
                   Didik.In
                 </span>
               </div>
             </div>
-          </div>
-
-          <div className="ml-auto inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-lg border border-slate-300/70 bg-white/65 px-3 py-1.5 text-right backdrop-blur-xs">
-            <span className="text-slate-500">Update Terakhir:</span>
-            <span className="font-semibold tabular-nums text-slate-700">{lastUpdatedText}</span>
           </div>
         </footer>
       </section>
