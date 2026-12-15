@@ -4,8 +4,10 @@ import {
   GraduationCap,
   Mail,
   Megaphone,
+  Sparkles,
   Target,
   Users,
+  X,
 } from 'lucide-react';
 import {
   CLASS_LIST,
@@ -38,6 +40,9 @@ interface HomeViewProps {
   customHolidays: HolidayItem[];
   latestAnnouncement?: AnnouncementItem;
   onOpenAnnouncements?: () => void;
+  welcomeUserName?: string;
+  showWelcomeGreeting?: boolean;
+  onDismissWelcomeGreeting?: () => void;
 }
 
 const MISI_SEKOLAH = [
@@ -71,6 +76,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   model8355ByStudent = {},
   latestAnnouncement,
   onOpenAnnouncements,
+  welcomeUserName,
+  showWelcomeGreeting = false,
+  onDismissWelcomeGreeting,
 }) => {
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
 
@@ -109,6 +117,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <section className="space-y-5">
+      {/* Ucapan Selamat Datang Kembali (Dapat Ditutup) */}
+      {showWelcomeGreeting && (
+        <div
+          role="status"
+          className="no-print relative overflow-hidden rounded-2xl border border-emerald-200/90 bg-[linear-gradient(125deg,#ECFDF5_0%,#F0F9FF_56%,#EFF6FF_100%)] px-4 py-3.5 shadow-xs sm:px-5"
+        >
+          <div className="flex items-start justify-between gap-3 sm:items-center">
+            <div className="flex min-w-0 items-start gap-3 sm:items-center">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[linear-gradient(135deg,#059669_0%,#0D9488_55%,#0284C7_100%)] text-white shadow-xs">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium leading-snug text-slate-800 sm:text-[15px]">
+                  Selamat datang kembali,{' '}
+                  <span className="font-extrabold text-navy-900">
+                    {welcomeUserName?.trim() || 'Bapak/Ibu Guru'}
+                  </span>
+                  ! Mari menginspirasi hari ini
+                </p>
+              </div>
+            </div>
+            {onDismissWelcomeGreeting && (
+              <button
+                type="button"
+                onClick={onDismissWelcomeGreeting}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-200/80 bg-white/85 text-slate-500 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-navy-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                aria-label="Tutup ucapan selamat datang"
+                title="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* School Welcome Header Card (Modern Institutional Hero) */}
       <div className="relative overflow-hidden rounded-2xl border border-navy-800/30 bg-[linear-gradient(132deg,#091A31_0%,#0F294A_40%,#155E8E_78%,#1B7A72_100%)] p-5 text-white shadow-sm sm:p-6">
         {/* Ambient radial accents */}

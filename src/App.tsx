@@ -302,6 +302,8 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [verifiedTeacherName, setVerifiedTeacherName] = useState<string>('');
+  const [welcomeBannerDismissed, setWelcomeBannerDismissed] = useState(false);
   const authCheckSeqRef = useRef(0);
   const justLoggedInRef = useRef(false);
   const lastActivityAtRef = useRef<number>(Date.now());
@@ -470,6 +472,8 @@ export default function App() {
       const resetSignedOutState = () => {
         setFirebaseUser(null);
         setUserProfile(null);
+        setVerifiedTeacherName('');
+        setWelcomeBannerDismissed(false);
         setLastSeenAnnouncementMs(0);
         setFirestoreQuotaExceeded(false);
         setQuotaBannerDismissed(false);
@@ -568,6 +572,7 @@ export default function App() {
         }
 
         let grantedExplicitAdmin = false;
+        let verifiedRegisteredName = '';
         if (!isBootAdmin) {
           try {
             const adminRef = doc(db, 'admins', user.uid);
@@ -589,11 +594,14 @@ export default function App() {
             if (seq !== authCheckSeqRef.current) return;
 
             grantedExplicitAdmin = adminExists;
-            if (!grantedExplicitAdmin) {
-              const matchingAccounts = accDocsData.filter(
-                (d) => !d.schoolId || d.schoolId === SCHOOL_ID
-              );
+            const matchingAccounts = accDocsData.filter(
+              (d) => !d.schoolId || d.schoolId === SCHOOL_ID
+            );
+            const activeMatchedAcc =
+              matchingAccounts.find((acc) => acc.isActive !== false) || matchingAccounts[0];
+            verifiedRegisteredName = String(activeMatchedAcc?.teacherName || '').trim();
 
+            if (!grantedExplicitAdmin) {
               if (matchingAccounts.length === 0) {
                 justLoggedInRef.current = false;
                 setAuthError(
@@ -666,6 +674,7 @@ export default function App() {
         const initialRole: 'admin' | 'user' =
           isBootAdmin || grantedExplicitAdmin ? 'admin' : 'user';
 
+        setVerifiedTeacherName(verifiedRegisteredName);
         setFirebaseUser(user);
         setUserProfile({
           uid: user.uid,
@@ -681,6 +690,7 @@ export default function App() {
 
         if (justLoggedInRef.current) {
           justLoggedInRef.current = false;
+          setWelcomeBannerDismissed(false);
           setActiveTab('home');
           setDataMasterOpen(false);
           setAdministrasiSekolahOpen(false);
@@ -3081,6 +3091,7 @@ export default function App() {
 
     const resolvedName =
       matchedAcc?.teacherName?.trim() ||
+      verifiedTeacherName ||
       matchedPtk?.name?.trim() ||
       candidateNames[0] ||
       homeroomForUser?.name?.trim() ||
@@ -3098,6 +3109,7 @@ export default function App() {
   }, [
     firebaseUser,
     teacherAccounts,
+    verifiedTeacherName,
     userProfile?.displayName,
     teachersList,
     teacherRestrictedClass,
@@ -4236,6 +4248,14 @@ export default function App() {
                   setActiveTab('announcements');
                   setActiveCustomMenuId(null);
                 }}
+                welcomeUserName={
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  userRoleLabel
+                }
+                showWelcomeGreeting={!welcomeBannerDismissed}
+                onDismissWelcomeGreeting={() => setWelcomeBannerDismissed(true)}
               />
             )}
 
