@@ -2253,6 +2253,7 @@ export interface NilaiKuConfig {
   calculationMode: NilaiKuCalculationMode;
   formativeWeight: number;
   summativeWeight: number;
+  kkm?: number;
   createdBy?: string;
   createdAtMs?: number;
   updatedAtMs?: number;

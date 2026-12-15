@@ -2817,6 +2817,10 @@
         "summativeWeight": {
           "type": "number"
         },
+        "kkm": {
+          "type": "number",
+          "description": "Editable passing threshold (KKM) between 0 and 100 for this class and subject."
+        },
         "createdBy": {
           "type": "string",
           "minLength": 1,

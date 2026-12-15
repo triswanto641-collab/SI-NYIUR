@@ -164,6 +164,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     useState<NilaiKuCalculationMode>('rata_terisi');
   const [formativeWeight, setFormativeWeight] = useState<number>(40);
   const [summativeWeight, setSummativeWeight] = useState<number>(60);
+  const [kkmInput, setKkmInput] = useState<string>('75');
 
   const [drafts, setDrafts] = useState<Record<string, StudentRowDraft>>({});
   const [showColumnEditor, setShowColumnEditor] = useState(false);
@@ -316,7 +317,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       ),
     [tpConfigs, academicYear, semester, activeTingkat, activeFase, activeSubject]
   );
-  const kkm = activeTpConfig?.kkm ?? 75;
+  const fallbackKkm = activeTpConfig?.kkm ?? 75;
 
   const activeNilaiKuConfig = useMemo(() => {
     const expectedId = buildNilaiKuConfigId(
@@ -336,6 +337,17 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       )
     );
   }, [nilaiKuConfigs, academicYear, semester, effectiveClass, activeSubject]);
+
+  const resolvedDefaultKkm =
+    typeof activeNilaiKuConfig?.kkm === 'number' && Number.isFinite(activeNilaiKuConfig.kkm)
+      ? activeNilaiKuConfig.kkm
+      : fallbackKkm;
+
+  const parsedKkm = useMemo(() => parseScoreInput(kkmInput), [kkmInput]);
+  const kkm =
+    !parsedKkm.empty && parsedKkm.valid && parsedKkm.value !== null
+      ? parsedKkm.value
+      : resolvedDefaultKkm;
 
   const savedByStudentId = useMemo(() => {
     const map: Record<string, NilaiKuGradeRecord> = {};
@@ -378,6 +390,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         setCalculationMode(activeNilaiKuConfig.calculationMode || 'rata_terisi');
         setFormativeWeight(activeNilaiKuConfig.formativeWeight ?? 40);
         setSummativeWeight(activeNilaiKuConfig.summativeWeight ?? 60);
+        setKkmInput(
+          String(
+            typeof activeNilaiKuConfig.kkm === 'number' && Number.isFinite(activeNilaiKuConfig.kkm)
+              ? activeNilaiKuConfig.kkm
+              : fallbackKkm
+          )
+        );
       } else {
         const defaults = createDefaultNilaiKuColumns();
         setFormativeUnits(defaults.formativeUnits);
@@ -385,6 +404,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         setCalculationMode(defaults.calculationMode);
         setFormativeWeight(defaults.formativeWeight);
         setSummativeWeight(defaults.summativeWeight);
+        setKkmInput(String(fallbackKkm));
       }
     }
 
@@ -413,6 +433,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     effectiveClass,
     activeSubject,
     activeNilaiKuConfig,
+    fallbackKkm,
     classStudents,
     savedByStudentId,
     savedByDocId,
@@ -901,6 +922,11 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
   // Save configuration + all student grades
   const handleSaveAll = async () => {
+    if (!parsedKkm.valid || parsedKkm.empty || parsedKkm.value === null) {
+      showToast('Nilai KKM tidak valid. Masukkan angka antara 0 sampai 100.', 'error');
+      return;
+    }
+
     for (const stu of classStudents) {
       const s = rowSummariesByStudentId[stu.id];
       if (s?.hasInvalidCell) {
@@ -924,6 +950,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         calculationMode,
         formativeWeight,
         summativeWeight,
+        kkm: parsedKkm.value,
         existingConfig: activeNilaiKuConfig,
         uid,
       });
@@ -981,8 +1008,8 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
       showToast(
         savedCount > 0
-          ? `Struktur kolom & ${savedCount} data nilai ${activeSubject} (${effectiveClass}) berhasil disimpan.`
-          : `Pengaturan kolom penilaian ${activeSubject} (${effectiveClass}) berhasil disimpan.`,
+          ? `KKM (${parsedKkm.value}), struktur kolom & ${savedCount} data nilai ${activeSubject} (${effectiveClass}) berhasil disimpan.`
+          : `Pengaturan KKM (${parsedKkm.value}) & kolom penilaian ${activeSubject} (${effectiveClass}) berhasil disimpan.`,
         'success'
       );
     } catch (err) {
@@ -1208,7 +1235,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
     const aoa = [
       [`DAFTAR NILAI MATA PELAJARAN - ${activeSubject.toUpperCase()}`],
-      [`${settings.schoolName} | Kelas: ${effectiveClass} | Semester: ${semester} | Tahun Ajaran: ${academicYear}`],
+      [`${settings.schoolName} | Kelas: ${effectiveClass} | Semester: ${semester} | Tahun Ajaran: ${academicYear} | KKM: ${kkm}`],
       [],
       row1,
       row2,
@@ -1279,8 +1306,8 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
         {/* Context Selectors */}
         <div className="bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+            <div className="md:col-span-3">
               <label
                 htmlFor="nilaiku-kelas"
                 className="mb-1.5 block text-xs font-semibold text-slate-700"
@@ -1311,7 +1338,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               )}
             </div>
 
-            <div>
+            <div className="md:col-span-4">
               <label
                 htmlFor="nilaiku-mapel"
                 className="mb-1.5 block text-xs font-semibold text-slate-700"
@@ -1332,7 +1359,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               </select>
             </div>
 
-            <div>
+            <div className="md:col-span-3">
               <label
                 htmlFor="nilaiku-calc-mode"
                 className="mb-1.5 block text-xs font-semibold text-slate-700"
@@ -1353,6 +1380,43 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   <option value="bobot_komponen">Bobot Formatif &amp; Sumatif (%)</option>
                 </select>
               </div>
+            </div>
+
+            <div className="md:col-span-2">
+              <label
+                htmlFor="nilaiku-kkm"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                KKM (0–100)
+              </label>
+              <input
+                id="nilaiku-kkm"
+                type="number"
+                min={0}
+                max={100}
+                step="any"
+                value={kkmInput}
+                onChange={(e) => {
+                  dirtyConfigRef.current = true;
+                  setKkmInput(e.target.value);
+                }}
+                onBlur={() => {
+                  if (kkmInput.trim() === '') {
+                    setKkmInput(String(resolvedDefaultKkm));
+                  }
+                }}
+                placeholder="75"
+                className={`h-10 w-full rounded-lg border px-3 text-center font-mono text-sm font-bold tabular-nums focus:outline-none ${
+                  !parsedKkm.valid || parsedKkm.empty
+                    ? 'border-rose-400 bg-rose-50 text-rose-700 focus:border-rose-500'
+                    : 'border-emerald-200/90 bg-white text-emerald-950 focus:border-sky-700'
+                }`}
+              />
+              {(!parsedKkm.valid || parsedKkm.empty) && (
+                <span className="mt-1 block text-[10px] font-semibold text-rose-600">
+                  Isi angka 0–100
+                </span>
+              )}
             </div>
           </div>
 

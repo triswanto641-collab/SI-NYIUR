@@ -1162,7 +1162,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
           'formativeUnits', 'summativeUnits', 'calculationMode',
-          'formativeWeight', 'summativeWeight',
+          'formativeWeight', 'summativeWeight', 'kkm',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -1181,6 +1181,7 @@ service cloud.firestore {
         && data.calculationMode is string && data.calculationMode in ['rata_terisi', 'bobot_komponen']
         && data.formativeWeight is number && data.formativeWeight >= 0 && data.formativeWeight <= 100
         && data.summativeWeight is number && data.summativeWeight >= 0 && data.summativeWeight <= 100
+        && (!('kkm' in data) || (data.kkm is number && data.kkm >= 0 && data.kkm <= 100))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && isValidId(data.updatedBy)
@@ -2369,7 +2370,7 @@ service cloud.firestore {
           isAdmin()
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'formativeUnits', 'summativeUnits', 'calculationMode',
-            'formativeWeight', 'summativeWeight', 'updatedBy', 'updatedAt'
+            'formativeWeight', 'summativeWeight', 'kkm', 'updatedBy', 'updatedAt'
           ])
         );
 

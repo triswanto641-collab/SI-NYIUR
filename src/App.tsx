@@ -2409,6 +2409,10 @@ export default function App() {
             summativeWeight: Number.isFinite(Number(d.summativeWeight))
               ? Number(d.summativeWeight)
               : 60,
+            kkm:
+              typeof d.kkm === 'number' && Number.isFinite(d.kkm)
+                ? d.kkm
+                : undefined,
             createdBy: d.createdBy,
             createdAtMs,
             updatedAtMs,

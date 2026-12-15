@@ -5776,6 +5776,7 @@ export async function saveNilaiKuConfigInFirestore(params: {
   calculationMode: NilaiKuCalculationMode;
   formativeWeight: number;
   summativeWeight: number;
+  kkm?: number;
   existingConfig?: NilaiKuConfig;
   uid: string;
 }): Promise<string> {
@@ -5840,6 +5841,14 @@ export async function saveNilaiKuConfigInFirestore(params: {
     0,
     Math.min(100, Math.round((Number.isFinite(params.summativeWeight) ? params.summativeWeight : 60) * 100) / 100)
   );
+  const safeKkm = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round((typeof params.kkm === 'number' && Number.isFinite(params.kkm) ? params.kkm : 75) * 100) /
+        100
+    )
+  );
 
   const updateFields = {
     formativeUnits: safeFormativeUnits,
@@ -5847,6 +5856,7 @@ export async function saveNilaiKuConfigInFirestore(params: {
     calculationMode: safeMode,
     formativeWeight: safeFw,
     summativeWeight: safeSw,
+    kkm: safeKkm,
     updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
   };
