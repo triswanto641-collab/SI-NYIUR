@@ -4,7 +4,6 @@ import {
   GraduationCap,
   Mail,
   Megaphone,
-  Sparkles,
   Target,
   Users,
   X,
@@ -125,8 +124,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
         >
           <div className="flex items-start justify-between gap-3 sm:items-center">
             <div className="flex min-w-0 items-start gap-3 sm:items-center">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[linear-gradient(135deg,#059669_0%,#0D9488_55%,#0284C7_100%)] text-white shadow-xs">
-                <Sparkles className="h-5 w-5" />
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[linear-gradient(135deg,#F59E0B_0%,#EA580C_100%)] text-white shadow-[0_0_16px_rgba(245,158,11,0.45)] ring-2 ring-amber-200/80">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="h-6 w-6"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12 1.75V3.5M4.75 4.75L6 6M19.25 4.75L18 6M2.25 11.5H4M20 11.5H21.75"
+                    stroke="#FEF08A"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M8.5 14.5C7.4 13.55 6.75 12.15 6.75 10.6C6.75 7.7 9.1 5.35 12 5.35C14.9 5.35 17.25 7.7 17.25 10.6C17.25 12.15 16.6 13.55 15.5 14.5C14.85 15.08 14.5 15.82 14.5 16.65V17.25H9.5V16.65C9.5 15.82 9.15 15.08 8.5 14.5Z"
+                    fill="#FEF9C3"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M10.4 10.8L11.4 12.2L12.6 10.4L13.6 12.2"
+                    stroke="#D97706"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M9.75 19.25H14.25M10.5 21.25H13.5"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                  />
+                </svg>
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-medium leading-snug text-slate-800 sm:text-[15px]">
@@ -134,7 +165,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <span className="font-extrabold text-navy-900">
                     {welcomeUserName?.trim() || 'Bapak/Ibu Guru'}
                   </span>
-                  ! Mari menginspirasi hari ini
+                  ! Mari menginspirasi hari ini.
                 </p>
               </div>
             </div>
