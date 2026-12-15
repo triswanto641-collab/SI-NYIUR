@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 1. **Identity & Verification Gate**: Every read and write operation requires an authenticated user with `request.auth.token.email_verified == true`.
-2. **PII Isolation (`users/{userId}`)**: A user profile contains PII (`email`). Only the owning user (`request.auth.uid == userId`) or a verified admin (`triswanto641@admin.sd.belajar.id` with `email_verified == true` or an entry in `/admins/{uid}`) may read the profile. Non-admin users cannot list other users' profiles or self-assign `role: 'admin'`.
+2. **PII Isolation (`users/{userId}`)**: A user profile contains PII (`email`). Only the owning user (`request.auth.uid == userId`) or a verified admin (`triswanto641@admin.sd.belajar.id` / `sdnnyiurmelambai@gmail.com` with `email_verified == true` or an entry in `/admins/{uid}`) may read the profile. Non-admin users cannot list other users' profiles or self-assign `role: 'admin'`.
 3. **Immutable Ownership & Timestamps**: `createdAt` and `createdBy` (and `uid` on user profiles) are immutable after creation and must equal `request.time` and `request.auth.uid` respectively on `create`. All `updatedAt` fields must equal `request.time`.
 4. **Shared School Scope & Strict Schema**: All shared school documents (`school_settings`, `homeroom_teachers`, `students`, `attendance`, `holidays`) must carry `schoolId == 'sd_utama'`, `updatedBy == request.auth.uid`, valid enum values (`className` in the 11 allowed classes, `status` in `['H', 'S', 'I', 'A']`, `semester` in `['Ganjil', 'Genap']`), and strict string length bounds.
 5. **Relational Integrity on Attendance**: An `attendance` record cannot be created or updated unless the referenced `studentId` exists in `/students/{studentId}` (`exists()`), preventing orphaned attendance records.

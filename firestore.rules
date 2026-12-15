@@ -36,7 +36,10 @@ service cloud.firestore {
       return isVerified()
         && ('email' in request.auth.token)
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'triswanto641@admin.sd.belajar.id';
+        && request.auth.token.email.lower() in [
+          'triswanto641@admin.sd.belajar.id',
+          'sdnnyiurmelambai@gmail.com'
+        ];
     }
 
     function isAdmin() {
@@ -1271,7 +1274,15 @@ service cloud.firestore {
       allow delete: if isValidId(userId)
         && isAdmin()
         && userId != request.auth.uid
-        && (resource == null || !('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
+        && (
+          resource == null
+          || !('email' in existing())
+          || !(existing().email is string)
+          || !(existing().email.lower() in [
+            'triswanto641@admin.sd.belajar.id',
+            'sdnnyiurmelambai@gmail.com'
+          ])
+        );
     }
 
     // 2. Explicit Admins
@@ -1290,7 +1301,15 @@ service cloud.firestore {
       allow delete: if isValidId(userId)
         && isAdmin()
         && userId != request.auth.uid
-        && (resource == null || !('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'triswanto641@admin.sd.belajar.id');
+        && (
+          resource == null
+          || !('email' in existing())
+          || !(existing().email is string)
+          || !(existing().email.lower() in [
+            'triswanto641@admin.sd.belajar.id',
+            'sdnnyiurmelambai@gmail.com'
+          ])
+        );
     }
 
     // 3. Shared School Settings (Admin-Only Write, Signed-In Read)

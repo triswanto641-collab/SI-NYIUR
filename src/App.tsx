@@ -150,7 +150,6 @@ import {
   onSupabasePermissionDenied,
 } from './services/supabaseBackup';
 import {
-  ADMIN_EMAIL,
   APP_LOGO_URL,
   buildAvailableClassList,
   CLASS_LIST,
@@ -160,6 +159,7 @@ import {
   DEFAULT_SCHOOL_SETTINGS,
   DOCUMENTATION_CATEGORIES,
   getLocalDateISO,
+  isBootstrappedAdminEmail,
   LETTER_TYPES,
   LIBRARY_CONDITION_OPTIONS,
   normalizeClassLabel,
@@ -532,7 +532,7 @@ export default function App() {
       const verifyAndBootUser = async () => {
         setAuthVerificationLoading(true);
         const emailLower = (user.email || '').trim().toLowerCase();
-        const isBootAdmin = Boolean(emailLower === ADMIN_EMAIL && user.emailVerified);
+        const isBootAdmin = Boolean(isBootstrappedAdminEmail(emailLower) && user.emailVerified);
 
         if (!user.emailVerified || !emailLower) {
           justLoggedInRef.current = false;
@@ -2501,8 +2501,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
     const isBootAdmin = Boolean(
-      firebaseUser.emailVerified &&
-        (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
+      firebaseUser.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
     );
     const hasAdminRole = isBootAdmin || userProfile?.role === 'admin';
     const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
@@ -2631,8 +2630,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !firebaseUser || !visitedTabs.has('settings')) return;
     const isBootAdmin = Boolean(
-      firebaseUser.emailVerified &&
-        (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
+      firebaseUser.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
     );
     const hasAdminRole = isBootAdmin || userProfile?.role === 'admin';
     if (!hasAdminRole) return;
@@ -2768,10 +2766,7 @@ export default function App() {
 
   const isAdminUser =
     userProfile?.role === 'admin' ||
-    Boolean(
-      firebaseUser?.emailVerified &&
-        (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
-    );
+    Boolean(firebaseUser?.emailVerified && isBootstrappedAdminEmail(firebaseUser.email));
 
   const currentSpecialRole = useMemo<StaffSpecialRole>(() => {
     if (!firebaseUser || isAdminUser) return 'none';
@@ -3221,8 +3216,7 @@ export default function App() {
 
   const uid = firebaseUser.uid;
   const isBootstrappedAdmin = Boolean(
-    firebaseUser.emailVerified &&
-      (firebaseUser.email || '').trim().toLowerCase() === ADMIN_EMAIL
+    firebaseUser.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
   );
   const isAdmin = isAdminUser;
   const userRoleLabel = isAdmin

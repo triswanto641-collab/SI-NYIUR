@@ -43,6 +43,17 @@ export const STATUS_META: Record<
 
 export const SCHOOL_ID = 'sd_utama';
 export const ADMIN_EMAIL = 'triswanto641@admin.sd.belajar.id';
+export const OFFICIAL_SCHOOL_ADMIN_EMAIL = 'sdnnyiurmelambai@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS = [
+  ADMIN_EMAIL,
+  OFFICIAL_SCHOOL_ADMIN_EMAIL,
+] as const;
+
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return false;
+  return (BOOTSTRAPPED_ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
 export const SCHOOL_LOGO_URL = '/assets/aistudio/logo_baru_sd_2_e4a73bd9.png';
 export const LOGIN_SCHOOL_LOGO_URL = '/assets/aistudio/LOGO_SEKOLAH_VERSI_3_730b6b19.png';
 export const TUT_WURI_LOGO_URL = '/assets/aistudio/Logo-Tut-Wuri-Handayani-PNG-Warna_89d0e38f.png';

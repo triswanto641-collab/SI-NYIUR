@@ -25,7 +25,6 @@ import {
   type ResilientWriteBatch,
 } from './resilientFirestore';
 import {
-  ADMIN_EMAIL,
   buildPromotionRecordId,
   CLASS_LIST,
   classToSlug,
@@ -33,6 +32,7 @@ import {
   DOCUMENTATION_CATEGORIES,
   generateSafeId,
   getLocalDateISO,
+  isBootstrappedAdminEmail,
   LETTER_TYPES,
   LIBRARY_BOOK_CATEGORIES,
   LIBRARY_CONDITION_OPTIONS,
@@ -208,7 +208,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   const userRef = doc(db, 'users', user.uid);
   const email = clampStr(user.email, 200) || 'pengguna@sekolah.id';
   const displayName = clampStr(user.displayName, 120) || email.split('@')[0] || 'Pengguna';
-  const isBootAdmin = email.toLowerCase() === ADMIN_EMAIL && user.emailVerified;
+  const isBootAdmin = isBootstrappedAdminEmail(email) && user.emailVerified;
 
   try {
     const snap = await resilientGetDoc(userRef);
@@ -244,7 +244,9 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const existing = snap.data();
     const lastLoginMs =
       typeof existing.lastLoginAt?.toMillis === 'function' ? existing.lastLoginAt.toMillis() : 0;
+    const needsRoleUpgrade = isBootAdmin && existing.role !== 'admin';
     const shouldRefreshProfile =
+      needsRoleUpgrade ||
       existing.displayName !== displayName ||
       lastLoginMs === 0 ||
       Date.now() - lastLoginMs > 12 * 60 * 60 * 1000;
@@ -252,6 +254,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     if (shouldRefreshProfile) {
       await resilientUpdateDoc(userRef, {
         displayName,
+        ...(needsRoleUpgrade ? { role: 'admin' } : {}),
         lastLoginAt: serverTimestamp(),
       });
     }
@@ -2897,7 +2900,7 @@ export async function deleteSignedInUserInFirestore(params: {
   if (!safeUid) {
     throw new Error('ID akun pengguna tidak valid.');
   }
-  if (emailLower === ADMIN_EMAIL) {
+  if (isBootstrappedAdminEmail(emailLower)) {
     throw new Error('Akun Admin Utama tidak dapat dihapus.');
   }
 
@@ -5516,8 +5519,8 @@ export async function saveDeveloperProfileInFirestore(params: {
 }): Promise<void> {
   const currentUser = auth.currentUser;
   const callerEmail = (currentUser?.email || '').trim().toLowerCase();
-  if (!currentUser?.emailVerified || callerEmail !== ADMIN_EMAIL) {
-    throw new Error('Hanya akun inisiator yang diizinkan mengubah profil inisiator.');
+  if (!currentUser?.emailVerified || !isBootstrappedAdminEmail(callerEmail)) {
+    throw new Error('Hanya akun inisiator atau akun resmi sekolah yang diizinkan mengubah profil inisiator.');
   }
   const effectiveUid = currentUser.uid || params.uid;
   const ref = doc(db, 'developer_profile', 'main');

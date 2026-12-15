@@ -48,11 +48,11 @@ import {
   syncLocalCacheToSupabaseNow,
 } from '../services/supabaseBackup';
 import {
-  ADMIN_EMAIL,
   CLASS_LIST,
   CLOUDFLARE_DASHBOARD_URL,
   detectSpecialRoleFromText,
   getLocalDateISO,
+  isBootstrappedAdminEmail,
   normalizeClassLabel,
   resolveAccountSpecialRole,
   SI_NYIUR_WEB_URL,
@@ -804,7 +804,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleToggleSignedInUserRole = async (target: UserProfile) => {
     if (!isBootstrappedAdmin) return;
-    if (target.uid === uid) {
+    if (target.uid === uid || isBootstrappedAdminEmail(target.email)) {
       showToast('Akun Admin Utama tidak dapat diturunkan perannya sendiri.', 'info');
       return;
     }
@@ -831,7 +831,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleDeleteSignedInUser = (target: UserProfile) => {
     if (!isAdmin) return;
-    if (target.uid === uid || target.email.trim().toLowerCase() === ADMIN_EMAIL) {
+    if (target.uid === uid || isBootstrappedAdminEmail(target.email)) {
       showToast('Akun Anda sendiri atau Admin Utama tidak dapat dihapus.', 'info');
       return;
     }
@@ -1659,8 +1659,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <tbody className="divide-y divide-slate-100">
                           {registeredUsers.map((u, idx) => {
                             const isSelf = u.uid === uid;
-                            const isPrimaryAdmin =
-                              u.email.trim().toLowerCase() === ADMIN_EMAIL;
+                            const isPrimaryAdmin = isBootstrappedAdminEmail(u.email);
                             const isProtected = isSelf || isPrimaryAdmin;
                             return (
                               <tr key={u.uid} className="hover:bg-slate-50/70">
