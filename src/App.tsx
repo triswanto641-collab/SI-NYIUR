@@ -324,6 +324,22 @@ export default function App() {
       return next;
     });
   }, [activeTab]);
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      authVerificationLoading ||
+      !firebaseUser ||
+      activeTab !== 'home' ||
+      welcomeBannerDismissed
+    ) {
+      return;
+    }
+    const timerId = window.setTimeout(() => {
+      setWelcomeBannerDismissed(true);
+    }, 5000);
+    return () => window.clearTimeout(timerId);
+  }, [authReady, authVerificationLoading, firebaseUser, activeTab, welcomeBannerDismissed]);
   const [dataMasterOpen, setDataMasterOpen] = useState(false);
   const [administrasiSekolahOpen, setAdministrasiSekolahOpen] = useState(false);
   const [administrasiKelasOpen, setAdministrasiKelasOpen] = useState(false);
