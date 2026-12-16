@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Inbox,
   Loader2,
+  Lock,
   Mail,
   Pencil,
   Plus,
@@ -70,6 +71,7 @@ interface AdministrasiSuratViewProps {
   settings: SchoolSettings;
   userEmail?: string;
   archivedByName: string;
+  isAdmin: boolean;
   uid: string;
 }
 
@@ -188,10 +190,11 @@ async function prepareEmbeddedAttachment(file: File): Promise<{
 
 const LetterAttachmentCell: React.FC<{
   letter: SchoolLetter;
+  canEdit: boolean;
   onView: () => void;
   onDownload: () => void;
   onAttachFile: () => void;
-}> = ({ letter, onView, onDownload, onAttachFile }) => {
+}> = ({ letter, canEdit, onView, onDownload, onAttachFile }) => {
   const isImage = isImageLetterAttachment(letter);
   const isPdf = isPdfLetterAttachment(letter);
   const [pdfThumb, setPdfThumb] = useState<string>('');
@@ -231,14 +234,16 @@ const LetterAttachmentCell: React.FC<{
           </p>
         )}
         <div className="no-print flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onAttachFile}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
-          >
-            <Upload className="h-3 w-3 shrink-0" />
-            <span>Lampirkan</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={onAttachFile}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+            >
+              <Upload className="h-3 w-3 shrink-0" />
+              <span>Lampirkan</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onView}
@@ -323,6 +328,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   letters,
   settings,
   archivedByName,
+  isAdmin,
   uid,
 }) => {
   const { showToast } = useToast();
@@ -588,6 +594,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   };
 
   const openAddModal = (defaultType: LetterType = 'Surat Masuk') => {
+    if (!isAdmin) return;
     extractReqIdRef.current++;
     const today = getLocalDateISO();
     setEditingLetter(null);
@@ -608,6 +615,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   };
 
   const openEditModal = (letter: SchoolLetter) => {
+    if (!isAdmin) return;
     extractReqIdRef.current++;
     setEditingLetter(letter);
     setExtractingFile(false);
@@ -704,6 +712,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
 
     if (!selectedFile && !editingLetter) {
       if (!formSubject.trim()) {
@@ -817,6 +826,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   };
 
   const handleDeleteLetter = (letter: SchoolLetter) => {
+    if (!isAdmin) return;
     setConfirmState({
       open: true,
       title: 'Hapus Arsip Surat',
@@ -1014,17 +1024,28 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
               <span>Cetak Agenda (F4)</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => openAddModal(typeFilter === 'ALL' ? 'Surat Masuk' : typeFilter)}
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-4 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Arsipkan Surat Baru</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => openAddModal(typeFilter === 'ALL' ? 'Surat Masuk' : typeFilter)}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-4 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Arsipkan Surat Baru</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {!isAdmin && (
+        <div className="no-print flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50/75 px-4 py-3 text-xs text-teal-950">
+          <Lock className="h-4 w-4 shrink-0 text-teal-700" />
+          <span>
+            <strong>Mode Lihat Saja:</strong> Data dan arsip surat hanya dapat ditambahkan, diedit, atau dihapus oleh <strong>Admin Sekolah</strong>. Anda tetap dapat melihat pratinjau, mengunduh berkas, mengekspor Excel, dan mencetak agenda surat.
+          </span>
+        </div>
+      )}
 
       {/* Stats & Filter Bar */}
       <div className="no-print space-y-4">
@@ -1176,16 +1197,18 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
               Tambahkan Surat Masuk, Surat Keluar, atau Surat Lainnya. Cukup lampirkan file surat dan data lainnya otomatis terisi dan tersimpan di aplikasi.
             </p>
-            <div className="no-print mt-5 flex flex-wrap justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => openAddModal('Surat Masuk')}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Arsipkan Surat Pertama</span>
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="no-print mt-5 flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => openAddModal('Surat Masuk')}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Arsipkan Surat Pertama</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="print-table-wrap overflow-x-auto rounded-lg border border-slate-200">
@@ -1254,6 +1277,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                         <td className="px-3 py-3">
                           <LetterAttachmentCell
                             letter={letter}
+                            canEdit={isAdmin}
                             onView={() => setViewingLetter(letter)}
                             onDownload={() => handleDownloadAttachedOrPdf(letter)}
                             onAttachFile={() => openEditModal(letter)}
@@ -1269,22 +1293,26 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                             >
                               <Eye className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(letter)}
-                              title="Edit Arsip Surat"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-navy-900"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteLetter(letter)}
-                              title="Hapus Arsip Surat"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 transition-colors hover:bg-rose-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(letter)}
+                                  title="Edit Arsip Surat"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-navy-900"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteLetter(letter)}
+                                  title="Hapus Arsip Surat"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 transition-colors hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1312,7 +1340,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       </div>
 
       {/* Modal Tambah / Edit Arsip Surat */}
-      {modalOpen && (
+      {modalOpen && isAdmin && (
         <div
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
@@ -1796,18 +1824,20 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
                         Arsip ini baru menyimpan keterangan surat. Silakan unggah/lampirkan file surat (PDF, foto/scan surat, Word, atau Excel) agar isi surat tampil langsung di sini.
                       </p>
                       <div className="mt-4 flex flex-wrap justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const target = viewingLetter;
-                            setViewingLetter(null);
-                            openEditModal(target);
-                          }}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white hover:bg-navy-800"
-                        >
-                          <Upload className="h-3.5 w-3.5" />
-                          <span>Lampirkan File Surat</span>
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = viewingLetter;
+                              setViewingLetter(null);
+                              openEditModal(target);
+                            }}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white hover:bg-navy-800"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>Lampirkan File Surat</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setViewMode('archive_sheet')}

@@ -35,10 +35,7 @@ import {
   type SeniBranch,
   type Student,
 } from '../types';
-import {
-  exportRaporBatchPdfA4,
-  exportRaporStudentPdfA4,
-} from '../utils/raporPdf';
+import { exportRaporBatchPdfA4 } from '../utils/raporPdf';
 import { KokurikulerSection } from './raporku/KokurikulerSection';
 import { RaporInputNilaiTab } from './raporku/RaporInputNilaiTab';
 import { RaporKelengkapanTab } from './raporku/RaporKelengkapanTab';
@@ -46,7 +43,6 @@ import { RaporRekapNilaiTab } from './raporku/RaporRekapNilaiTab';
 import { RaporSavedGradesTab } from './raporku/RaporSavedGradesTab';
 import {
   RaporBatchPreview,
-  RaporSheetPreview,
   type RaporBatchItemData,
   type RaporBatchScope,
 } from './raporku/RaporSheetPreview';
@@ -147,12 +143,10 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   const [subTab, setSubTab] = useState<RaporSubTab>('tp-kkm');
   const [semester, setSemester] = useState<'Ganjil' | 'Genap'>(settings.semester || 'Ganjil');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
-  const [previewStudentId, setPreviewStudentId] = useState<string | null>(null);
   const [previewBatchMode, setPreviewBatchMode] = useState(false);
   const [batchScope, setBatchScope] = useState<RaporBatchScope>('completed');
   const [issueCity, setIssueCity] = useState<string>(settings.city || 'Jakarta');
   const [issueDateIso, setIssueDateIso] = useState<string>(getLocalDateISO());
-  const [downloadingStudentId, setDownloadingStudentId] = useState<string | null>(null);
   const [downloadingBatchPdf, setDownloadingBatchPdf] = useState(false);
 
   useEffect(() => {
@@ -179,9 +173,8 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     [allStudents, effectiveClass]
   );
 
-  // Close student print preview if class or semester switches away
+  // Close batch print preview if class or semester switches away
   useEffect(() => {
-    setPreviewStudentId(null);
     setPreviewBatchMode(false);
   }, [effectiveClass, semester, academicYear]);
 
@@ -355,10 +348,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   );
 
   const activeTeacher = teachersByClass[effectiveClass];
-  const previewStudent = useMemo(
-    () => classStudents.find((s) => s.id === previewStudentId) || null,
-    [classStudents, previewStudentId]
-  );
 
   const completedStudents = useMemo(
     () =>
@@ -381,32 +370,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     if (batchScope === 'with-grades') return studentsWithGrades;
     return classStudents;
   }, [batchScope, completedStudents, studentsWithGrades, classStudents]);
-
-  const buildBatchItem = (stu: Student): RaporBatchItemData => {
-    const stuGrades = gradesByStudentForClass[stu.id] || [];
-    const stuSup = supplementByStudentForClass[stu.id];
-    const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
-    const academicRankLabel = classRankings[stu.id]?.label || '';
-    return {
-      student: stu,
-      grades: stuGrades,
-      kokurikulerRecord: stuKokurikuler,
-      extracurriculars: stuSup?.extracurriculars || [],
-      sick: stuSup?.sick ?? 0,
-      permission: stuSup?.permission ?? 0,
-      absent: stuSup?.absent ?? 0,
-      homeroomNote: stuSup?.homeroomNote || '',
-      heightCm: stuSup?.heightCm || '',
-      weightKg: stuSup?.weightKg || '',
-      healthHearing: stuSup?.healthHearing || '',
-      healthVision: stuSup?.healthVision || '',
-      healthDental: stuSup?.healthDental || '',
-      achievementAcademic: stuSup?.achievementAcademic || '',
-      achievementSports: stuSup?.achievementSports || '',
-      achievementArts: stuSup?.achievementArts || '',
-      academicRankLabel,
-    };
-  };
 
   const batchItems = useMemo(
     () =>
@@ -444,44 +407,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     ]
   );
 
-  const handleQuickDownloadPdf = async (stu: Student) => {
-    setDownloadingStudentId(stu.id);
-    try {
-      const item = buildBatchItem(stu);
-      const filename = await exportRaporStudentPdfA4({
-        student: item.student,
-        className: effectiveClass,
-        fase: activeFase,
-        academicYear,
-        semester,
-        grades: item.grades,
-        kokurikulerRecord: item.kokurikulerRecord,
-        extracurriculars: item.extracurriculars,
-        sick: item.sick,
-        permission: item.permission,
-        absent: item.absent,
-        homeroomNote: item.homeroomNote,
-        heightCm: item.heightCm,
-        weightKg: item.weightKg,
-        healthHearing: item.healthHearing,
-        healthVision: item.healthVision,
-        healthDental: item.healthDental,
-        achievementAcademic: item.achievementAcademic?.trim() || item.academicRankLabel || '',
-        achievementSports: item.achievementSports,
-        achievementArts: item.achievementArts,
-        settings,
-        teacher: activeTeacher,
-        issueCity,
-        issueDateDisplay: formatIndonesianDate(issueDateIso),
-      });
-      showToast(`PDF Rapor ${stu.name} diunduh: ${filename}`, 'success');
-    } catch (err) {
-      console.error('Quick export PDF Rapor error:', err);
-      showToast('Gagal membuat file PDF Rapor. Silakan coba lagi.', 'error');
-    } finally {
-      setDownloadingStudentId(null);
-    }
-  };
 
   const handleQuickDownloadBatchPdf = async () => {
     if (batchItems.length === 0) {
@@ -538,7 +463,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       showToast('Belum ada rapor siswa pada cakupan yang dipilih.', 'info');
       return;
     }
-    setPreviewStudentId(null);
     setPreviewBatchMode(true);
   };
 
@@ -596,7 +520,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                   onClick={() => {
                     setSubTab(id);
                     if (id !== 'cetak-rapor') {
-                      setPreviewStudentId(null);
                       setPreviewBatchMode(false);
                     }
                   }}
@@ -708,44 +631,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
 
       {/* Sub-Menu 6: Cetak Rapor / Simpan PDF */}
       {subTab === 'cetak-rapor' &&
-        (previewStudent ? (
-          <RaporSheetPreview
-            student={previewStudent}
-            className={effectiveClass}
-            fase={activeFase}
-            academicYear={academicYear}
-            semester={semester}
-            grades={gradesByStudentForClass[previewStudent.id] || []}
-            kokurikulerRecord={kokurikulerByStudentForClass[previewStudent.id]}
-            extracurriculars={
-              supplementByStudentForClass[previewStudent.id]?.extracurriculars || []
-            }
-            sick={supplementByStudentForClass[previewStudent.id]?.sick ?? 0}
-            permission={supplementByStudentForClass[previewStudent.id]?.permission ?? 0}
-            absent={supplementByStudentForClass[previewStudent.id]?.absent ?? 0}
-            homeroomNote={
-              supplementByStudentForClass[previewStudent.id]?.homeroomNote || ''
-            }
-            heightCm={supplementByStudentForClass[previewStudent.id]?.heightCm || ''}
-            weightKg={supplementByStudentForClass[previewStudent.id]?.weightKg || ''}
-            healthHearing={supplementByStudentForClass[previewStudent.id]?.healthHearing || ''}
-            healthVision={supplementByStudentForClass[previewStudent.id]?.healthVision || ''}
-            healthDental={supplementByStudentForClass[previewStudent.id]?.healthDental || ''}
-            achievementAcademic={
-              supplementByStudentForClass[previewStudent.id]?.achievementAcademic || ''
-            }
-            achievementSports={
-              supplementByStudentForClass[previewStudent.id]?.achievementSports || ''
-            }
-            achievementArts={supplementByStudentForClass[previewStudent.id]?.achievementArts || ''}
-            academicRankLabel={classRankings[previewStudent.id]?.label || ''}
-            settings={settings}
-            teacher={activeTeacher}
-            issueCity={issueCity}
-            issueDateIso={issueDateIso}
-            onBack={() => setPreviewStudentId(null)}
-          />
-        ) : previewBatchMode ? (
+        (previewBatchMode ? (
           <RaporBatchPreview
             items={batchItems}
             className={effectiveClass}
@@ -775,7 +661,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                   Cetak Rapor / Simpan PDF (Format A4 Portrait)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Pilih siswa untuk melihat pratinjau format e-Rapor Kurikulum Merdeka, mencetak langsung, atau mengunduh dokumen PDF satuan maupun gabungan sekaligus.
+                  Atur tempat dan tanggal penetapan rapor, lalu gunakan Pratinjau Semua atau Simpan Semua PDF untuk mencetak maupun mengunduh dokumen e-Rapor Kurikulum Merdeka secara gabungan.
                 </p>
               </div>
 
@@ -941,7 +827,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[920px] border-collapse text-sm">
+                  <table className="w-full min-w-[760px] border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                         <th className="w-12 px-4 py-3 text-center">No</th>
@@ -950,7 +836,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                         <th className="w-32 px-4 py-3 text-center">Mapel Dinilai</th>
                         <th className="w-32 px-4 py-3 text-center">Kokurikuler</th>
                         <th className="w-36 px-4 py-3 text-center">Kelengkapan Rapor</th>
-                        <th className="w-72 px-4 py-3 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -960,7 +845,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                         const stuSup = supplementByStudentForClass[stu.id];
                         const hasSup = Boolean(stuSup);
                         const hasNote = Boolean(stuSup?.homeroomNote?.trim());
-                        const isDownloading = downloadingStudentId === stu.id;
 
                         return (
                           <tr key={stu.id} className="hover:bg-slate-50/70">
@@ -1018,28 +902,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
                                   ? 'Tersimpan'
                                   : 'Belum Diisi'}
                               </span>
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewStudentId(stu.id)}
-                                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>Pratinjau / Cetak Rapor (PDF)</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isDownloading}
-                                  onClick={() => handleQuickDownloadPdf(stu)}
-                                  title={`Unduh langsung PDF Rapor ${stu.name}`}
-                                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-60"
-                                >
-                                  <FileDown className="h-3.5 w-3.5" />
-                                  <span>{isDownloading ? '...' : 'PDF'}</span>
-                                </button>
-                              </div>
                             </td>
                           </tr>
                         );

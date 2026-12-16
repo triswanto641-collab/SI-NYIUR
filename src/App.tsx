@@ -2517,16 +2517,28 @@ export default function App() {
     };
   }, [authReady, firebaseUser, visitedTabs]);
 
-  // Subscribe to Teacher Accounts & Special Staff Roles (All Admins see full list)
+  const userEmailLowerForRoles = (firebaseUser?.email || '').trim().toLowerCase();
+  const hasPrincipalStaffRole = Boolean(
+    userEmailLowerForRoles &&
+      staffRoles.some(
+        (r) =>
+          r.email.trim().toLowerCase() === userEmailLowerForRoles &&
+          r.isActive &&
+          r.roleType === 'kepala_sekolah'
+      )
+  );
+
+  // Subscribe to Teacher Accounts & Special Staff Roles (Admin & Kepala Sekolah see full list)
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
     const isBootAdmin = Boolean(
       firebaseUser.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
     );
-    const hasAdminRole = isBootAdmin || userProfile?.role === 'admin';
+    const hasAdminOrPrincipalRole =
+      isBootAdmin || userProfile?.role === 'admin' || hasPrincipalStaffRole;
     const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
 
-    const accountsQuery = hasAdminRole
+    const accountsQuery = hasAdminOrPrincipalRole
       ? query(collection(db, 'teacher_accounts'), where('schoolId', '==', SCHOOL_ID), limit(500))
       : query(collection(db, 'teacher_accounts'), where('email', '==', userEmailLower), limit(20));
 
@@ -2534,9 +2546,9 @@ export default function App() {
       ? subscribeFirestoreQuery({
           collectionName: 'teacher_accounts',
           q: accountsQuery,
-          schoolId: hasAdminRole ? SCHOOL_ID : null,
-          limitCount: hasAdminRole ? 500 : 20,
-          filterFn: hasAdminRole
+          schoolId: hasAdminOrPrincipalRole ? SCHOOL_ID : null,
+          limitCount: hasAdminOrPrincipalRole ? 500 : 20,
+          filterFn: hasAdminOrPrincipalRole
             ? undefined
             : (d) => String(d.email || '').trim().toLowerCase() === userEmailLower,
           onNext: (snap) => {
@@ -2571,7 +2583,7 @@ export default function App() {
       : () => {};
 
     const unsubStaffRoles = userEmailLower
-      ? hasAdminRole
+      ? hasAdminOrPrincipalRole
         ? subscribeFirestoreQuery({
             collectionName: 'staff_roles',
             q: query(collection(db, 'staff_roles'), where('schoolId', '==', SCHOOL_ID), limit(200)),
@@ -2644,7 +2656,7 @@ export default function App() {
       unsubTeacherAccounts();
       unsubStaffRoles();
     };
-  }, [authReady, firebaseUser, userProfile?.role]);
+  }, [authReady, firebaseUser, userProfile?.role, hasPrincipalStaffRole]);
 
   // Tab-Scoped Listener: Registered Google Users (Admin in Settings tab only)
   useEffect(() => {
@@ -3003,7 +3015,8 @@ export default function App() {
 
   const isAbsensiTabCurrent =
     activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
-  const isTeacherClassLockedTab = isAbsensiTabCurrent || activeTab === 'raporku';
+  const isTeacherClassLockedTab =
+    isAbsensiTabCurrent || activeTab === 'raporku' || activeTab === 'schedules';
 
   useEffect(() => {
     if (!isAdminUser && teacherRestrictedClass && isTeacherClassLockedTab) {
@@ -3027,11 +3040,17 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    if (!isAdminUser && teacherRestrictedClass && activeTab === 'sarpras') {
+      if (activeSarprasRoom !== teacherRestrictedClass) {
+        setActiveSarprasRoom(teacherRestrictedClass);
+      }
+      return;
+    }
     const validRooms = [...availableClasses, ...SARPRAS_SPECIAL_ROOMS];
     if (validRooms.length > 0 && !validRooms.includes(activeSarprasRoom)) {
       setActiveSarprasRoom(validRooms[0]);
     }
-  }, [availableClasses, activeSarprasRoom]);
+  }, [isAdminUser, teacherRestrictedClass, activeTab, availableClasses, activeSarprasRoom]);
 
   // Sinkronisasi Wali Kelas otomatis dari Data PTK (Rombel Tugas), dengan fallback data homeroom_teachers lama
   const syncedTeachersByClass = useMemo<Partial<Record<ClassName, HomeroomTeacher>>>(() => {
@@ -4385,6 +4404,7 @@ export default function App() {
                 hasExistingAppConfig={hasExistingAppConfig}
                 customMenus={customMenus}
                 isAdmin={isAdmin}
+                isPrincipal={isPrincipalUser}
                 isBootstrappedAdmin={isBootstrappedAdmin}
                 teachersByClass={syncedTeachersByClass}
                 availableClasses={availableClasses}
@@ -4471,6 +4491,8 @@ export default function App() {
                 teachersList={teachersList}
                 activeClass={activeClass}
                 onClassChange={setActiveClass}
+                teacherRestrictedClass={teacherRestrictedClass}
+                isAdmin={isAdmin}
                 uid={uid}
               />
             )}
@@ -4483,6 +4505,8 @@ export default function App() {
                 teachersByClass={syncedTeachersByClass}
                 activeRoom={activeSarprasRoom}
                 onRoomChange={setActiveSarprasRoom}
+                teacherRestrictedClass={teacherRestrictedClass}
+                isAdmin={isAdmin}
                 uid={uid}
               />
             )}
@@ -4493,6 +4517,7 @@ export default function App() {
                 settings={settings}
                 userEmail={firebaseUser.email || ''}
                 archivedByName={userProfile?.displayName || firebaseUser.displayName || 'Guru / Admin'}
+                isAdmin={isAdmin}
                 uid={uid}
               />
             )}
@@ -4502,6 +4527,7 @@ export default function App() {
                 documentations={schoolDocumentations}
                 settings={settings}
                 archivedByName={userProfile?.displayName || firebaseUser.displayName || 'Guru / Admin'}
+                isAdmin={isAdmin}
                 uid={uid}
               />
             )}

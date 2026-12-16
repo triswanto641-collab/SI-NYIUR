@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Search,
@@ -52,6 +53,7 @@ interface DocumentationArchiveViewProps {
   documentations: SchoolDocumentation[];
   settings: SchoolSettings;
   archivedByName: string;
+  isAdmin: boolean;
   uid: string;
 }
 
@@ -93,6 +95,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   documentations,
   settings,
   archivedByName,
+  isAdmin,
   uid,
 }) => {
   const { showToast } = useToast();
@@ -100,6 +103,12 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   // Primary View Switcher: Arsip (Galeri & Tabel) vs Form Unggah
   const [activeView, setActiveView] = useState<'archive' | 'upload'>('archive');
   const [displayMode, setDisplayMode] = useState<'gallery' | 'table'>('table');
+
+  useEffect(() => {
+    if (!isAdmin && activeView !== 'archive') {
+      setActiveView('archive');
+    }
+  }, [isAdmin, activeView]);
 
   // Clean, Storage/Firestore-ready Form State
   const [formState, setFormState] = useState<DocumentationFormState>(createInitialFormState);
@@ -255,7 +264,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   }, [lightboxIndex, detailPhotosLength]);
 
   const handleFilesSelected = async (incomingFiles: FileList | File[] | null) => {
-    if (!incomingFiles || incomingFiles.length === 0) return;
+    if (!isAdmin || !incomingFiles || incomingFiles.length === 0) return;
     setCompressingFiles(true);
     setCompressProgressText(`Memproses ${incomingFiles.length} file...`);
     try {
@@ -310,7 +319,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (!isAdmin || saving) return;
 
     if (compressingFiles) {
       showToast('Tunggu sebentar hingga proses kompresi foto selesai.', 'info');
@@ -366,6 +375,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   };
 
   const handleOpenEdit = (item: SchoolDocumentation) => {
+    if (!isAdmin) return;
     setEditingDoc(item);
     setEditTitle(item.title);
     setEditDate(item.activityDate || getLocalDateISO());
@@ -375,7 +385,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDoc || savingEdit) return;
+    if (!isAdmin || !editingDoc || savingEdit) return;
     const cleanTitle = editTitle.trim();
     if (!cleanTitle) {
       showToast('Judul kegiatan wajib diisi.', 'error');
@@ -501,6 +511,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   };
 
   const handleConfirmDelete = (item: SchoolDocumentation) => {
+    if (!isAdmin) return;
     setConfirmState({
       open: true,
       title: 'Hapus Arsip Dokumentasi?',
@@ -544,7 +555,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
   };
 
   const handleConfirmDeleteSingleFile = (file: DocumentationFileItem) => {
-    if (!detailDoc || deletingFileId) return;
+    if (!isAdmin || !detailDoc || deletingFileId) return;
     const activeDoc = detailDoc;
     const isLastFile = detailFiles.length <= 1;
     const isPhoto = file.fileKind === 'image';
@@ -677,20 +688,22 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                 <LayoutGrid className="h-3.5 w-3.5" />
                 <span>Galeri &amp; Tabel Arsip</span>
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeView === 'upload'}
-                onClick={() => setActiveView('upload')}
-                className={`inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-semibold transition-colors ${
-                  activeView === 'upload'
-                    ? 'bg-white text-teal-950 shadow-sm'
-                    : 'text-teal-50 hover:bg-white/10'
-                }`}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Unggah Dokumentasi</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeView === 'upload'}
+                  onClick={() => setActiveView('upload')}
+                  className={`inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-semibold transition-colors ${
+                    activeView === 'upload'
+                      ? 'bg-white text-teal-950 shadow-sm'
+                      : 'text-teal-50 hover:bg-white/10'
+                  }`}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Unggah Dokumentasi</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -723,8 +736,17 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
         </div>
       </div>
 
+      {!isAdmin && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50/75 px-4 py-3 text-xs text-teal-950">
+          <Lock className="h-4 w-4 shrink-0 text-teal-700" />
+          <span>
+            <strong>Mode Lihat Saja:</strong> Dokumentasi kegiatan hanya dapat diunggah, diedit, atau dihapus oleh <strong>Admin Sekolah</strong>. Anda tetap dapat melihat galeri, membuka pratinjau, dan mengunduh file dokumentasi.
+          </span>
+        </div>
+      )}
+
       {/* VIEW 1: FORM UNGGAH DOKUMENTASI */}
-      {activeView === 'upload' && (
+      {activeView === 'upload' && isAdmin && (
         <form
           noValidate
           onSubmit={handleSubmitForm}
@@ -1159,14 +1181,16 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                     Reset Filter
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setActiveView('upload')}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white hover:bg-navy-800"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Unggah Dokumentasi Baru</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('upload')}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white hover:bg-navy-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Unggah Dokumentasi Baru</span>
+                  </button>
+                )}
               </div>
             </div>
           ) : displayMode === 'gallery' ? (
@@ -1259,24 +1283,28 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                             )}
                             <span>Unduh</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(item)}
-                            className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-navy-900"
-                            aria-label={`Edit ${item.title}`}
-                            title="Edit info kegiatan"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleConfirmDelete(item)}
-                            className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                            aria-label={`Hapus ${item.title}`}
-                            title="Hapus arsip"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(item)}
+                                className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-navy-900"
+                                aria-label={`Edit ${item.title}`}
+                                title="Edit info kegiatan"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmDelete(item)}
+                                className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                aria-label={`Hapus ${item.title}`}
+                                title="Hapus arsip"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1373,24 +1401,28 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                                 )}
                                 <span>Unduh</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEdit(item)}
-                                className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-navy-900"
-                                aria-label={`Edit ${item.title}`}
-                                title="Edit info kegiatan"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmDelete(item)}
-                                className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                                aria-label={`Hapus ${item.title}`}
-                                title="Hapus arsip"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              {isAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEdit(item)}
+                                    className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-navy-900"
+                                    aria-label={`Edit ${item.title}`}
+                                    title="Edit info kegiatan"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmDelete(item)}
+                                    className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                    aria-label={`Hapus ${item.title}`}
+                                    title="Hapus arsip"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1527,20 +1559,22 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={deletingFileId === photo.id}
-                                  onClick={() => handleConfirmDeleteSingleFile(photo)}
-                                  className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                                  aria-label={`Hapus permanen ${photo.fileName}`}
-                                  title="Hapus foto permanen"
-                                >
-                                  {deletingFileId === photo.id ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingFileId === photo.id}
+                                    onClick={() => handleConfirmDeleteSingleFile(photo)}
+                                    className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                                    aria-label={`Hapus permanen ${photo.fileName}`}
+                                    title="Hapus foto permanen"
+                                  >
+                                    {deletingFileId === photo.id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1630,22 +1664,26 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(detailDoc)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Edit Info</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleConfirmDelete(detailDoc)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Hapus Arsip</span>
-                </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(detailDoc)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit Info</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmDelete(detailDoc)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus Arsip</span>
+                    </button>
+                  </>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1671,7 +1709,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
       )}
 
       {/* EDIT METADATA MODAL */}
-      {editingDoc && (
+      {editingDoc && isAdmin && (
         <div
           className="no-print fixed inset-0 z-[55] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[1px]"
           role="dialog"
@@ -1796,19 +1834,21 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
               {detailPhotos[lightboxIndex].fileName} ({lightboxIndex + 1} / {detailPhotos.length})
             </p>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={deletingFileId === detailPhotos[lightboxIndex].id}
-                onClick={() => handleConfirmDeleteSingleFile(detailPhotos[lightboxIndex])}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600/85 px-3 text-xs font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
-              >
-                {deletingFileId === detailPhotos[lightboxIndex].id ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-                <span>Hapus Foto</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={deletingFileId === detailPhotos[lightboxIndex].id}
+                  onClick={() => handleConfirmDeleteSingleFile(detailPhotos[lightboxIndex])}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600/85 px-3 text-xs font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
+                >
+                  {deletingFileId === detailPhotos[lightboxIndex].id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>Hapus Foto</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => triggerSingleFileDownload(detailPhotos[lightboxIndex])}

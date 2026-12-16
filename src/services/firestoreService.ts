@@ -99,6 +99,7 @@ import {
   type RaporStudentSupplement,
   type RaporTpConfig,
   type RaporTpItem,
+  type SarprasAssetItem,
   type SarprasCondition,
   type SarprasRoom,
   type ScheduleDay,
@@ -119,6 +120,7 @@ import type {
   LibraryAssetImportRow,
   LibraryBookImportRow,
 } from '../utils/excelLibraryParser';
+import type { SarprasImportRow } from '../utils/excelSarprasParser';
 
 function clampStr(value: string | undefined | null, max: number): string {
   return String(value ?? '').trim().slice(0, max);
@@ -2183,6 +2185,112 @@ export async function deleteSarprasAssetInFirestore(assetId: string): Promise<vo
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function importSarprasAssetsInFirestore(params: {
+  rows: SarprasImportRow[];
+  mode: 'append' | 'replace';
+  targetRooms: SarprasRoom[];
+  existingAssets: SarprasAssetItem[];
+  uid: string;
+}): Promise<{ createdCount: number; updatedCount: number; deletedCount: number }> {
+  const { rows, mode, targetRooms, existingAssets, uid } = params;
+  if (rows.length === 0) {
+    return { createdCount: 0, updatedCount: 0, deletedCount: 0 };
+  }
+
+  const effectiveUid = auth.currentUser?.uid || uid;
+  if (!effectiveUid) {
+    throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
+  }
+
+  const ops: Array<(batch: ResilientWriteBatch) => void> = [];
+  let createdCount = 0;
+  let updatedCount = 0;
+  let deletedCount = 0;
+
+  const targetRoomSet = new Set(targetRooms.map((r) => normalizeSarprasRoom(r)));
+
+  if (mode === 'replace') {
+    existingAssets.forEach((asset) => {
+      if (targetRoomSet.has(normalizeSarprasRoom(asset.room))) {
+        deletedCount++;
+        const ref = doc(db, 'sarpras_assets', asset.id);
+        ops.push((b) => b.delete(ref));
+      }
+    });
+  }
+
+  const existingByKey = new Map<string, SarprasAssetItem>();
+  if (mode === 'append') {
+    existingAssets.forEach((asset) => {
+      const safeRoom = normalizeSarprasRoom(asset.room);
+      if (!targetRoomSet.has(safeRoom)) return;
+      const key = `${safeRoom}::${asset.assetName.trim().toLowerCase()}::${normalizeSarprasCondition(asset.condition)}`;
+      if (!existingByKey.has(key)) {
+        existingByKey.set(key, asset);
+      }
+    });
+  }
+
+  const consumedIds = new Set<string>();
+
+  rows.forEach((row) => {
+    const safeRoom = normalizeSarprasRoom(row.room);
+    if (!targetRoomSet.has(safeRoom)) return;
+    const safeName = clampStr(row.assetName, 120) || 'Aset';
+    const safeQuantity = normalizeSarprasQuantity(row.quantity);
+    const safeCondition = normalizeSarprasCondition(row.condition);
+    const safeNotes = clampStr(row.notes, 200);
+
+    const key = `${safeRoom}::${safeName.toLowerCase()}::${safeCondition}`;
+    const matched = mode === 'append' ? existingByKey.get(key) : undefined;
+
+    if (matched && !consumedIds.has(matched.id)) {
+      consumedIds.add(matched.id);
+      updatedCount++;
+      const ref = doc(db, 'sarpras_assets', matched.id);
+      ops.push((b) =>
+        b.update(ref, {
+          room: safeRoom,
+          assetName: safeName,
+          quantity: safeQuantity,
+          condition: safeCondition,
+          notes: safeNotes,
+          updatedBy: effectiveUid,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } else {
+      createdCount++;
+      const id = generateSafeId('srp');
+      const ref = doc(db, 'sarpras_assets', id);
+      ops.push((b) =>
+        b.set(ref, {
+          schoolId: SCHOOL_ID,
+          room: safeRoom,
+          assetName: safeName,
+          quantity: safeQuantity,
+          condition: safeCondition,
+          notes: safeNotes,
+          createdBy: effectiveUid,
+          createdAt: serverTimestamp(),
+          updatedBy: effectiveUid,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+  });
+
+  if (ops.length > 0) {
+    try {
+      await commitBatchedOperations(ops, 'sarpras_assets', 50);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'sarpras_assets');
+    }
+  }
+
+  return { createdCount, updatedCount, deletedCount };
 }
 
 function normalizeLetterType(raw: string): LetterType {

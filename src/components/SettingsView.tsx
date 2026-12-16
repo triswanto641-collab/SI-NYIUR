@@ -86,6 +86,7 @@ interface SettingsViewProps {
   hasExistingAppConfig: boolean;
   customMenus: CustomMenuItem[];
   isAdmin: boolean;
+  isPrincipal?: boolean;
   isBootstrappedAdmin: boolean;
   teachersByClass: Partial<Record<ClassName, HomeroomTeacher>>;
   availableClasses?: ClassName[];
@@ -106,6 +107,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   hasExistingAppConfig,
   customMenus,
   isAdmin,
+  isPrincipal = false,
   isBootstrappedAdmin,
   teachersByClass,
   availableClasses,
@@ -119,7 +121,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   uid,
 }) => {
   const { showToast } = useToast();
-  const [activeSection, setActiveSection] = useState<SettingsSectionTab>('all');
+  const canManageSettings = isAdmin || isPrincipal;
+  const [activeSection, setActiveSection] = useState<SettingsSectionTab>(
+    canManageSettings ? 'all' : 'holidays'
+  );
   const [saving, setSaving] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [syncingSupabaseBackup, setSyncingSupabaseBackup] = useState(false);
@@ -184,6 +189,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [appConfig]);
 
   useEffect(() => {
+    if (!canManageSettings && activeSection !== 'holidays') {
+      setActiveSection('holidays');
+    }
+  }, [canManageSettings, activeSection]);
+
+  useEffect(() => {
     try {
       const raw = localStorage.getItem('sd_absensi_app_v1');
       setHasLegacyData(Boolean(raw));
@@ -208,8 +219,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) {
-      showToast('Identitas Sekolah hanya dapat diatur atau diubah oleh Admin Sekolah.', 'error');
+    if (!canManageSettings) {
+      showToast('Identitas Sekolah hanya dapat diatur atau diubah oleh Admin / Kepala Sekolah.', 'error');
       return;
     }
     setSaving(true);
@@ -232,6 +243,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleAddHoliday = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageSettings) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(newHolidayDate) || !newHolidayName.trim()) {
       showToast('Tanggal dan keterangan hari libur wajib diisi.', 'error');
       return;
@@ -258,6 +270,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDeleteCustomHoliday = async (id: string) => {
+    if (!canManageSettings) return;
     setDeletingHolidayId(id);
     try {
       await deleteHolidayInFirestore(id);
@@ -359,7 +372,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveAppConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     if (
       menuConfigForm.netlifyBuildHookUrl.trim() &&
       !isValidCloudflareWebhookUrl(menuConfigForm.netlifyBuildHookUrl)
@@ -402,7 +415,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleBroadcastGlobalReload = async () => {
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     setBroadcastingReload(true);
     try {
       const res = await syncMenuChangeToNetlify({
@@ -436,7 +449,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleManualSyncNetlify = async () => {
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     if (
       menuConfigForm.netlifyBuildHookUrl.trim() &&
       !isValidCloudflareWebhookUrl(menuConfigForm.netlifyBuildHookUrl)
@@ -480,7 +493,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveCustomMenu = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     if (!customMenuTitle.trim()) {
       showToast('Judul menu tambahan wajib diisi.', 'error');
       return;
@@ -557,7 +570,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleToggleMenuVisibility = async (item: CustomMenuItem) => {
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     try {
       await updateCustomMenuInFirestore({
         menuId: item.id,
@@ -588,7 +601,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDeleteCustomMenu = async (menuId: string) => {
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     setDeletingMenuId(menuId);
     try {
       const target = customMenus.find((m) => m.id === menuId);
@@ -646,7 +659,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveTeacherAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     const cleanName = accountTeacherNameInput.trim();
     const cleanEmail = accountEmailInput.trim().toLowerCase();
     if (!cleanName) {
@@ -730,7 +743,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleToggleAccountActive = async (item: TeacherAccountItem) => {
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     try {
       const nextActive = !item.isActive;
       await updateTeacherAccountInFirestore({
@@ -762,7 +775,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDeleteTeacherAccount = (item: TeacherAccountItem) => {
-    if (!isAdmin) return;
+    if (!canManageSettings) return;
     setConfirmState({
       open: true,
       title: 'Hapus Akun Guru',
@@ -884,13 +897,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="rounded-2xl border border-cyan-200/80 bg-[linear-gradient(180deg,#F0F9FB_0%,#FFFFFF_70%)] p-3 shadow-xs sm:p-4">
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Menu Pengaturan Sekolah">
           {(
-            [
-              { id: 'all', label: 'Semua Pengaturan', Icon: Layers },
-              { id: 'school', label: 'Identitas Sekolah', Icon: ShieldCheck },
-              { id: 'accounts', label: 'Akun Guru', Icon: KeyRound },
-              { id: 'holidays', label: 'Kalender Libur', Icon: CalendarOff },
-              { id: 'menus', label: 'Menu & Cloudflare', Icon: Link2 },
-            ] as const
+            canManageSettings
+              ? ([
+                  { id: 'all', label: 'Semua Pengaturan', Icon: Layers },
+                  { id: 'school', label: 'Identitas Sekolah', Icon: ShieldCheck },
+                  { id: 'accounts', label: 'Akun Guru', Icon: KeyRound },
+                  { id: 'holidays', label: 'Kalender Libur', Icon: CalendarOff },
+                  { id: 'menus', label: 'Menu & Cloudflare', Icon: Link2 },
+                ] as const)
+              : ([{ id: 'holidays', label: 'Kalender Libur', Icon: CalendarOff }] as const)
           ).map(({ id, label, Icon }) => {
             const isTabActive = activeSection === id;
             return (
@@ -914,7 +929,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {(activeSection === 'all' || activeSection === 'school') && (
+      {canManageSettings && (activeSection === 'all' || activeSection === 'school') && (
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Identitas Sekolah & Kepala Sekolah */}
         <div className="overflow-hidden rounded-2xl border border-cyan-200/80 bg-[linear-gradient(180deg,#F4FAFC_0%,#FFFFFF_22%)] p-5 shadow-xs sm:p-6">
@@ -934,7 +949,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               </div>
             </div>
-            {isAdmin && (
+            {canManageSettings && (
               <button
                 type="submit"
                 disabled={saving}
@@ -946,7 +961,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </div>
 
-          {!isAdmin && (
+          {!canManageSettings && (
             <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-cyan-200 bg-cyan-50/70 px-3.5 py-2.5 text-xs text-slate-700">
               <Lock className="h-4 w-4 shrink-0 text-cyan-800" />
               <span>
@@ -964,7 +979,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="text"
                 id="set-school-name"
                 required
-                disabled={!isAdmin}
+                disabled={!canManageSettings}
                 maxLength={150}
                 value={formSettings.schoolName}
                 onChange={(e) => setFormSettings((p) => ({ ...p, schoolName: e.target.value }))}
@@ -980,7 +995,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="text"
                 id="set-city"
                 required
-                disabled={!isAdmin}
+                disabled={!canManageSettings}
                 maxLength={100}
                 value={formSettings.city}
                 onChange={(e) => setFormSettings((p) => ({ ...p, city: e.target.value }))}
@@ -995,7 +1010,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="text"
                 id="set-school-address"
-                disabled={!isAdmin}
+                disabled={!canManageSettings}
                 maxLength={250}
                 value={formSettings.schoolAddress}
                 onChange={(e) => setFormSettings((p) => ({ ...p, schoolAddress: e.target.value }))}
@@ -1012,7 +1027,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   id="set-academic-year"
                   required
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   maxLength={30}
                   value={formSettings.academicYear}
                   onChange={(e) => setFormSettings((p) => ({ ...p, academicYear: e.target.value }))}
@@ -1026,7 +1041,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
                 <select
                   id="set-semester"
-                  disabled={!isAdmin}
+                  disabled={!canManageSettings}
                   value={formSettings.semester}
                   onChange={(e) =>
                     setFormSettings((p) => ({
@@ -1049,7 +1064,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="text"
                 id="set-principal-name"
-                disabled={!isAdmin}
+                disabled={!canManageSettings}
                 maxLength={120}
                 value={formSettings.principalName}
                 onChange={(e) => setFormSettings((p) => ({ ...p, principalName: e.target.value }))}
@@ -1064,7 +1079,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="text"
                 id="set-principal-nip"
-                disabled={!isAdmin}
+                disabled={!canManageSettings}
                 maxLength={40}
                 value={formSettings.principalNip}
                 onChange={(e) => setFormSettings((p) => ({ ...p, principalNip: e.target.value }))}
@@ -1097,7 +1112,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Menggantikan logo kop surat &amp; laporan seluruh akun (halaman login tetap menggunakan logo bawaan).
                     </p>
                   </div>
-                  {formSettings.logoSekolah && isAdmin && (
+                  {formSettings.logoSekolah && canManageSettings && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1124,7 +1139,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <label
                       htmlFor="upload-school-logo"
                       className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${
-                        isAdmin
+                        canManageSettings
                           ? 'border-navy-700 bg-navy-900 text-white hover:bg-navy-800'
                           : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
                       }`}
@@ -1136,12 +1151,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       id="upload-school-logo"
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
-                      disabled={!isAdmin}
+                      disabled={!canManageSettings}
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         e.target.value = '';
-                        if (!file || !isAdmin) return;
+                        if (!file || !canManageSettings) return;
                         try {
                           const { dataUrl } = await compressSchoolMediaImage(file, {
                             maxWidth: 420,
@@ -1175,7 +1190,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       Otomatis menggunakan efek menyatu kertas (<code className="font-mono">multiply</code>) pada cetak dokumen &amp; PDF.
                     </p>
                   </div>
-                  {formSettings.ttdKepsek && isAdmin && (
+                  {formSettings.ttdKepsek && canManageSettings && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1208,7 +1223,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <label
                       htmlFor="upload-ttd-kepsek"
                       className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${
-                        isAdmin
+                        canManageSettings
                           ? 'border-navy-700 bg-navy-900 text-white hover:bg-navy-800'
                           : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
                       }`}
@@ -1220,12 +1235,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       id="upload-ttd-kepsek"
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
-                      disabled={!isAdmin}
+                      disabled={!canManageSettings}
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         e.target.value = '';
-                        if (!file || !isAdmin) return;
+                        if (!file || !canManageSettings) return;
                         try {
                           const { dataUrl } = await compressSchoolMediaImage(file, {
                             maxWidth: 560,
@@ -1253,7 +1268,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             min={0.6}
                             max={1.6}
                             step={0.05}
-                            disabled={!isAdmin}
+                            disabled={!canManageSettings}
                             value={formSettings.ttdKepsekScale ?? 1}
                             onChange={(e) =>
                               setFormSettings((p) => ({
@@ -1271,7 +1286,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             min={-20}
                             max={20}
                             step={1}
-                            disabled={!isAdmin}
+                            disabled={!canManageSettings}
                             value={formSettings.ttdKepsekOffsetY ?? 0}
                             onChange={(e) =>
                               setFormSettings((p) => ({
@@ -1294,7 +1309,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* Menu Akun Guru (Pendaftaran Email Google Guru & Kelola Peran Akses) */}
-      {(activeSection === 'all' || activeSection === 'accounts') && (
+      {canManageSettings && (activeSection === 'all' || activeSection === 'accounts') && (
         <div className="overflow-hidden rounded-2xl border border-cyan-200/80 bg-white p-5 shadow-xs sm:p-6">
           <div className="-mx-5 -mt-5 mb-5 flex flex-wrap items-start justify-between gap-3 bg-[linear-gradient(132deg,#0F172A_0%,#1E293B_52%,#0E7490_100%)] px-5 py-4 text-white sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-5">
             <div className="flex items-start gap-3">
@@ -1320,11 +1335,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </div>
 
-          {!isAdmin ? (
+          {!canManageSettings ? (
             <div className="flex items-start gap-3 rounded-lg border border-cyan-200 bg-cyan-50/70 p-4 text-xs text-slate-700">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-cyan-800" />
               <p>
-                Pengelolaan pendaftaran Akun Guru dan hak akses Admin dikelola oleh <strong>Admin Sekolah</strong>.
+                Pengelolaan pendaftaran Akun Guru dan hak akses Admin dikelola oleh <strong>Admin / Kepala Sekolah</strong>.
               </p>
             </div>
           ) : (
@@ -1757,50 +1772,62 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
+        {/* Mode Lihat Saja Banner (Guru) */}
+        {!canManageSettings && (
+          <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/75 px-4 py-3 text-xs text-rose-950">
+            <Lock className="h-4 w-4 shrink-0 text-rose-700" />
+            <span>
+              <strong>Mode Lihat Saja:</strong> Kalender hari libur nasional, akhir pekan, dan cuti bersama hanya dapat ditambahkan atau dihapus oleh <strong>Admin / Kepala Sekolah</strong>.
+            </span>
+          </div>
+        )}
+
         {/* Form Tambah Cuti Bersama / Libur Sekolah */}
-        <form
-          onSubmit={handleAddHoliday}
-          className="mb-5 grid grid-cols-1 gap-3 rounded-xl border border-rose-200/80 bg-rose-50/45 p-4 sm:grid-cols-12 sm:items-end"
-        >
-          <div className="sm:col-span-3">
-            <label htmlFor="custom-holiday-date" className="mb-1 block text-xs font-semibold text-slate-700">
-              Tanggal Libur Tambahan
-            </label>
-            <input
-              id="custom-holiday-date"
-              type="date"
-              required
-              value={newHolidayDate}
-              onChange={(e) => setNewHolidayDate(e.target.value)}
-              className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-1 focus:ring-navy-700"
-            />
-          </div>
-          <div className="sm:col-span-6">
-            <label htmlFor="custom-holiday-name" className="mb-1 block text-xs font-semibold text-slate-700">
-              Nama Hari Libur / Cuti Bersama
-            </label>
-            <input
-              id="custom-holiday-name"
-              type="text"
-              required
-              maxLength={150}
-              value={newHolidayName}
-              onChange={(e) => setNewHolidayName(e.target.value)}
-              placeholder="Contoh: Cuti Bersama Idulfitri / Libur Awal Puasa"
-              className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-1 focus:ring-navy-700"
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <button
-              type="submit"
-              disabled={savingHoliday}
-              className="inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-navy-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{savingHoliday ? 'Menambah...' : 'Tambah Libur'}</span>
-            </button>
-          </div>
-        </form>
+        {canManageSettings && (
+          <form
+            onSubmit={handleAddHoliday}
+            className="mb-5 grid grid-cols-1 gap-3 rounded-xl border border-rose-200/80 bg-rose-50/45 p-4 sm:grid-cols-12 sm:items-end"
+          >
+            <div className="sm:col-span-3">
+              <label htmlFor="custom-holiday-date" className="mb-1 block text-xs font-semibold text-slate-700">
+                Tanggal Libur Tambahan
+              </label>
+              <input
+                id="custom-holiday-date"
+                type="date"
+                required
+                value={newHolidayDate}
+                onChange={(e) => setNewHolidayDate(e.target.value)}
+                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 font-mono text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-1 focus:ring-navy-700"
+              />
+            </div>
+            <div className="sm:col-span-6">
+              <label htmlFor="custom-holiday-name" className="mb-1 block text-xs font-semibold text-slate-700">
+                Nama Hari Libur / Cuti Bersama
+              </label>
+              <input
+                id="custom-holiday-name"
+                type="text"
+                required
+                maxLength={150}
+                value={newHolidayName}
+                onChange={(e) => setNewHolidayName(e.target.value)}
+                placeholder="Contoh: Cuti Bersama Idulfitri / Libur Awal Puasa"
+                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-1 focus:ring-navy-700"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                disabled={savingHoliday}
+                className="inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-navy-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{savingHoliday ? 'Menambah...' : 'Tambah Libur'}</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Daftar Hari Libur Tahun Terpilih */}
         <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -1811,7 +1838,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <th className="w-56 px-3 py-2.5">Hari &amp; Tanggal</th>
                 <th className="px-3 py-2.5">Keterangan Hari Libur</th>
                 <th className="w-36 px-3 py-2.5">Sumber</th>
-                <th className="w-20 px-3 py-2.5 text-center">Aksi</th>
+                {canManageSettings && (
+                  <th className="w-20 px-3 py-2.5 text-center">Aksi</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1825,21 +1854,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <td className="px-3 py-2 text-slate-600">
                     {item.isBuiltIn ? 'Libur Nasional' : 'Tambahan Sekolah'}
                   </td>
-                  <td className="px-3 py-2 text-center">
-                    {item.isBuiltIn ? (
-                      <span className="text-slate-400">—</span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={deletingHolidayId === item.id}
-                        onClick={() => handleDeleteCustomHoliday(item.id)}
-                        title="Hapus hari libur tambahan"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </td>
+                  {canManageSettings && (
+                    <td className="px-3 py-2 text-center">
+                      {item.isBuiltIn ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={deletingHolidayId === item.id}
+                          onClick={() => handleDeleteCustomHoliday(item.id)}
+                          title="Hapus hari libur tambahan"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -1848,8 +1879,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
       )}
 
-      {/* Manajemen Menu & Pembaruan Aplikasi Real-Time (Khusus Admin) */}
-      {(activeSection === 'all' || activeSection === 'menus') && (
+      {/* Manajemen Menu & Pembaruan Aplikasi Real-Time (Khusus Admin / Kepala Sekolah) */}
+      {canManageSettings && (activeSection === 'all' || activeSection === 'menus') && (
       <div className="overflow-hidden rounded-2xl border border-cyan-200/80 bg-white p-5 shadow-xs sm:p-6">
         <div className="-mx-5 -mt-5 mb-5 flex flex-wrap items-start justify-between gap-3 bg-[linear-gradient(132deg,#0F172A_0%,#1E293B_52%,#0E7490_100%)] px-5 py-4 text-white sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-5">
           <div className="flex items-start gap-3">
@@ -1870,11 +1901,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {!isAdmin ? (
+        {!canManageSettings ? (
           <div className="flex items-start gap-3 rounded-lg border border-cyan-200 bg-cyan-50/70 p-4 text-xs text-slate-700">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-cyan-800" />
             <p>
-              Pengaturan struktur menu, penambahan menu dinamis, dan siaran pembaruan otomatis hanya dapat diubah oleh akun <strong>Admin Sekolah</strong>. Perubahan dari Admin akan otomatis muncul di layar Anda secara langsung.
+              Pengaturan struktur menu, penambahan menu dinamis, dan siaran pembaruan otomatis hanya dapat diubah oleh akun <strong>Admin / Kepala Sekolah</strong>. Perubahan dari Admin akan otomatis muncul di layar Anda secara langsung.
             </p>
           </div>
         ) : (
@@ -2395,7 +2426,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* Export Backup & Optional Legacy Migration */}
-      {activeSection === 'all' && (
+      {canManageSettings && activeSection === 'all' && (
       <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>

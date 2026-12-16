@@ -6,7 +6,6 @@ import {
   FolderOpen,
   Lock,
   Pencil,
-  Printer,
   Save,
   Search,
   X,
@@ -30,7 +29,6 @@ import {
 } from '../utils/model8355Pdf';
 import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { PrincipalSignatureImage } from './PrincipalSignatureImage';
-import { usePrint } from './PrintProvider';
 import { SignatureBlock } from './SignatureBlock';
 import { useToast } from './Toast';
 
@@ -73,7 +71,6 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
     [availableClasses]
   );
   const { showToast } = useToast();
-  const { printDocument } = usePrint();
 
   const [viewMode, setViewMode] = useState<'class' | 'summary'>('class');
   const [searchQuery, setSearchQuery] = useState('');
@@ -510,23 +507,6 @@ export const Model8355View: React.FC<Model8355ViewProps> = ({
             >
               <FileText className="h-4 w-4" />
               <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Cetak PDF (F4)'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                printDocument({
-                  title:
-                    viewMode === 'class'
-                      ? `Model_8355_${activeClass}_F4`
-                      : 'Rekap_Model_8355_Sekolah_F4',
-                  orientation: 'landscape',
-                  paperSize: 'F4',
-                })
-              }
-              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-xs font-semibold text-teal-950 shadow-xs transition-colors hover:bg-teal-50"
-            >
-              <Printer className="h-4 w-4" />
-              <span>Cetak 8355 (F4)</span>
             </button>
           </div>
         </div>

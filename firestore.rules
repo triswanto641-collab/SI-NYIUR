@@ -1320,14 +1320,14 @@ service cloud.firestore {
 
       allow create: if isValidId(settingId)
         && settingId == 'main'
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidSchoolSettings(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(settingId)
         && settingId == 'main'
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidSchoolSettings(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().updatedBy == request.auth.uid
@@ -1428,13 +1428,13 @@ service cloud.firestore {
       allow delete: if isValidId(attendanceId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
-    // 7. Shared Custom Holidays & Cuti Bersama
+    // 7. Shared Custom Holidays & Cuti Bersama (Admin & Kepala Sekolah Write, Signed-In Read)
     match /holidays/{holidayId} {
       allow get: if isValidId(holidayId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(holidayId)
-        && isVerified()
+        && (isAdmin() || isPrincipal())
         && isValidHoliday(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1443,35 +1443,31 @@ service cloud.firestore {
 
       allow update: if isValidId(holidayId)
         && isValidHoliday(incoming())
-        && isVerified()
+        && (isAdmin() || isPrincipal())
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly(['date', 'name', 'updatedBy', 'updatedAt'])
-        );
+        && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(holidayId) && isVerified() && isValidSchoolId(existing().schoolId);
+      allow delete: if isValidId(holidayId) && (isAdmin() || isPrincipal()) && isValidSchoolId(existing().schoolId);
     }
 
-    // 8. Real-Time Dynamic App & Menu Configuration (Admin Write, Signed-In Read)
+    // 8. Real-Time Dynamic App & Menu Configuration (Admin & Kepala Sekolah Write, Signed-In Read)
     match /app_config/{configId} {
       allow get: if isValidId(configId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(configId)
         && configId == 'main'
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidAppConfig(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(configId)
         && configId == 'main'
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidAppConfig(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().updatedBy == request.auth.uid
@@ -1480,13 +1476,13 @@ service cloud.firestore {
       allow delete: if isValidId(configId) && isAdmin();
     }
 
-    // 9. Dynamic Custom Menus Added by Admin (Signed-In Read, Admin Write)
+    // 9. Dynamic Custom Menus Added by Admin / Kepala Sekolah (Signed-In Read, Admin & Kepala Sekolah Write)
     match /custom_menus/{menuId} {
       allow get: if isValidId(menuId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(menuId)
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidCustomMenu(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1494,7 +1490,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(menuId)
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidCustomMenu(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
@@ -1502,7 +1498,7 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(menuId) && isAdmin() && isValidSchoolId(existing().schoolId);
+      allow delete: if isValidId(menuId) && (isAdmin() || isPrincipal()) && isValidSchoolId(existing().schoolId);
     }
 
     // 10. School Announcements (Signed-In Read, Admin-Only Write)
@@ -1644,13 +1640,13 @@ service cloud.firestore {
       allow delete: if isValidId(teacherId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
-    // 15. Teacher Accounts / Akun Guru (PII Email Protected: Admin Write & Own/Admin Read)
+    // 15. Teacher Accounts / Akun Guru (PII Email Protected: Admin & Kepala Sekolah Write & Own/Admin/Kepala Sekolah Read)
     match /teacher_accounts/{accountId} {
-      allow get: if isValidId(accountId) && isVerified() && (isAdmin() || (resource != null && callerEmailLower() != '' && existing().email == callerEmailLower()));
-      allow list: if isVerified() && (isAdmin() || (callerEmailLower() != '' && existing().email == callerEmailLower()));
+      allow get: if isValidId(accountId) && isVerified() && (isAdmin() || isPrincipal() || (resource != null && callerEmailLower() != '' && existing().email == callerEmailLower()));
+      allow list: if isVerified() && (isAdmin() || isPrincipal() || (callerEmailLower() != '' && existing().email == callerEmailLower()));
 
       allow create: if isValidId(accountId)
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidTeacherAccount(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1658,7 +1654,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(accountId)
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidTeacherAccount(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
@@ -1666,7 +1662,7 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(accountId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(accountId) && (isAdmin() || isPrincipal()) && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 16. School Sarpras Assets / Inventaris Sarana & Prasarana per Ruang & Kelas
@@ -1706,7 +1702,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(letterId)
-        && isVerified()
+        && isAdmin()
         && isValidSchoolLetter(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1715,23 +1711,14 @@ service cloud.firestore {
 
       allow update: if isValidId(letterId)
         && isValidSchoolLetter(incoming())
-        && isVerified()
+        && isAdmin()
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'letterType', 'agendaNumber', 'letterNumber', 'letterDate', 'archiveDate',
-            'senderOrRecipient', 'subject', 'description', 'fileName',
-            'fileMimeType', 'fileSizeBytes', 'fileDataUrl',
-            'archivedByName', 'updatedBy', 'updatedAt'
-          ])
-        );
+        && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(letterId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(letterId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 18. School Activity Documentation Archive Metadata
@@ -1740,7 +1727,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(docId)
-        && isVerified()
+        && isAdmin()
         && isValidSchoolDocumentation(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -1749,23 +1736,14 @@ service cloud.firestore {
 
       allow update: if isValidId(docId)
         && isValidSchoolDocumentation(incoming())
-        && isVerified()
+        && isAdmin()
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'activityDate', 'category', 'description',
-            'coverThumbnailDataUrl', 'fileCount', 'photoCount', 'pdfCount',
-            'totalOriginalBytes', 'totalCompressedBytes', 'archivedByName',
-            'updatedBy', 'updatedAt'
-          ])
-        );
+        && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(docId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(docId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 19. School Activity Documentation Files (Compressed Photos & PDF Attachments)
@@ -1774,7 +1752,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(fileId)
-        && isVerified()
+        && isAdmin()
         && isValidSchoolDocumentationFile(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
@@ -1782,7 +1760,7 @@ service cloud.firestore {
 
       allow update: if false;
 
-      allow delete: if isValidId(fileId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidId(fileId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 20. Daily ModulKu Generation Quota per User
@@ -1940,27 +1918,27 @@ service cloud.firestore {
       allow delete: if isValidId(assetId) && (isAdmin() || isLibrarian()) && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
-    // 24b. Staff Role Lookup (Admin Write; Admin or Self Email Read)
+    // 24b. Staff Role Lookup (Admin & Kepala Sekolah Write; Admin, Kepala Sekolah, or Self Email Read)
     match /staff_roles/{roleEmail} {
-      allow get: if isValidEmailDocId(roleEmail) && isVerified() && (isAdmin() || roleEmail == callerEmailLower());
-      allow list: if isVerified() && (isAdmin() || existing().email == callerEmailLower());
+      allow get: if isValidEmailDocId(roleEmail) && isVerified() && (isAdmin() || isPrincipal() || roleEmail == callerEmailLower());
+      allow list: if isVerified() && (isAdmin() || isPrincipal() || existing().email == callerEmailLower());
 
       allow create: if isValidEmailDocId(roleEmail)
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidStaffRole(incoming())
         && incoming().email == roleEmail
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
       allow update: if isValidEmailDocId(roleEmail)
-        && isAdmin()
+        && (isAdmin() || isPrincipal())
         && isValidStaffRole(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().email == existing().email
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
-      allow delete: if isValidEmailDocId(roleEmail) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow delete: if isValidEmailDocId(roleEmail) && (isAdmin() || isPrincipal()) && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 25. Archived ModulKu Lesson Modules

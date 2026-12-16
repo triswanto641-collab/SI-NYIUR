@@ -1,15 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Boxes,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   FolderOpen,
+  Lock,
   Pencil,
   Plus,
   Printer,
   Save,
   Search,
   Trash2,
+  Upload,
   AlertTriangle,
   X,
 } from 'lucide-react';
@@ -17,8 +20,10 @@ import * as XLSX from 'xlsx';
 import {
   createSarprasAssetInFirestore,
   deleteSarprasAssetInFirestore,
+  importSarprasAssetsInFirestore,
   updateSarprasAssetInFirestore,
 } from '../services/firestoreService';
+import { parseSarprasExcelBuffer } from '../utils/excelSarprasParser';
 import {
   CLASS_LIST,
   formatIndonesianDate,
@@ -45,6 +50,8 @@ interface SarprasViewProps {
   teachersByClass: Partial<Record<ClassName, HomeroomTeacher>>;
   activeRoom: SarprasRoom;
   onRoomChange: (room: SarprasRoom) => void;
+  teacherRestrictedClass: ClassName | '';
+  isAdmin: boolean;
   uid: string;
 }
 
@@ -82,15 +89,23 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
   teachersByClass,
   activeRoom,
   onRoomChange,
+  teacherRestrictedClass,
+  isAdmin,
   uid,
 }) => {
   const classList = useMemo(
     () => (availableClasses && availableClasses.length > 0 ? availableClasses : [...CLASS_LIST]),
     [availableClasses]
   );
+  const isClassLocked = Boolean(!isAdmin && teacherRestrictedClass);
+  const effectiveRoom: SarprasRoom = isClassLocked ? teacherRestrictedClass : activeRoom;
+  const visibleClassList = useMemo(
+    () => (isClassLocked ? [teacherRestrictedClass] : classList),
+    [isClassLocked, teacherRestrictedClass, classList]
+  );
   const allRooms = useMemo<SarprasRoom[]>(
-    () => [...classList, ...SARPRAS_SPECIAL_ROOMS],
-    [classList]
+    () => (isClassLocked ? [teacherRestrictedClass] : [...classList, ...SARPRAS_SPECIAL_ROOMS]),
+    [isClassLocked, teacherRestrictedClass, classList]
   );
   const { showToast } = useToast();
   const { printDocument } = usePrint();
@@ -99,16 +114,24 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [conditionFilter, setConditionFilter] = useState<'ALL' | SarprasCondition>('ALL');
 
+  useEffect(() => {
+    if (isClassLocked && viewMode !== 'room') {
+      setViewMode('room');
+    }
+  }, [isClassLocked, viewMode]);
+
   // Add / Edit Modal State
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SarprasAssetItem | null>(null);
-  const [formRoom, setFormRoom] = useState<SarprasRoom>(activeRoom);
+  const [formRoom, setFormRoom] = useState<SarprasRoom>(effectiveRoom);
   const [formAssetName, setFormAssetName] = useState('');
   const [formQuantity, setFormQuantity] = useState<string>('1');
   const [formCondition, setFormCondition] = useState<SarprasCondition>('Baik');
   const [formNotes, setFormNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -121,8 +144,8 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
   const todayDisplay = useMemo(() => formatIndonesianDate(todayIso), [todayIso]);
 
   const roomAssets = useMemo(
-    () => assets.filter((item) => item.room === activeRoom),
-    [assets, activeRoom]
+    () => assets.filter((item) => item.room === effectiveRoom),
+    [assets, effectiveRoom]
   );
 
   const filteredRoomAssets = useMemo(() => {
@@ -204,11 +227,12 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
     );
   }, [roomSummaryRows]);
 
-  const activeTeacher = isClassRoom(activeRoom) ? teachersByClass[activeRoom] : undefined;
+  const activeTeacher = isClassRoom(effectiveRoom) ? teachersByClass[effectiveRoom] : undefined;
+  const resolvedFormRoom = isClassLocked ? effectiveRoom : formRoom;
 
   const openAddModal = () => {
     setEditingItem(null);
-    setFormRoom(activeRoom);
+    setFormRoom(effectiveRoom);
     setFormAssetName('');
     setFormQuantity('1');
     setFormCondition('Baik');
@@ -218,7 +242,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
 
   const openEditModal = (item: SarprasAssetItem) => {
     setEditingItem(item);
-    setFormRoom(item.room);
+    setFormRoom(isClassLocked ? effectiveRoom : item.room);
     setFormAssetName(item.assetName);
     setFormQuantity(String(item.quantity));
     setFormCondition(item.condition);
@@ -244,7 +268,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
       if (editingItem) {
         await updateSarprasAssetInFirestore({
           assetId: editingItem.id,
-          room: formRoom,
+          room: resolvedFormRoom,
           assetName: cleanName,
           quantity: parsedQty,
           condition: formCondition,
@@ -254,17 +278,17 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
         showToast(`Aset "${cleanName}" berhasil diperbarui.`, 'success');
       } else {
         await createSarprasAssetInFirestore({
-          room: formRoom,
+          room: resolvedFormRoom,
           assetName: cleanName,
           quantity: parsedQty,
           condition: formCondition,
           notes: formNotes,
           uid,
         });
-        showToast(`Aset "${cleanName}" ditambahkan ke ${formRoom}.`, 'success');
+        showToast(`Aset "${cleanName}" ditambahkan ke ${resolvedFormRoom}.`, 'success');
       }
-      if (formRoom !== activeRoom) {
-        onRoomChange(formRoom);
+      if (!isClassLocked && resolvedFormRoom !== effectiveRoom) {
+        onRoomChange(resolvedFormRoom);
       }
       setModalOpen(false);
     } catch (err) {
@@ -339,19 +363,19 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
   };
 
   const handleExportExcel = () => {
-    if (assets.length === 0) {
+    if (isClassLocked ? roomAssets.length === 0 : assets.length === 0) {
       showToast('Belum ada data aset Sarpras untuk diekspor.', 'info');
       return;
     }
 
     const wb = XLSX.utils.book_new();
-    const safeRoom = activeRoom.replace(/\s+/g, '_');
+    const safeRoom = effectiveRoom.replace(/\s+/g, '_');
 
     const roomAoa: Array<Array<string | number>> = [
       ['DAFTAR INVENTARIS SARANA & PRASARANA (SARPRAS)'],
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
       [
-        `Ruang / Kelas: ${activeRoom} | Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester} | Per Tanggal: ${todayIso}`,
+        `Ruang / Kelas: ${effectiveRoom} | Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester} | Per Tanggal: ${todayIso}`,
       ],
       [],
       ['No', 'Nama Aset', 'Jumlah', 'Kondisi', 'Keterangan'],
@@ -365,7 +389,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
       [],
       [
         '',
-        `Rekap ${activeRoom}: Total Jenis = ${roomStats.totalItems}, Total Unit = ${roomStats.totalUnits}, Baik = ${roomStats.goodUnits}, Rusak = ${roomStats.damagedUnits}`,
+        `Rekap ${effectiveRoom}: Total Jenis = ${roomStats.totalItems}, Total Unit = ${roomStats.totalUnits}, Baik = ${roomStats.goodUnits}, Rusak = ${roomStats.damagedUnits}`,
       ],
     ];
     const wsRoom = XLSX.utils.aoa_to_sheet(roomAoa);
@@ -383,50 +407,217 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
     ];
     XLSX.utils.book_append_sheet(wb, wsRoom, `Sarpras_${safeRoom}`.slice(0, 31));
 
-    const summaryAoa: Array<Array<string | number>> = [
-      ['REKAPITULASI SARANA & PRASARANA (SARPRAS) — SELURUH RUANGAN'],
-      [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
-      [`Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester}`],
-      [],
-      ['No', 'Ruang / Kelas', 'Kategori', 'Jenis Aset', 'Total Unit', 'Kondisi Baik (Unit)', 'Kondisi Rusak (Unit)'],
-      ...roomSummaryRows.map((r) => [
-        r.no,
-        r.room,
-        r.category,
-        r.totalItems,
-        r.totalUnits,
-        r.goodUnits,
-        r.damagedUnits,
-      ]),
-      [
-        '',
-        'TOTAL SELURUH SEKOLAH',
-        '',
-        grandTotals.totalItems,
-        grandTotals.totalUnits,
-        grandTotals.goodUnits,
-        grandTotals.damagedUnits,
-      ],
-    ];
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoa);
-    wsSummary['!merges'] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
-      { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
-      { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } },
-    ];
-    wsSummary['!cols'] = [
-      { wch: 5 },
-      { wch: 24 },
-      { wch: 16 },
-      { wch: 13 },
-      { wch: 13 },
-      { wch: 18 },
-      { wch: 18 },
-    ];
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Rekap_Sarpras_Sekolah');
+    if (!isClassLocked) {
+      const summaryAoa: Array<Array<string | number>> = [
+        ['REKAPITULASI SARANA & PRASARANA (SARPRAS) — SELURUH RUANGAN'],
+        [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
+        [`Tahun Ajaran: ${settings.academicYear} | Semester: ${settings.semester}`],
+        [],
+        ['No', 'Ruang / Kelas', 'Kategori', 'Jenis Aset', 'Total Unit', 'Kondisi Baik (Unit)', 'Kondisi Rusak (Unit)'],
+        ...roomSummaryRows.map((r) => [
+          r.no,
+          r.room,
+          r.category,
+          r.totalItems,
+          r.totalUnits,
+          r.goodUnits,
+          r.damagedUnits,
+        ]),
+        [
+          '',
+          'TOTAL SELURUH SEKOLAH',
+          '',
+          grandTotals.totalItems,
+          grandTotals.totalUnits,
+          grandTotals.goodUnits,
+          grandTotals.damagedUnits,
+        ],
+      ];
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoa);
+      wsSummary['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
+        { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } },
+      ];
+      wsSummary['!cols'] = [
+        { wch: 5 },
+        { wch: 24 },
+        { wch: 16 },
+        { wch: 13 },
+        { wch: 13 },
+        { wch: 18 },
+        { wch: 18 },
+      ];
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Rekap_Sarpras_Sekolah');
+    }
 
     XLSX.writeFile(wb, `Sarpras_${safeRoom}_${todayIso}.xlsx`);
     showToast('File Excel Sarpras berhasil diunduh.', 'success');
+  };
+
+  const handleDownloadFormatExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const safeRoom = effectiveRoom.replace(/\s+/g, '_');
+
+    const formatAoa: Array<Array<string | number>> = [
+      ['FORMAT IMPOR DATA SARANA & PRASARANA (SARPRAS)'],
+      [
+        `Petunjuk: Isi atau ubah data mulai baris ke-5. Kolom Kondisi diisi "Baik" atau "Rusak". ${
+          isClassLocked
+            ? `Data akan diimpor ke ${effectiveRoom}.`
+            : 'Kolom Ruang / Kelas boleh diisi kelas/ruang lain atau dikosongkan (mengikuti ruang aktif).'
+        }`,
+      ],
+      [],
+      ['No', 'Ruang / Kelas', 'Nama Aset', 'Jumlah', 'Kondisi', 'Keterangan'],
+      [1, effectiveRoom, 'Meja Siswa', 20, 'Baik', 'Pengadaan Dana BOS'],
+      [2, effectiveRoom, 'Kursi Siswa', 20, 'Baik', 'Kondisi layak pakai'],
+      [3, effectiveRoom, 'Papan Tulis Whiteboard', 1, 'Baik', 'Terpasang di depan kelas'],
+    ];
+
+    const wsFormat = XLSX.utils.aoa_to_sheet(formatAoa);
+    wsFormat['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } },
+    ];
+    wsFormat['!cols'] = [
+      { wch: 6 },
+      { wch: 24 },
+      { wch: 30 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 32 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsFormat, 'Format_Sarpras');
+
+    if (!isClassLocked) {
+      const roomGuideAoa: Array<Array<string | number>> = [
+        ['DAFTAR NAMA RUANG / KELAS YANG VALID'],
+        ['Salin persis nama Ruang / Kelas berikut ke kolom "Ruang / Kelas" saat mengimpor banyak ruangan sekaligus.'],
+        [],
+        ['No', 'Nama Ruang / Kelas', 'Kategori'],
+        ...allRooms.map((room, idx) => [
+          idx + 1,
+          room,
+          isClassRoom(room) ? 'Ruang Kelas' : 'Ruang Khusus',
+        ]),
+      ];
+      const wsRooms = XLSX.utils.aoa_to_sheet(roomGuideAoa);
+      wsRooms['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 2 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 2 } },
+      ];
+      wsRooms['!cols'] = [{ wch: 6 }, { wch: 28 }, { wch: 18 }];
+      XLSX.utils.book_append_sheet(wb, wsRooms, 'Daftar_Ruang_Valid');
+    }
+
+    XLSX.writeFile(wb, `Format_Import_Sarpras_${safeRoom}.xlsx`);
+    showToast('Format Excel Sarpras berhasil diunduh.', 'success');
+  };
+
+  const handleImportSarprasFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const { rows, sheetName, skippedInvalidRoomCount, skippedLockedRoomCount } =
+        parseSarprasExcelBuffer({
+          buffer,
+          fileName: file.name,
+          fallbackRoom: effectiveRoom,
+          allowedRooms: allRooms,
+          isClassLocked,
+        });
+
+      const targetRooms = Array.from(new Set(rows.map((r) => r.room)));
+      const previewItems = rows
+        .slice(0, 3)
+        .map((r) => `${r.room}: ${r.assetName} (${r.quantity} · ${r.condition})`)
+        .join('; ');
+
+      const executeImport = async (mode: 'append' | 'replace') => {
+        setImporting(true);
+        try {
+          const result = await importSarprasAssetsInFirestore({
+            rows,
+            mode,
+            targetRooms,
+            existingAssets: assets,
+            uid,
+          });
+          if (!isClassLocked && targetRooms.length === 1 && targetRooms[0] !== effectiveRoom) {
+            onRoomChange(targetRooms[0]);
+          }
+          showToast(
+            `Impor Sarpras selesai (${result.createdCount} ditambahkan, ${result.updatedCount} diperbarui).`,
+            'success'
+          );
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Gagal mengimpor data Sarpras dari Excel.',
+            'error'
+          );
+        } finally {
+          setImporting(false);
+        }
+      };
+
+      setConfirmState({
+        open: true,
+        title: 'Konfirmasi Impor Sarpras',
+        message: (
+          <div className="space-y-2.5 text-xs text-slate-700">
+            <p>
+              Ditemukan <strong>{rows.length}</strong> data aset valid dari sheet{' '}
+              <strong>{sheetName}</strong> ({file.name}) untuk{' '}
+              <strong>
+                {targetRooms.length === 1 ? targetRooms[0] : `${targetRooms.length} ruang/kelas`}
+              </strong>
+              .
+            </p>
+            <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">
+              Pratinjau: {previewItems}
+              {rows.length > 3 ? ` (+${rows.length - 3} lainnya)` : ''}
+            </p>
+            {skippedLockedRoomCount > 0 && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">
+                {skippedLockedRoomCount} baris dilewati karena ditujukan untuk ruang/kelas lain di luar{' '}
+                <strong>{effectiveRoom}</strong>.
+              </p>
+            )}
+            {skippedInvalidRoomCount > 0 && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">
+                {skippedInvalidRoomCount} baris dilewati karena nama Ruang / Kelas tidak dikenali.
+              </p>
+            )}
+            <p>
+              Pilih <strong>Tambahkan / Perbarui</strong> untuk menambah aset baru dan memperbarui aset yang sama, atau{' '}
+              <strong>Ganti Data Ruang Terkait</strong> untuk mengganti seluruh data aset pada ruang yang ada di file ini.
+            </p>
+          </div>
+        ),
+        buttons: [
+          { label: 'Batal', variant: 'secondary' },
+          {
+            label: 'Tambahkan / Perbarui',
+            variant: 'primary',
+            onClick: () => executeImport('append'),
+          },
+          {
+            label: 'Ganti Data Ruang Terkait',
+            variant: 'danger',
+            onClick: () => executeImport('replace'),
+          },
+        ],
+      });
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal membaca file Excel/CSV Sarpras.',
+        'error'
+      );
+    }
   };
 
   return (
@@ -444,36 +635,68 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                   Sarana &amp; Prasarana (Sarpras)
                 </h2>
                 <p className="mt-0.5 text-xs text-teal-100/90">
-                  {settings.schoolName} · Inventaris aset per kelas, Ruang Guru, dan Ruang Kepala Sekolah.
+                  {settings.schoolName} ·{' '}
+                  {isClassLocked
+                    ? `Inventaris aset khusus ${effectiveRoom}.`
+                    : 'Inventaris aset per kelas, Ruang Guru, dan Ruang Kepala Sekolah.'}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex h-10 rounded-lg border border-white/20 bg-white/10 p-1">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('room')}
-                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                    viewMode === 'room'
-                      ? 'bg-white text-teal-950 shadow-sm'
-                      : 'text-teal-50 hover:bg-white/10'
-                  }`}
-                >
-                  Daftar Per Ruang / Kelas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('summary')}
-                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                    viewMode === 'summary'
-                      ? 'bg-white text-teal-950 shadow-sm'
-                      : 'text-teal-50 hover:bg-white/10'
-                  }`}
-                >
-                  Rekap Semua Ruangan
-                </button>
-              </div>
+              {!isClassLocked && (
+                <div className="flex h-10 rounded-lg border border-white/20 bg-white/10 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('room')}
+                    className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                      viewMode === 'room'
+                        ? 'bg-white text-teal-950 shadow-sm'
+                        : 'text-teal-50 hover:bg-white/10'
+                    }`}
+                  >
+                    Daftar Per Ruang / Kelas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('summary')}
+                    className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                      viewMode === 'summary'
+                        ? 'bg-white text-teal-950 shadow-sm'
+                        : 'text-teal-50 hover:bg-white/10'
+                    }`}
+                  >
+                    Rekap Semua Ruangan
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleDownloadFormatExcel}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download Format Excel</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => importFileRef.current?.click()}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-amber-300/45 bg-amber-500/90 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-amber-600 disabled:opacity-60"
+              >
+                <Upload className="h-4 w-4" />
+                <span>{importing ? 'Mengimpor...' : 'Impor Sarpras'}</span>
+              </button>
+
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleImportSarprasFile}
+                className="hidden"
+              />
 
               <button
                 type="button"
@@ -489,8 +712,8 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                 onClick={() =>
                   printDocument({
                     title:
-                      viewMode === 'room'
-                        ? `Sarpras_${activeRoom.replace(/\s+/g, '_')}`
+                      viewMode === 'room' || isClassLocked
+                        ? `Sarpras_${effectiveRoom.replace(/\s+/g, '_')}`
                         : 'Rekap_Sarpras_Sekolah',
                     orientation: 'portrait',
                     paperSize: 'F4',
@@ -515,63 +738,77 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
         </div>
 
         {/* Bilah Atas Pilihan Kelas & Ruang Sekolah */}
-        {viewMode === 'room' && (
+        {(viewMode === 'room' || isClassLocked) && (
           <div className="space-y-3 bg-[linear-gradient(180deg,#F2FAF8_0%,#FFFFFF_60%)] p-5">
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-800">
-                Pilihan Kelas
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {classList.map((cls) => {
-                  const isActive = activeRoom === cls;
-                  return (
-                    <button
-                      key={cls}
-                      type="button"
-                      onClick={() => onRoomChange(cls)}
-                      className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
-                        isActive
-                          ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-                          : 'border-teal-200/80 bg-white text-teal-950 hover:bg-teal-50'
-                      }`}
-                    >
-                      {cls}
-                    </button>
-                  );
-                })}
+            {isClassLocked ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <div className="inline-flex items-center gap-2 font-semibold text-teal-950">
+                  <Lock className="h-4 w-4 text-teal-700" />
+                  <span>Kelas Terdaftar: {effectiveRoom}</span>
+                </div>
+                <span>
+                  {activeTeacher?.name ? `Wali Kelas: ${activeTeacher.name}` : 'Akses khusus kelas Anda'}
+                </span>
               </div>
-            </div>
+            ) : (
+              <>
+                <div>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+                    Pilihan Kelas
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleClassList.map((cls) => {
+                      const isActive = effectiveRoom === cls;
+                      return (
+                        <button
+                          key={cls}
+                          type="button"
+                          onClick={() => onRoomChange(cls)}
+                          className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                            isActive
+                              ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                              : 'border-teal-200/80 bg-white text-teal-950 hover:bg-teal-50'
+                          }`}
+                        >
+                          {cls}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-800">
-                Ruangan Pimpinan &amp; Guru
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {SARPRAS_SPECIAL_ROOMS.map((room) => {
-                  const isActive = activeRoom === room;
-                  return (
-                    <button
-                      key={room}
-                      type="button"
-                      onClick={() => onRoomChange(room)}
-                      className={`h-9 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
-                        isActive
-                          ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-                          : 'border-teal-200/80 bg-white text-teal-950 hover:bg-teal-50'
-                      }`}
-                    >
-                      {room}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                <div>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+                    Ruangan Pimpinan &amp; Guru
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {SARPRAS_SPECIAL_ROOMS.map((room) => {
+                      const isActive = effectiveRoom === room;
+                      return (
+                        <button
+                          key={room}
+                          type="button"
+                          onClick={() => onRoomChange(room)}
+                          className={`h-9 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                            isActive
+                              ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                              : 'border-teal-200/80 bg-white text-teal-950 hover:bg-teal-50'
+                          }`}
+                        >
+                          {room}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
 
       {/* Filter Toolbar & Stats (Room View) */}
-      {viewMode === 'room' && (
+      {(viewMode === 'room' || isClassLocked) && (
         <div className="no-print space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-teal-200/80 bg-teal-50/55 px-4 py-3.5">
@@ -615,7 +852,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`Cari aset di ${activeRoom}...`}
+                placeholder={`Cari aset di ${effectiveRoom}...`}
                 className="h-10 w-full rounded-lg border border-teal-200/80 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
               />
             </div>
@@ -656,13 +893,13 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
             </h2>
             <p className="text-xs text-slate-500">{settings.schoolAddress}</p>
             <h3 className="mt-2 text-sm font-bold uppercase tracking-wide text-slate-900">
-              {viewMode === 'room'
-                ? `DAFTAR INVENTARIS SARANA & PRASARANA — ${activeRoom.toUpperCase()}`
+              {viewMode === 'room' || isClassLocked
+                ? `DAFTAR INVENTARIS SARANA & PRASARANA — ${effectiveRoom.toUpperCase()}`
                 : 'REKAPITULASI SARANA & PRASARANA — SELURUH RUANGAN'}
             </h3>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
               Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
-              {viewMode === 'room' && activeTeacher?.name
+              {(viewMode === 'room' || isClassLocked) && activeTeacher?.name
                 ? ` · Wali Kelas: ${activeTeacher.name}`
                 : ''}
               {' · '}Per Tanggal {todayDisplay}
@@ -670,26 +907,43 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
           </div>
         </div>
 
-        {viewMode === 'room' ? (
+        {viewMode === 'room' || isClassLocked ? (
           roomAssets.length === 0 ? (
             <div className="px-6 py-12 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
                 <FolderOpen className="h-6 w-6" />
               </div>
               <h3 className="mt-4 text-base font-semibold text-slate-900">
-                Belum ada aset tercatat di {activeRoom}
+                Belum ada aset tercatat di {effectiveRoom}
               </h3>
               <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-                Tambahkan inventaris barang atau fasilitas yang ada di {activeRoom} beserta jumlah dan kondisinya (Baik / Rusak).
+                Tambahkan inventaris barang atau fasilitas yang ada di {effectiveRoom} beserta jumlah dan kondisinya (Baik / Rusak).
               </p>
-              <div className="no-print mt-5 flex justify-center">
+              <div className="no-print mt-5 flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadFormatExcel}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Download Format Excel</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => importFileRef.current?.click()}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>{importing ? 'Mengimpor...' : 'Impor Sarpras'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={openAddModal}
                   className="inline-flex h-10 items-center gap-2 rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Tambah Aset di {activeRoom}</span>
+                  <span>Tambah Aset di {effectiveRoom}</span>
                 </button>
               </div>
             </div>
@@ -799,7 +1053,7 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-700">
                 <span className="font-semibold text-slate-800">
-                  Ringkasan Inventaris {activeRoom}
+                  Ringkasan Inventaris {effectiveRoom}
                 </span>
                 <span className="font-mono tabular-nums">
                   Jenis Aset: {roomStats.totalItems} · Total Unit: {roomStats.totalUnits} · Baik:{' '}
@@ -807,10 +1061,10 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                 </span>
               </div>
 
-              {isClassRoom(activeRoom) ? (
+              {isClassRoom(effectiveRoom) ? (
                 <SignatureBlock
                   settings={settings}
-                  activeClass={activeRoom}
+                  activeClass={effectiveRoom}
                   teacher={activeTeacher}
                   dateDisplayText={todayDisplay}
                   compactBorder
@@ -959,24 +1213,27 @@ export const SarprasView: React.FC<SarprasViewProps> = ({
                 </label>
                 <select
                   id="sarpras-room"
-                  value={formRoom}
+                  value={resolvedFormRoom}
+                  disabled={isClassLocked}
                   onChange={(e) => setFormRoom(e.target.value as SarprasRoom)}
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 disabled:bg-slate-50 disabled:text-slate-600"
                 >
                   <optgroup label="Kelas">
-                    {classList.map((cls) => (
+                    {visibleClassList.map((cls) => (
                       <option key={cls} value={cls}>
                         {cls}
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="Ruangan Sekolah">
-                    {SARPRAS_SPECIAL_ROOMS.map((room) => (
-                      <option key={room} value={room}>
-                        {room}
-                      </option>
-                    ))}
-                  </optgroup>
+                  {!isClassLocked && (
+                    <optgroup label="Ruangan Sekolah">
+                      {SARPRAS_SPECIAL_ROOMS.map((room) => (
+                        <option key={room} value={room}>
+                          {room}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
 
