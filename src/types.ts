@@ -65,6 +65,8 @@ export const DEVELOPER_APP_SINYIUR_LOGO_URL =
   '/assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg';
 export const DEVELOPER_APP_DIDIKIN_LOGO_URL =
   '/assets/aistudio/Didik.In_f5146a0c.png';
+export const DEVELOPER_APP_KELASSAKU_LOGO_URL =
+  '/assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg';
 export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
@@ -266,6 +268,112 @@ export interface CustomMenuItem {
   menuType: 'page' | 'link';
   content: string;
   url: string;
+  orderIndex: number;
+  isVisible: boolean;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export type HomeShortcutType = 'tab' | 'link';
+
+export const HOME_SHORTCUT_ICONS = [
+  'ClipboardCheck',
+  'BarChart3',
+  'BookOpen',
+  'NotebookPen',
+  'GraduationCap',
+  'FileCheck2',
+  'ClipboardList',
+  'Award',
+  'CalendarDays',
+  'Boxes',
+  'Mail',
+  'FolderArchive',
+  'Library',
+  'Megaphone',
+  'FileSpreadsheet',
+  'Settings',
+  'Compass',
+  'ExternalLink',
+] as const;
+
+export type HomeShortcutIconName = (typeof HOME_SHORTCUT_ICONS)[number];
+
+export const HOME_SHORTCUT_THEMES = [
+  'navy',
+  'sky',
+  'teal',
+  'emerald',
+  'amber',
+  'indigo',
+  'rose',
+] as const;
+
+export type HomeShortcutTheme = (typeof HOME_SHORTCUT_THEMES)[number];
+
+export interface HomeShortcutTargetOption {
+  tab: Exclude<AppTab, 'home' | 'custom'>;
+  label: string;
+  defaultIcon: HomeShortcutIconName;
+  defaultTheme: HomeShortcutTheme;
+  adminOnly?: boolean;
+  requiresCirculation?: boolean;
+  requiresLibraryManage?: boolean;
+}
+
+export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOption> = [
+  { tab: 'daily', label: 'Absensi Harian', defaultIcon: 'ClipboardCheck', defaultTheme: 'sky' },
+  { tab: 'recap', label: 'Rekap Kehadiran', defaultIcon: 'BarChart3', defaultTheme: 'sky' },
+  { tab: 'students', label: 'Data Siswa Kelas', defaultIcon: 'BookOpen', defaultTheme: 'navy' },
+  { tab: 'jurnalku', label: 'JurnalKu', defaultIcon: 'NotebookPen', defaultTheme: 'sky' },
+  { tab: 'cases', label: 'Buku Kasus Siswa', defaultIcon: 'BookOpen', defaultTheme: 'rose' },
+  { tab: 'modulku', label: 'ModulKu', defaultIcon: 'GraduationCap', defaultTheme: 'indigo' },
+  { tab: 'kisisoal', label: 'KisiSoal', defaultIcon: 'FileCheck2', defaultTheme: 'sky' },
+  { tab: 'nilaiku', label: 'NilaiKu', defaultIcon: 'ClipboardList', defaultTheme: 'emerald' },
+  { tab: 'raporku', label: 'RaporKu', defaultIcon: 'Award', defaultTheme: 'emerald' },
+  { tab: 'model8355', label: 'Model 8355', defaultIcon: 'FileSpreadsheet', defaultTheme: 'teal' },
+  { tab: 'schedules', label: 'Jadwal Pelajaran', defaultIcon: 'CalendarDays', defaultTheme: 'teal' },
+  { tab: 'sarpras', label: 'Sarpras', defaultIcon: 'Boxes', defaultTheme: 'teal' },
+  { tab: 'letters', label: 'Administrasi Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
+  { tab: 'documentation', label: 'Dokumentasi', defaultIcon: 'FolderArchive', defaultTheme: 'teal' },
+  { tab: 'announcements', label: 'Pengumuman', defaultIcon: 'Megaphone', defaultTheme: 'amber' },
+  { tab: 'library-books', label: 'Perpustakaan · Data Buku', defaultIcon: 'Library', defaultTheme: 'amber' },
+  {
+    tab: 'library-circulation',
+    label: 'Perpustakaan · Sirkulasi',
+    defaultIcon: 'Library',
+    defaultTheme: 'amber',
+    requiresCirculation: true,
+  },
+  {
+    tab: 'library-assets',
+    label: 'Perpustakaan · Aset',
+    defaultIcon: 'Boxes',
+    defaultTheme: 'amber',
+    requiresLibraryManage: true,
+  },
+  { tab: 'ptk', label: 'Data Master PTK', defaultIcon: 'Compass', defaultTheme: 'indigo', adminOnly: true },
+  {
+    tab: 'master-students',
+    label: 'Data Master Siswa',
+    defaultIcon: 'Compass',
+    defaultTheme: 'indigo',
+    adminOnly: true,
+  },
+  { tab: 'settings', label: 'Pengaturan Sekolah', defaultIcon: 'Settings', defaultTheme: 'navy' },
+];
+
+export interface HomeShortcutItem {
+  id: string;
+  schoolId: string;
+  title: string;
+  subtitle: string;
+  shortcutType: HomeShortcutType;
+  targetTab: string;
+  url: string;
+  iconName: HomeShortcutIconName;
+  colorTheme: HomeShortcutTheme;
   orderIndex: number;
   isVisible: boolean;
   createdBy?: string;

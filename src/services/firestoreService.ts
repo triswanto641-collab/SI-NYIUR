@@ -34,6 +34,9 @@ import {
   DOCUMENTATION_CATEGORIES,
   generateSafeId,
   getLocalDateISO,
+  HOME_SHORTCUT_ICONS,
+  HOME_SHORTCUT_TARGET_OPTIONS,
+  HOME_SHORTCUT_THEMES,
   isBootstrappedAdminEmail,
   LETTER_TYPES,
   LIBRARY_BOOK_CATEGORIES,
@@ -68,6 +71,9 @@ import {
   type DocumentationDraftFile,
   type DocumentationFileItem,
   type HomeroomTeacher,
+  type HomeShortcutIconName,
+  type HomeShortcutTheme,
+  type HomeShortcutType,
   type KisiSoalAssessmentType,
   type KisiSoalDifficulty,
   type KisiSoalDifficultyMode,
@@ -1214,6 +1220,122 @@ export async function deleteCustomMenuInFirestore(menuId: string): Promise<void>
   const path = `custom_menus/${menuId}`;
   try {
     await resilientDeleteDoc(doc(db, 'custom_menus', menuId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function normalizeHomeShortcutFields(params: {
+  title: string;
+  subtitle: string;
+  shortcutType: HomeShortcutType;
+  targetTab: string;
+  url: string;
+  iconName: HomeShortcutIconName;
+  colorTheme: HomeShortcutTheme;
+  orderIndex: number;
+  isVisible: boolean;
+}) {
+  const shortcutType: HomeShortcutType = params.shortcutType === 'link' ? 'link' : 'tab';
+  const validTab =
+    shortcutType === 'tab' &&
+    HOME_SHORTCUT_TARGET_OPTIONS.some((opt) => opt.tab === params.targetTab)
+      ? params.targetTab
+      : shortcutType === 'tab'
+        ? 'daily'
+        : '';
+  const safeUrl = shortcutType === 'link' ? clampHttpsUrl(params.url) : '';
+  if (shortcutType === 'link' && !safeUrl) {
+    throw new Error('Tautan eksternal harus diawali dengan https:// yang valid.');
+  }
+  const safeIcon: HomeShortcutIconName = (HOME_SHORTCUT_ICONS as readonly string[]).includes(
+    params.iconName
+  )
+    ? params.iconName
+    : shortcutType === 'link'
+      ? 'ExternalLink'
+      : 'Compass';
+  const safeTheme: HomeShortcutTheme = (HOME_SHORTCUT_THEMES as readonly string[]).includes(
+    params.colorTheme
+  )
+    ? params.colorTheme
+    : 'sky';
+
+  return {
+    title: clampStr(params.title, 50) || 'Pintasan Baru',
+    subtitle: clampStr(params.subtitle, 100),
+    shortcutType,
+    targetTab: validTab,
+    url: safeUrl,
+    iconName: safeIcon,
+    colorTheme: safeTheme,
+    orderIndex: Math.max(0, Math.min(1000, Math.floor(params.orderIndex || 0))),
+    isVisible: Boolean(params.isVisible),
+  };
+}
+
+export async function createHomeShortcutInFirestore(params: {
+  title: string;
+  subtitle: string;
+  shortcutType: HomeShortcutType;
+  targetTab: string;
+  url: string;
+  iconName: HomeShortcutIconName;
+  colorTheme: HomeShortcutTheme;
+  orderIndex: number;
+  isVisible: boolean;
+  uid: string;
+}): Promise<string> {
+  const id = generateSafeId('shortcut');
+  const path = `home_shortcuts/${id}`;
+  const fields = normalizeHomeShortcutFields(params);
+
+  try {
+    await resilientSetDoc(doc(db, 'home_shortcuts', id), {
+      schoolId: SCHOOL_ID,
+      ...fields,
+      createdBy: params.uid,
+      createdAt: serverTimestamp(),
+      updatedBy: params.uid,
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateHomeShortcutInFirestore(params: {
+  shortcutId: string;
+  title: string;
+  subtitle: string;
+  shortcutType: HomeShortcutType;
+  targetTab: string;
+  url: string;
+  iconName: HomeShortcutIconName;
+  colorTheme: HomeShortcutTheme;
+  orderIndex: number;
+  isVisible: boolean;
+  uid: string;
+}): Promise<void> {
+  const path = `home_shortcuts/${params.shortcutId}`;
+  const fields = normalizeHomeShortcutFields(params);
+
+  try {
+    await resilientUpdateDoc(doc(db, 'home_shortcuts', params.shortcutId), {
+      ...fields,
+      updatedBy: params.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteHomeShortcutInFirestore(shortcutId: string): Promise<void> {
+  const path = `home_shortcuts/${shortcutId}`;
+  try {
+    await resilientDeleteDoc(doc(db, 'home_shortcuts', shortcutId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

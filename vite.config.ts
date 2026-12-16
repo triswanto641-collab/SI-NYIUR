@@ -28,6 +28,7 @@ export default defineConfig(() => {
           'assets/aistudio/LOGO-KABUPATEN-SAMBAS_c319ab6e.png',
           'assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg',
           'assets/aistudio/Didik.In_f5146a0c.png',
+          'assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg',
           'assets/aistudio/Gemini_Generated_Image_8jror08jror08jro_fca0fa24.jpeg',
           'assets/aistudio/11111111111111_2b5757cb.png',
           'icon.svg',

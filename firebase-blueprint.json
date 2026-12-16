@@ -2967,6 +2967,108 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "HomeShortcut": {
+      "title": "HomeShortcut",
+      "description": "Quick access shortcut menu item displayed below the Home announcement block, managed exclusively by the application initiator.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "pattern": "^sd_utama$",
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "shortcutType": {
+          "type": "string",
+          "enum": ["tab", "link"]
+        },
+        "targetTab": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "iconName": {
+          "type": "string",
+          "enum": [
+            "ClipboardCheck",
+            "BarChart3",
+            "BookOpen",
+            "NotebookPen",
+            "GraduationCap",
+            "FileCheck2",
+            "ClipboardList",
+            "Award",
+            "CalendarDays",
+            "Boxes",
+            "Mail",
+            "FolderArchive",
+            "Library",
+            "Megaphone",
+            "FileSpreadsheet",
+            "Settings",
+            "Compass",
+            "ExternalLink"
+          ]
+        },
+        "colorTheme": {
+          "type": "string",
+          "enum": ["navy", "sky", "teal", "emerald", "amber", "indigo", "rose"]
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "isVisible": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "title",
+        "subtitle",
+        "shortcutType",
+        "targetTab",
+        "url",
+        "iconName",
+        "colorTheme",
+        "orderIndex",
+        "isVisible",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3117,6 +3219,10 @@
     "/nilaiku_grades/{gradeId}": {
       "schema": { "$ref": "#/entities/NilaiKuGrade" },
       "description": "NilaiKu per-student Formative TP, Summative Lingkup Materi, STS, SAS, and computed Final Score records."
+    },
+    "/home_shortcuts/{shortcutId}": {
+      "schema": { "$ref": "#/entities/HomeShortcut" },
+      "description": "Quick access shortcut menu items displayed below the Home announcement block, writable solely by the application initiator."
     }
   }
 }

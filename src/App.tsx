@@ -185,6 +185,9 @@ import {
   type DocumentationCategory,
   type HolidayItem,
   type HomeroomTeacher,
+  type HomeShortcutIconName,
+  type HomeShortcutItem,
+  type HomeShortcutTheme,
   type KisiSoalAssessmentType,
   type KisiSoalDifficulty,
   type KisiSoalDifficultyMode,
@@ -365,6 +368,7 @@ export default function App() {
     DEFAULT_DEVELOPER_PROFILE
   );
   const [customMenus, setCustomMenus] = useState<CustomMenuItem[]>([]);
+  const [homeShortcuts, setHomeShortcuts] = useState<HomeShortcutItem[]>([]);
   const [teachersByClass, setTeachersByClass] = useState<Partial<Record<ClassName, HomeroomTeacher>>>({});
   const [existingTeacherClasses, setExistingTeacherClasses] = useState<Set<ClassName>>(new Set());
   const [allStudents, setAllStudents] = useState<Student[]>([]);
@@ -1298,12 +1302,53 @@ export default function App() {
       },
     });
 
+    const unsubHomeShortcuts = subscribeFirestoreQuery({
+      collectionName: 'home_shortcuts',
+      q: query(collection(db, 'home_shortcuts'), where('schoolId', '==', SCHOOL_ID), limit(50)),
+      schoolId: SCHOOL_ID,
+      limitCount: 50,
+      onNext: (snap) => {
+        const list: HomeShortcutItem[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          list.push({
+            id: docSnap.id,
+            schoolId: d.schoolId || SCHOOL_ID,
+            title: String(d.title || 'Pintasan'),
+            subtitle: String(d.subtitle || ''),
+            shortcutType: d.shortcutType === 'link' ? 'link' : 'tab',
+            targetTab: String(d.targetTab || ''),
+            url: String(d.url || ''),
+            iconName: (d.iconName || 'Compass') as HomeShortcutIconName,
+            colorTheme: (d.colorTheme || 'sky') as HomeShortcutTheme,
+            orderIndex: typeof d.orderIndex === 'number' ? d.orderIndex : 0,
+            isVisible: Boolean(d.isVisible),
+            createdBy: d.createdBy,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort(
+          (a, b) => a.orderIndex - b.orderIndex || a.title.localeCompare(b.title, 'id')
+        );
+        setHomeShortcuts(list);
+      },
+      onError: (error) => {
+        handleListenerErrorRef.current(error, OperationType.LIST, 'home_shortcuts', false);
+      },
+    });
+
     return () => {
       unsubHolidays();
       unsubAppConfig();
       unsubDeveloperProfile();
       unsubCustomMenus();
       unsubAnnouncements();
+      unsubHomeShortcuts();
     };
   }, [authReady, firebaseUser]);
 
@@ -2824,6 +2869,47 @@ export default function App() {
   const canAccessCirculation = isAdminUser || isPrincipalUser || isLibrarianUser;
   const canManageLibrary = isAdminUser || isLibrarianUser;
 
+  const handleOpenShortcutTab = (tab: AppTab) => {
+    if ((tab === 'ptk' || tab === 'master-students') && !isAdminUser) return;
+    if (tab === 'library-circulation' && !canAccessCirculation) return;
+    if (tab === 'library-assets' && !canManageLibrary) return;
+    setActiveTab(tab);
+    setActiveCustomMenuId(null);
+    setMobileSidebarOpen(false);
+    if (tab === 'ptk' || tab === 'master-students') {
+      setDataMasterOpen(true);
+    } else if (
+      tab === 'model8355' ||
+      tab === 'schedules' ||
+      tab === 'sarpras' ||
+      tab === 'letters' ||
+      tab === 'documentation'
+    ) {
+      setAdministrasiSekolahOpen(true);
+    } else if (
+      tab === 'daily' ||
+      tab === 'recap' ||
+      tab === 'students' ||
+      tab === 'jurnalku' ||
+      tab === 'cases' ||
+      tab === 'modulku' ||
+      tab === 'kisisoal' ||
+      tab === 'nilaiku' ||
+      tab === 'raporku'
+    ) {
+      setAdministrasiKelasOpen(true);
+      if (tab === 'daily' || tab === 'recap' || tab === 'students') {
+        setAbsensiMenuOpen(true);
+      }
+    } else if (
+      tab === 'library-books' ||
+      tab === 'library-circulation' ||
+      tab === 'library-assets'
+    ) {
+      setLibraryMenuOpen(true);
+    }
+  };
+
   // Backfill staff_roles automatically when Admin loads accounts/PTK/settings
   useEffect(() => {
     if (!authReady || !firebaseUser || !isAdminUser || teacherAccounts.length === 0) return;
@@ -4282,6 +4368,12 @@ export default function App() {
                   setActiveTab('announcements');
                   setActiveCustomMenuId(null);
                 }}
+                homeShortcuts={homeShortcuts}
+                uid={uid}
+                isAdmin={isAdmin}
+                canAccessCirculation={canAccessCirculation}
+                canManageLibrary={canManageLibrary}
+                onNavigateTab={handleOpenShortcutTab}
                 welcomeUserName={
                   loggedInTeacherIdentity.name ||
                   userProfile?.displayName ||

@@ -283,6 +283,50 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidHomeShortcut(data) {
+      return data.keys().hasAll([
+          'schoolId', 'title', 'subtitle', 'shortcutType', 'targetTab', 'url',
+          'iconName', 'colorTheme', 'orderIndex', 'isVisible',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'title', 'subtitle', 'shortcutType', 'targetTab', 'url',
+          'iconName', 'colorTheme', 'orderIndex', 'isVisible',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 50
+        && data.subtitle is string && data.subtitle.size() <= 100
+        && data.shortcutType is string && data.shortcutType in ['tab', 'link']
+        && data.targetTab is string && data.targetTab.size() <= 40
+        && data.url is string && data.url.size() <= 300
+        && (data.url == '' || data.url.matches('^https://[^\\s]{1,292}$'))
+        && (
+          (data.shortcutType == 'tab' && data.targetTab in [
+            'daily', 'recap', 'students', 'jurnalku', 'cases', 'modulku',
+            'kisisoal', 'nilaiku', 'raporku', 'model8355', 'schedules',
+            'sarpras', 'letters', 'documentation', 'announcements',
+            'library-books', 'library-circulation', 'library-assets',
+            'ptk', 'master-students', 'settings'
+          ] && data.url == '')
+          || (data.shortcutType == 'link' && data.url.matches('^https://[^\\s]{1,292}$') && data.targetTab == '')
+        )
+        && data.iconName is string && data.iconName in [
+          'ClipboardCheck', 'BarChart3', 'BookOpen', 'NotebookPen',
+          'GraduationCap', 'FileCheck2', 'ClipboardList', 'Award',
+          'CalendarDays', 'Boxes', 'Mail', 'FolderArchive',
+          'Library', 'Megaphone', 'FileSpreadsheet', 'Settings',
+          'Compass', 'ExternalLink'
+        ]
+        && data.colorTheme is string && data.colorTheme in ['navy', 'sky', 'teal', 'emerald', 'amber', 'indigo', 'rose']
+        && data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000
+        && data.isVisible is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAnnouncement(data) {
       return data.keys().hasAll([
           'schoolId', 'title', 'content', 'priority', 'isPinned',
@@ -2401,6 +2445,32 @@ service cloud.firestore {
         || (('schoolId' in existing()) && isValidSchoolId(existing().schoolId))
         || (!('schoolId' in existing()) && isAdmin())
       );
+    }
+
+    // 37. Home Screen Shortcut Menu ("Menu Pintasan" below Announcement, Initiator-Only Write)
+    match /home_shortcuts/{shortcutId} {
+      allow get: if isValidId(shortcutId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(shortcutId)
+        && isBootstrappedAdmin()
+        && isValidHomeShortcut(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(shortcutId)
+        && isBootstrappedAdmin()
+        && resource != null
+        && isValidHomeShortcut(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(shortcutId) && isBootstrappedAdmin() && isValidSchoolId(existing().schoolId);
     }
   }
 }

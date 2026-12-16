@@ -13,6 +13,7 @@ import {
   APP_VERSION,
   DEFAULT_DEVELOPER_PROFILE,
   DEVELOPER_APP_DIDIKIN_LOGO_URL,
+  DEVELOPER_APP_KELASSAKU_LOGO_URL,
   DEVELOPER_APP_SINYIUR_LOGO_URL,
   LOGIN_SCHOOL_LOGO_URL,
   PEMDA_SAMBAS_LOGO_URL,
@@ -404,7 +405,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Footer Aplikasi Inisiator (Tengah Bawah Bilah Kanan dalam 1 Kotak Tanpa Sudut) */}
         <footer className="relative z-10 flex w-full justify-center text-xs text-slate-600">
           <div
-            aria-label="Aplikasi Inisiator: SI-NYIUR dan Didik.In"
+            aria-label="Aplikasi Inisiator: SI-NYIUR, Didik.In, dan Kelas Saku"
             className="flex flex-col items-center gap-1.5"
           >
             <span className="text-[10px] font-semibold tracking-wide text-slate-600">
@@ -442,6 +443,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
                 <span className="text-[9px] font-semibold tracking-tight text-slate-700">
                   Didik.In
+                </span>
+              </div>
+
+              <span aria-hidden="true" className="h-6 w-px bg-slate-300/75" />
+
+              <div className="flex flex-col items-center gap-0.5" title="CO-PILOT KELAS SAKU">
+                <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-none border border-slate-300/80 bg-white p-0.5 sm:h-7 sm:w-7">
+                  <img
+                    src={DEVELOPER_APP_KELASSAKU_LOGO_URL}
+                    alt="Logo Aplikasi CO-PILOT KELAS SAKU"
+                    width={28}
+                    height={28}
+                    loading="eager"
+                    decoding="async"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+                <span className="whitespace-nowrap text-[9px] font-semibold tracking-tight text-slate-700">
+                  Kelas Saku
                 </span>
               </div>
             </div>
