@@ -938,55 +938,145 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       }
     }
 
-    setIsSaving(true);
-    try {
-      await saveNilaiKuConfigInFirestore({
+    const sameFormativeUnits = (
+      a: NilaiKuFormativeUnit[] = [],
+      b: NilaiKuFormativeUnit[] = []
+    ) =>
+      a.length === b.length &&
+      a.every(
+        (u, idx) =>
+          u.id === b[idx].id &&
+          u.title === b[idx].title &&
+          (u.tps || []).length === (b[idx].tps || []).length &&
+          (u.tps || []).every(
+            (tp, tIdx) =>
+              tp.id === b[idx].tps[tIdx].id &&
+              tp.code === b[idx].tps[tIdx].code &&
+              tp.label === b[idx].tps[tIdx].label
+          )
+      );
+    const sameSummativeUnits = (
+      a: NilaiKuSummativeUnit[] = [],
+      b: NilaiKuSummativeUnit[] = []
+    ) =>
+      a.length === b.length &&
+      a.every((u, idx) => u.id === b[idx].id && u.title === b[idx].title);
+
+    const safeKkmVal = Math.max(0, Math.min(100, Math.round(parsedKkm.value * 100) / 100));
+    const safeFwVal = Math.max(
+      0,
+      Math.min(100, Math.round((Number.isFinite(formativeWeight) ? formativeWeight : 40) * 100) / 100)
+    );
+    const safeSwVal = Math.max(
+      0,
+      Math.min(100, Math.round((Number.isFinite(summativeWeight) ? summativeWeight : 60) * 100) / 100)
+    );
+
+    const configChanged =
+      !activeNilaiKuConfig ||
+      (activeNilaiKuConfig.calculationMode || 'rata_terisi') !== calculationMode ||
+      (activeNilaiKuConfig.formativeWeight ?? 40) !== safeFwVal ||
+      (activeNilaiKuConfig.summativeWeight ?? 60) !== safeSwVal ||
+      (typeof activeNilaiKuConfig.kkm === 'number' ? activeNilaiKuConfig.kkm : 75) !== safeKkmVal ||
+      !sameFormativeUnits(activeNilaiKuConfig.formativeUnits || [], formativeUnits) ||
+      !sameSummativeUnits(activeNilaiKuConfig.summativeUnits || [], summativeUnits);
+
+    const sameFormativeScores = (
+      a: NilaiKuFormativeScoreItem[] = [],
+      b: NilaiKuFormativeScoreItem[] = []
+    ) =>
+      a.length === b.length &&
+      a.every(
+        (item, idx) =>
+          item.unitId === b[idx].unitId &&
+          item.tpId === b[idx].tpId &&
+          item.score === b[idx].score
+      );
+    const sameSummativeScores = (
+      a: NilaiKuSummativeScoreItem[] = [],
+      b: NilaiKuSummativeScoreItem[] = []
+    ) =>
+      a.length === b.length &&
+      a.every((item, idx) => item.unitId === b[idx].unitId && item.score === b[idx].score);
+    const normScore = (v: number | null | undefined) =>
+      v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 100) / 100;
+
+    const entriesToSave: NilaiKuGradeBatchInput[] = [];
+    const docIdsToDeleteIfEmptied: string[] = [];
+
+    classStudents.forEach((stu) => {
+      const s = rowSummariesByStudentId[stu.id];
+      if (!s) return;
+      const expectedDocId = buildNilaiKuGradeDocId(
         academicYear,
         semester,
-        className: effectiveClass,
-        subjectName: activeSubject,
-        formativeUnits,
-        summativeUnits,
-        calculationMode,
-        formativeWeight,
-        summativeWeight,
-        kkm: parsedKkm.value,
-        existingConfig: activeNilaiKuConfig,
-        uid,
+        effectiveClass,
+        activeSubject,
+        stu.id
+      );
+      const existingRecord = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
+
+      if (s.filledCount === 0) {
+        if (existingRecord) {
+          docIdsToDeleteIfEmptied.push(existingRecord.id);
+        }
+        return;
+      }
+
+      if (existingRecord) {
+        const cleanStudentName = (stu.name || 'Siswa').trim().slice(0, 120) || 'Siswa';
+        const cleanNis = (stu.nis || '-').trim().slice(0, 30) || '-';
+        const cleanNisn = (stu.nisn || '-').trim().slice(0, 30) || '-';
+        const isUnchanged =
+          existingRecord.className === effectiveClass &&
+          existingRecord.studentName === cleanStudentName &&
+          existingRecord.nis === cleanNis &&
+          existingRecord.nisn === cleanNisn &&
+          normScore(existingRecord.stsScore) === normScore(s.stsScore) &&
+          normScore(existingRecord.sasScore) === normScore(s.sasScore) &&
+          normScore(existingRecord.finalScore) === normScore(s.finalScore) &&
+          sameFormativeScores(existingRecord.formativeScores || [], s.formativeScores) &&
+          sameSummativeScores(existingRecord.summativeUnitScores || [], s.summativeUnitScores);
+
+        if (isUnchanged) return;
+      }
+
+      entriesToSave.push({
+        student: stu,
+        formativeScores: s.formativeScores,
+        summativeUnitScores: s.summativeUnitScores,
+        stsScore: s.stsScore,
+        sasScore: s.sasScore,
+        finalScore: s.finalScore,
+        existingRecord,
       });
+    });
 
-      const entriesToSave: NilaiKuGradeBatchInput[] = [];
-      const docIdsToDeleteIfEmptied: string[] = [];
+    if (!configChanged && entriesToSave.length === 0 && docIdsToDeleteIfEmptied.length === 0) {
+      dirtyConfigRef.current = false;
+      dirtyStudentIdsRef.current.clear();
+      showToast('Semua pengaturan & nilai siswa sudah tersimpan (tidak ada perubahan).', 'info');
+      return;
+    }
 
-      classStudents.forEach((stu) => {
-        const s = rowSummariesByStudentId[stu.id];
-        if (!s) return;
-        const expectedDocId = buildNilaiKuGradeDocId(
+    setIsSaving(true);
+    try {
+      if (configChanged) {
+        await saveNilaiKuConfigInFirestore({
           academicYear,
           semester,
-          effectiveClass,
-          activeSubject,
-          stu.id
-        );
-        const existingRecord = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
-
-        if (s.filledCount === 0) {
-          if (existingRecord) {
-            docIdsToDeleteIfEmptied.push(existingRecord.id);
-          }
-          return;
-        }
-
-        entriesToSave.push({
-          student: stu,
-          formativeScores: s.formativeScores,
-          summativeUnitScores: s.summativeUnitScores,
-          stsScore: s.stsScore,
-          sasScore: s.sasScore,
-          finalScore: s.finalScore,
-          existingRecord,
+          className: effectiveClass,
+          subjectName: activeSubject,
+          formativeUnits,
+          summativeUnits,
+          calculationMode,
+          formativeWeight,
+          summativeWeight,
+          kkm: parsedKkm.value,
+          existingConfig: activeNilaiKuConfig,
+          uid,
         });
-      });
+      }
 
       let savedCount = 0;
       if (entriesToSave.length > 0) {
@@ -1007,8 +1097,8 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       dirtyStudentIdsRef.current.clear();
 
       showToast(
-        savedCount > 0
-          ? `KKM (${parsedKkm.value}), struktur kolom & ${savedCount} data nilai ${activeSubject} (${effectiveClass}) berhasil disimpan.`
+        savedCount > 0 || docIdsToDeleteIfEmptied.length > 0
+          ? `${configChanged ? `KKM (${parsedKkm.value}), struktur kolom & ` : ''}${savedCount} perubahan nilai ${activeSubject} (${effectiveClass}) berhasil disimpan.`
           : `Pengaturan KKM (${parsedKkm.value}) & kolom penilaian ${activeSubject} (${effectiveClass}) berhasil disimpan.`,
         'success'
       );

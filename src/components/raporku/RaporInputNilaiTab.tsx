@@ -473,6 +473,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     }
 
     const entriesToSave = [];
+    let unchangedSavedCount = 0;
     for (const stu of students) {
       const d = drafts[stu.id];
       if (!d) continue;
@@ -508,19 +509,53 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         selectedSubject,
         stu.id
       );
+      const existingRecord = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
+      const normalizedScore = Math.max(0, Math.min(100, Math.round(parsedScore)));
+      const optSet = new Set(d.optimalTpIds);
+      const cleanImpIds = d.improvementTpIds.filter((id) => !optSet.has(id));
+      const cleanDescription = d.description.trim().slice(0, 2000);
+      const cleanStudentName = (stu.name || 'Siswa').trim().slice(0, 120) || 'Siswa';
+      const cleanNis = (stu.nis || '-').trim().slice(0, 30) || '-';
+      const cleanNisn = (stu.nisn || '-').trim().slice(0, 30) || '-';
+
+      if (existingRecord) {
+        const sameArray = (a: string[] = [], b: string[] = []) =>
+          a.length === b.length && a.every((val, idx) => val === b[idx]);
+        const isUnchanged =
+          existingRecord.className === activeClass &&
+          existingRecord.fase === activeFase &&
+          existingRecord.studentName === cleanStudentName &&
+          existingRecord.nis === cleanNis &&
+          existingRecord.nisn === cleanNisn &&
+          existingRecord.score === normalizedScore &&
+          sameArray(existingRecord.optimalTpIds || [], d.optimalTpIds) &&
+          sameArray(existingRecord.improvementTpIds || [], cleanImpIds) &&
+          (existingRecord.description || '') === cleanDescription;
+
+        if (isUnchanged) {
+          unchangedSavedCount += 1;
+          continue;
+        }
+      }
 
       entriesToSave.push({
         student: stu,
         score: parsedScore,
         optimalTpIds: d.optimalTpIds,
-        improvementTpIds: d.improvementTpIds,
-        description: d.description.trim(),
-        existingRecord: savedByStudentId[stu.id] || savedByDocId[expectedDocId],
+        improvementTpIds: cleanImpIds,
+        description: cleanDescription,
+        existingRecord,
       });
     }
 
     if (entriesToSave.length === 0) {
-      showToast('Isi minimal satu Nilai Rapor siswa terlebih dahulu.', 'error');
+      dirtyStudentIdsRef.current.clear();
+      setImportSummary(null);
+      if (unchangedSavedCount > 0) {
+        showToast('Semua nilai rapor siswa sudah tersimpan (tidak ada perubahan).', 'info');
+      } else {
+        showToast('Isi minimal satu Nilai Rapor siswa terlebih dahulu.', 'error');
+      }
       return;
     }
 
@@ -538,7 +573,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
       dirtyStudentIdsRef.current.clear();
       setImportSummary(null);
       showToast(
-        `Berhasil menyimpan ${savedCount} nilai ${selectedSubject} untuk ${activeClass}.`,
+        `Berhasil menyimpan ${savedCount} perubahan nilai ${selectedSubject} untuk ${activeClass}.`,
         'success'
       );
     } catch (err) {

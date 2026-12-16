@@ -716,7 +716,9 @@ export default function App() {
           showToastRef.current('Berhasil masuk dan menyinkronkan data dari Cloud Firestore.', 'success');
         }
 
-        void ensureUserProfile(user)
+        void ensureUserProfile(user, {
+          knownIsAdmin: isBootAdmin || grantedExplicitAdmin,
+        })
           .then((profile) => {
             if (seq === authCheckSeqRef.current) {
               setUserProfile(profile);

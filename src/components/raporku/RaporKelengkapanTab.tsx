@@ -896,34 +896,120 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       return;
     }
 
-    const entries = students.map((stu) => {
+    const entriesToSave = [];
+    for (const stu of students) {
       const d = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
       const parseNonNeg = (raw: string) => {
         const n = Number(raw);
         if (!Number.isFinite(n)) return 0;
         return Math.max(0, Math.min(365, Math.round(n)));
       };
-      return {
+
+      const sick = parseNonNeg(d.sick);
+      const permission = parseNonNeg(d.permission);
+      const absent = parseNonNeg(d.absent);
+      const extracurriculars = (d.extracurriculars || [])
+        .filter((item) => item.name.trim().length > 0)
+        .slice(0, 5)
+        .map((item) => ({
+          name: item.name.trim().slice(0, 80),
+          grade: (item.grade || '').trim().slice(0, 40) || 'Baik',
+          description: (item.description || '').trim().slice(0, 300),
+        }));
+      const homeroomNote = d.homeroomNote.trim().slice(0, 1500);
+      const heightCm = d.heightCm.trim().slice(0, 20);
+      const weightKg = d.weightKg.trim().slice(0, 20);
+      const healthHearing = d.healthHearing.trim().slice(0, 80);
+      const healthVision = d.healthVision.trim().slice(0, 80);
+      const healthDental = d.healthDental.trim().slice(0, 80);
+      const achievementAcademic = (
+        d.achievementAcademic.trim() ||
+        academicRankings[stu.id]?.label ||
+        ''
+      ).slice(0, 160);
+      const achievementSports = d.achievementSports.trim().slice(0, 160);
+      const achievementArts = d.achievementArts.trim().slice(0, 160);
+      const existingRecord = savedByStudentId[stu.id];
+
+      if (existingRecord) {
+        const existingEkskul = (existingRecord.extracurriculars || []).slice(0, 5);
+        const sameEkskul =
+          existingEkskul.length === extracurriculars.length &&
+          existingEkskul.every(
+            (ex, idx) =>
+              (ex.name || '') === extracurriculars[idx].name &&
+              (ex.grade || 'Baik') === extracurriculars[idx].grade &&
+              (ex.description || '') === extracurriculars[idx].description
+          );
+        const cleanStudentName = (stu.name || 'Siswa').trim().slice(0, 120) || 'Siswa';
+        const cleanNis = (stu.nis || '-').trim().slice(0, 30) || '-';
+        const cleanNisn = (stu.nisn || '-').trim().slice(0, 30) || '-';
+
+        const isUnchanged =
+          existingRecord.className === activeClass &&
+          existingRecord.studentName === cleanStudentName &&
+          existingRecord.nis === cleanNis &&
+          existingRecord.nisn === cleanNisn &&
+          (existingRecord.sick ?? 0) === sick &&
+          (existingRecord.permission ?? 0) === permission &&
+          (existingRecord.absent ?? 0) === absent &&
+          sameEkskul &&
+          (existingRecord.homeroomNote || '') === homeroomNote &&
+          (existingRecord.heightCm || '') === heightCm &&
+          (existingRecord.weightKg || '') === weightKg &&
+          (existingRecord.healthHearing || '') === healthHearing &&
+          (existingRecord.healthVision || '') === healthVision &&
+          (existingRecord.healthDental || '') === healthDental &&
+          (existingRecord.achievementAcademic || '') === achievementAcademic &&
+          (existingRecord.achievementSports || '') === achievementSports &&
+          (existingRecord.achievementArts || '') === achievementArts;
+
+        if (isUnchanged) continue;
+      } else {
+        const hasAnyData =
+          sick > 0 ||
+          permission > 0 ||
+          absent > 0 ||
+          extracurriculars.length > 0 ||
+          homeroomNote !== '' ||
+          heightCm !== '' ||
+          weightKg !== '' ||
+          healthHearing !== '' ||
+          healthVision !== '' ||
+          healthDental !== '' ||
+          achievementAcademic !== '' ||
+          achievementSports !== '' ||
+          achievementArts !== '';
+
+        if (!hasAnyData && !dirtyStudentIdsRef.current.has(stu.id)) {
+          continue;
+        }
+      }
+
+      entriesToSave.push({
         student: stu,
-        sick: parseNonNeg(d.sick),
-        permission: parseNonNeg(d.permission),
-        absent: parseNonNeg(d.absent),
-        extracurriculars: (d.extracurriculars || [])
-          .filter((item) => item.name.trim().length > 0)
-          .slice(0, 5),
-        homeroomNote: d.homeroomNote.trim(),
-        heightCm: d.heightCm.trim(),
-        weightKg: d.weightKg.trim(),
-        healthHearing: d.healthHearing.trim(),
-        healthVision: d.healthVision.trim(),
-        healthDental: d.healthDental.trim(),
-        achievementAcademic:
-          d.achievementAcademic.trim() || academicRankings[stu.id]?.label || '',
-        achievementSports: d.achievementSports.trim(),
-        achievementArts: d.achievementArts.trim(),
-        existingRecord: savedByStudentId[stu.id],
-      };
-    });
+        sick,
+        permission,
+        absent,
+        extracurriculars,
+        homeroomNote,
+        heightCm,
+        weightKg,
+        healthHearing,
+        healthVision,
+        healthDental,
+        achievementAcademic,
+        achievementSports,
+        achievementArts,
+        existingRecord,
+      });
+    }
+
+    if (entriesToSave.length === 0) {
+      dirtyStudentIdsRef.current.clear();
+      showToast('Semua data kelengkapan siswa sudah tersimpan (tidak ada perubahan).', 'info');
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -931,12 +1017,12 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         academicYear,
         semester,
         className: activeClass,
-        entries,
+        entries: entriesToSave,
         uid,
       });
       dirtyStudentIdsRef.current.clear();
       showToast(
-        `Kelengkapan Rapor (${count} siswa ${activeClass}) berhasil disimpan.`,
+        `Kelengkapan Rapor (${count} perubahan siswa ${activeClass}) berhasil disimpan.`,
         'success'
       );
     } catch (err) {

@@ -52,16 +52,21 @@ export const HomeroomSettingsView: React.FC<HomeroomSettingsViewProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
-      await saveHomeroomTeachersOnly({
+      const updatedCount = await saveHomeroomTeachersOnly({
         teachers: teacherForms,
         existingTeacherClasses,
+        existingTeachersByClass: teachersByClass,
         classes: classList,
         uid,
       });
-      showToast(
-        `Data Wali Kelas (${classList.length} Rombel) berhasil disimpan ke Cloud Firestore.`,
-        'success'
-      );
+      if (updatedCount === 0) {
+        showToast('Data Wali Kelas sudah tersimpan (tidak ada perubahan).', 'info');
+      } else {
+        showToast(
+          `${updatedCount} data Wali Kelas berhasil disimpan ke Cloud Firestore.`,
+          'success'
+        );
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? `Gagal menyimpan wali kelas: ${err.message}` : 'Gagal menyimpan data wali kelas.',

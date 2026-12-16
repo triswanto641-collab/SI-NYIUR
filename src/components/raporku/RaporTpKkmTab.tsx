@@ -200,6 +200,35 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
       return;
     }
 
+    const nextSeniBranch = selectedBaseSubject === 'Seni' ? selectedSeniBranch : '';
+    const nextTpItems = filledRows.slice(0, 30).map((row, idx) => ({
+      id: row.id || `tp_${idx + 1}`,
+      tingkat: selectedTingkat,
+      fase: derivedFase,
+      semester,
+      description: row.description.trim().slice(0, 500),
+    }));
+
+    if (
+      existingConfig &&
+      existingConfig.kkm === Math.round(parsedKkm) &&
+      (existingConfig.tingkat || '') === selectedTingkat &&
+      (existingConfig.baseSubject || '') === selectedBaseSubject &&
+      (existingConfig.seniBranch || '') === nextSeniBranch &&
+      existingConfig.subjectName === resolvedSubjectName &&
+      (existingConfig.tpItems || []).length === nextTpItems.length &&
+      (existingConfig.tpItems || []).every(
+        (tp, idx) =>
+          tp.id === nextTpItems[idx].id &&
+          (tp.description || '').trim() === nextTpItems[idx].description &&
+          tp.semester === nextTpItems[idx].semester
+      )
+    ) {
+      setIsAtpEditMode(false);
+      showToast('Data TP & KKM sudah tersimpan (tidak ada perubahan).', 'info');
+      return;
+    }
+
     setIsSaving(true);
     try {
       await saveRaporTpConfigInFirestore({
@@ -208,16 +237,10 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
         tingkat: selectedTingkat,
         fase: derivedFase,
         baseSubject: selectedBaseSubject,
-        seniBranch: selectedBaseSubject === 'Seni' ? selectedSeniBranch : '',
+        seniBranch: nextSeniBranch,
         subjectName: resolvedSubjectName,
         kkm: parsedKkm,
-        tpItems: filledRows.map((row, idx) => ({
-          id: row.id || `tp_${idx + 1}`,
-          tingkat: selectedTingkat,
-          fase: derivedFase,
-          semester,
-          description: row.description.trim(),
-        })),
+        tpItems: nextTpItems,
         existingConfig,
         uid,
       });

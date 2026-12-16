@@ -15,6 +15,7 @@ import {
 } from '../firebase';
 import {
   resilientCheckDocExists,
+  resilientCheckDocExistsLocalOnly,
   resilientDeleteDoc,
   resilientGetDoc,
   resilientGetDocs,
@@ -24,6 +25,7 @@ import {
   resilientWriteBatch,
   type ResilientWriteBatch,
 } from './resilientFirestore';
+import { getCachedCollectionEntries } from './supabaseBackup';
 import {
   buildPromotionRecordId,
   CLASS_LIST,
@@ -206,7 +208,10 @@ async function safeReplaceLegacyDocInFirestore(params: {
   await resilientSetDoc(ref, createPayload);
 }
 
-export async function ensureUserProfile(user: User): Promise<UserProfile> {
+export async function ensureUserProfile(
+  user: User,
+  options?: { knownIsAdmin?: boolean }
+): Promise<UserProfile> {
   const userRef = doc(db, 'users', user.uid);
   const email = clampStr(user.email, 200) || 'pengguna@sekolah.id';
   const displayName = clampStr(user.displayName, 120) || email.split('@')[0] || 'Pengguna';
@@ -214,9 +219,9 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
 
   try {
     const snap = await resilientGetDoc(userRef);
-    let isExplicitAdmin = isBootAdmin;
+    let isExplicitAdmin = isBootAdmin || Boolean(options?.knownIsAdmin);
 
-    if (!isExplicitAdmin) {
+    if (!isExplicitAdmin && options?.knownIsAdmin === undefined) {
       try {
         const adminSnap = await resilientGetDoc(doc(db, 'admins', user.uid));
         if (adminSnap.exists()) isExplicitAdmin = true;
@@ -251,7 +256,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       needsRoleUpgrade ||
       existing.displayName !== displayName ||
       lastLoginMs === 0 ||
-      Date.now() - lastLoginMs > 12 * 60 * 60 * 1000;
+      Date.now() - lastLoginMs > 24 * 60 * 60 * 1000;
 
     if (shouldRefreshProfile) {
       await resilientUpdateDoc(userRef, {
@@ -275,7 +280,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       uid: user.uid,
       email,
       displayName,
-      role: isBootAdmin ? 'admin' : 'user',
+      role: isBootAdmin || Boolean(options?.knownIsAdmin) ? 'admin' : 'user',
     };
   }
 }
@@ -416,14 +421,31 @@ export async function saveSchoolSettingsOnly(params: {
 export async function saveHomeroomTeachersOnly(params: {
   teachers: Record<ClassName, { name: string; nip: string }>;
   existingTeacherClasses: Set<ClassName>;
+  existingTeachersByClass?: Partial<Record<ClassName, HomeroomTeacher>>;
   classes?: ClassName[];
   uid: string;
-}): Promise<void> {
-  const { teachers, existingTeacherClasses, classes, uid } = params;
+}): Promise<number> {
+  const { teachers, existingTeacherClasses, existingTeachersByClass, classes, uid } = params;
   const effectiveUid = auth.currentUser?.uid || uid;
   const targetClasses = classes && classes.length > 0 ? classes : [...CLASS_LIST];
 
-  const ops: Array<(batch: ResilientWriteBatch) => void> = targetClasses.map((cls) => {
+  const changedClasses = targetClasses.filter((cls) => {
+    if (!existingTeacherClasses.has(cls) || !existingTeachersByClass?.[cls]) {
+      return true;
+    }
+    const tData = teachers[cls] || { name: '', nip: '' };
+    const nextName = clampStr(tData.name, 120);
+    const nextNip = clampStr(tData.nip, 40);
+    const prevName = clampStr(existingTeachersByClass[cls]?.name, 120);
+    const prevNip = clampStr(existingTeachersByClass[cls]?.nip, 40);
+    return nextName !== prevName || nextNip !== prevNip;
+  });
+
+  if (changedClasses.length === 0) {
+    return 0;
+  }
+
+  const ops: Array<(batch: ResilientWriteBatch) => void> = changedClasses.map((cls) => {
     const slug = classToSlug(cls);
     const tRef = doc(db, 'homeroom_teachers', slug);
     const tData = teachers[cls] || { name: '', nip: '' };
@@ -448,8 +470,9 @@ export async function saveHomeroomTeachersOnly(params: {
 
   try {
     await commitBatchedOperations(ops, 'homeroom_teachers', 10);
+    return changedClasses.length;
   } catch (batchErr) {
-    for (const cls of targetClasses) {
+    for (const cls of changedClasses) {
       const slug = classToSlug(cls);
       const tRef = doc(db, 'homeroom_teachers', slug);
       const tData = teachers[cls] || { name: '', nip: '' };
@@ -482,6 +505,7 @@ export async function saveHomeroomTeachersOnly(params: {
         handleFirestoreError(singleErr || batchErr, OperationType.WRITE, `homeroom_teachers/${slug}`);
       }
     }
+    return changedClasses.length;
   }
 }
 
@@ -561,34 +585,44 @@ async function commitBatchedOperations(
 
 export async function deleteStudentAndAttendance(studentId: string): Promise<void> {
   try {
-    const attSnap = await resilientGetDocs(
-      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
-      { collectionName: 'attendance' }
-    );
+    const cachedAttendance = getCachedCollectionEntries('attendance', SCHOOL_ID);
     const ops: Array<(batch: ResilientWriteBatch) => void> = [];
-    attSnap.forEach((d) => {
-      if (d.data().studentId === studentId) {
-        ops.push((b) => b.delete(d.ref));
-      }
-    });
+    if (cachedAttendance.length > 0) {
+      cachedAttendance.forEach((entry) => {
+        if (entry.data.studentId === studentId) {
+          ops.push((b) => b.delete(doc(db, 'attendance', entry.id)));
+        }
+      });
+    } else {
+      const attSnap = await resilientGetDocs(
+        query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
+        { collectionName: 'attendance' }
+      );
+      attSnap.forEach((d) => {
+        if (d.data().studentId === studentId) {
+          ops.push((b) => b.delete(d.ref));
+        }
+      });
+    }
     ops.push((b) => b.delete(doc(db, 'students', studentId)));
     await commitBatchedOperations(ops, `students/${studentId}`);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `students/${studentId}`);
   }
 
-  // Cleanup Model 8355 best-effort (only succeeds for Admin; ignored for Guru)
+  // Cleanup Model 8355 best-effort using already-booted cache to avoid full collection reads
   try {
-    const m8355Snap = await resilientGetDocs(
-      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID)),
-      { collectionName: 'model_8355' }
-    );
+    const cachedModels = getCachedCollectionEntries('model_8355', SCHOOL_ID);
     const modelOps: Array<(batch: ResilientWriteBatch) => void> = [];
-    m8355Snap.forEach((d) => {
-      if (d.id === studentId || d.data().studentId === studentId) {
-        modelOps.push((b) => b.delete(d.ref));
-      }
-    });
+    if (cachedModels.length > 0) {
+      cachedModels.forEach((entry) => {
+        if (entry.id === studentId || entry.data.studentId === studentId) {
+          modelOps.push((b) => b.delete(doc(db, 'model_8355', entry.id)));
+        }
+      });
+    } else {
+      modelOps.push((b) => b.delete(doc(db, 'model_8355', studentId)));
+    }
     if (modelOps.length > 0) {
       await commitBatchedOperations(modelOps, `model_8355/${studentId}`);
     }
@@ -604,17 +638,28 @@ export async function clearClassStudentsAndAttendance(
   const studentIdSet = new Set(classStudents.map((s) => s.id));
   const safeTargetClass = normalizeClassLabel(className) || className;
   try {
-    const attSnap = await resilientGetDocs(
-      query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
-      { collectionName: 'attendance' }
-    );
+    const cachedAttendance = getCachedCollectionEntries('attendance', SCHOOL_ID);
     const ops: Array<(batch: ResilientWriteBatch) => void> = [];
-    attSnap.forEach((d) => {
-      const recClass = normalizeClassLabel(String(d.data().className || '')) || String(d.data().className || '');
-      if (recClass === safeTargetClass || studentIdSet.has(String(d.data().studentId || ''))) {
-        ops.push((b) => b.delete(d.ref));
-      }
-    });
+    if (cachedAttendance.length > 0) {
+      cachedAttendance.forEach((entry) => {
+        const recClass =
+          normalizeClassLabel(String(entry.data.className || '')) || String(entry.data.className || '');
+        if (recClass === safeTargetClass || studentIdSet.has(String(entry.data.studentId || ''))) {
+          ops.push((b) => b.delete(doc(db, 'attendance', entry.id)));
+        }
+      });
+    } else {
+      const attSnap = await resilientGetDocs(
+        query(collection(db, 'attendance'), where('schoolId', '==', SCHOOL_ID)),
+        { collectionName: 'attendance' }
+      );
+      attSnap.forEach((d) => {
+        const recClass = normalizeClassLabel(String(d.data().className || '')) || String(d.data().className || '');
+        if (recClass === safeTargetClass || studentIdSet.has(String(d.data().studentId || ''))) {
+          ops.push((b) => b.delete(d.ref));
+        }
+      });
+    }
     classStudents.forEach((stu) => {
       ops.push((b) => b.delete(doc(db, 'students', stu.id)));
     });
@@ -623,18 +668,21 @@ export async function clearClassStudentsAndAttendance(
     handleFirestoreError(error, OperationType.DELETE, 'students');
   }
 
-  // Cleanup Model 8355 best-effort (only succeeds for Admin; ignored for Guru)
+  // Cleanup Model 8355 best-effort using already-booted cache to avoid full collection reads
   try {
-    const m8355Snap = await resilientGetDocs(
-      query(collection(db, 'model_8355'), where('schoolId', '==', SCHOOL_ID)),
-      { collectionName: 'model_8355' }
-    );
+    const cachedModels = getCachedCollectionEntries('model_8355', SCHOOL_ID);
     const modelOps: Array<(batch: ResilientWriteBatch) => void> = [];
-    m8355Snap.forEach((d) => {
-      if (studentIdSet.has(d.id) || studentIdSet.has(String(d.data().studentId || ''))) {
-        modelOps.push((b) => b.delete(d.ref));
-      }
-    });
+    if (cachedModels.length > 0) {
+      cachedModels.forEach((entry) => {
+        if (studentIdSet.has(entry.id) || studentIdSet.has(String(entry.data.studentId || ''))) {
+          modelOps.push((b) => b.delete(doc(db, 'model_8355', entry.id)));
+        }
+      });
+    } else {
+      classStudents.forEach((stu) => {
+        modelOps.push((b) => b.delete(doc(db, 'model_8355', stu.id)));
+      });
+    }
     if (modelOps.length > 0) {
       await commitBatchedOperations(modelOps, 'model_8355');
     }
@@ -703,23 +751,49 @@ export async function upsertAttendanceRecord(params: {
 }): Promise<void> {
   const { className, date, studentId, status, note, uid, existingRecord } = params;
   const safeClass = normalizeClassLabel(className) || className;
+  const safeNote = clampStr(note, 200);
+
+  if (
+    existingRecord &&
+    existingRecord.className === safeClass &&
+    existingRecord.date === date &&
+    existingRecord.studentId === studentId &&
+    existingRecord.status === status &&
+    (existingRecord.note || '') === safeNote
+  ) {
+    return;
+  }
+
   const docId = existingRecord?.id || buildAttendanceDocId(safeClass, date, studentId);
   const path = `attendance/${docId}`;
   const ref = doc(db, 'attendance', docId);
-  const safeNote = clampStr(note, 200);
+  const createPayload = {
+    schoolId: SCHOOL_ID,
+    className: safeClass,
+    date,
+    monthKey: date.slice(0, 7),
+    studentId,
+    status,
+    note: safeNote,
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
 
   try {
-    await resilientSetDoc(ref, {
-      schoolId: SCHOOL_ID,
-      className: safeClass,
-      date,
-      monthKey: date.slice(0, 7),
-      studentId,
-      status,
-      note: safeNote,
-      updatedBy: uid,
-      updatedAt: serverTimestamp(),
-    });
+    if (existingRecord && existingRecord.className === safeClass) {
+      try {
+        await resilientUpdateDoc(ref, {
+          status,
+          note: safeNote,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      } catch (updateErr) {
+        if (!isNotFoundFirestoreError(updateErr)) throw updateErr;
+      }
+    }
+    await resilientSetDoc(ref, createPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -732,34 +806,61 @@ export async function markAllPresentInFirestore(params: {
   existingByStudent: Record<string, AttendanceRecord>;
   noteDrafts?: Record<string, string>;
   uid: string;
-}): Promise<void> {
+}): Promise<number> {
   const { className, date, students, existingByStudent, noteDrafts, uid } = params;
   const safeClass = normalizeClassLabel(className) || className;
   const monthKey = date.slice(0, 7);
 
-  const ops: Array<(batch: ResilientWriteBatch) => void> = students.map((stu) => {
+  const ops: Array<(batch: ResilientWriteBatch) => void> = [];
+  students.forEach((stu) => {
     const existing = existingByStudent[stu.id];
+    const safeNote = clampStr(noteDrafts?.[stu.id] ?? existing?.note ?? '', 200);
+    if (
+      existing &&
+      existing.className === safeClass &&
+      existing.date === date &&
+      existing.studentId === stu.id &&
+      existing.status === 'H' &&
+      (existing.note || '') === safeNote
+    ) {
+      return;
+    }
+
     const docId = existing?.id || buildAttendanceDocId(safeClass, date, stu.id);
     const ref = doc(db, 'attendance', docId);
-    const safeNote = clampStr(noteDrafts?.[stu.id] ?? existing?.note ?? '', 200);
-
-    return (batch) => {
-      batch.set(ref, {
-        schoolId: SCHOOL_ID,
-        className: safeClass,
-        date,
-        monthKey,
-        studentId: stu.id,
-        status: 'H',
-        note: safeNote,
-        updatedBy: uid,
-        updatedAt: serverTimestamp(),
+    if (existing && existing.className === safeClass) {
+      ops.push((batch) => {
+        batch.update(ref, {
+          status: 'H',
+          note: safeNote,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
       });
-    };
+    } else {
+      ops.push((batch) => {
+        batch.set(ref, {
+          schoolId: SCHOOL_ID,
+          className: safeClass,
+          date,
+          monthKey,
+          studentId: stu.id,
+          status: 'H',
+          note: safeNote,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
   });
+
+  if (ops.length === 0) {
+    return 0;
+  }
 
   // Chunk size 5 prevents hitting Firestore Security Rules' 20-call batch exists() limit
   await commitBatchedOperations(ops, 'attendance', 5);
+  return ops.length;
 }
 
 export async function migrateLegacyLocalStorageToFirestore(params: {
@@ -2248,6 +2349,15 @@ export async function importSarprasAssetsInFirestore(params: {
 
     if (matched && !consumedIds.has(matched.id)) {
       consumedIds.add(matched.id);
+      if (
+        normalizeSarprasRoom(matched.room) === safeRoom &&
+        matched.assetName.trim() === safeName &&
+        normalizeSarprasQuantity(matched.quantity) === safeQuantity &&
+        normalizeSarprasCondition(matched.condition) === safeCondition &&
+        clampStr(matched.notes, 200) === safeNotes
+      ) {
+        return;
+      }
       updatedCount++;
       const ref = doc(db, 'sarpras_assets', matched.id);
       ops.push((b) =>
@@ -2762,64 +2872,6 @@ export async function deleteSchoolDocumentationFileInFirestore(params: {
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, filePath);
-  }
-}
-
-export async function recordModulKuGenerationInFirestore(params: {
-  uid: string;
-  date: string;
-  fallbackUsedCount: number;
-  dailyLimit?: number;
-}): Promise<number> {
-  const safeUid = clampStr(params.uid, 128).replace(/[^a-zA-Z0-9_-]/g, '');
-  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : getLocalDateISO();
-  const safeLimit = Math.max(1, Math.min(50, Math.round(params.dailyLimit ?? 5)));
-  const safeFallback = Math.max(1, Math.min(safeLimit, Math.round(params.fallbackUsedCount)));
-
-  if (!safeUid) {
-    return safeFallback;
-  }
-
-  const quotaId = `${safeUid}_${safeDate}`;
-  const quotaRef = doc(db, 'modul_quotas', quotaId);
-
-  try {
-    const updatedCount = await resilientRunTransaction(async (tx) => {
-      const snap = await tx.get(quotaRef);
-      if (!snap.exists()) {
-        const nextCount = Math.min(safeLimit, Math.max(1, safeFallback));
-        tx.set(quotaRef, {
-          schoolId: SCHOOL_ID,
-          uid: safeUid,
-          date: safeDate,
-          usedCount: nextCount,
-          dailyLimit: safeLimit,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return nextCount;
-      }
-
-      const data = snap.data();
-      const prevCount =
-        typeof data.usedCount === 'number' && Number.isFinite(data.usedCount)
-          ? Math.max(0, Math.round(data.usedCount))
-          : 0;
-      const existingLimit =
-        typeof data.dailyLimit === 'number' && Number.isFinite(data.dailyLimit)
-          ? Math.max(1, Math.min(50, Math.round(data.dailyLimit)))
-          : safeLimit;
-      const nextCount = Math.min(existingLimit, prevCount + 1);
-      tx.update(quotaRef, {
-        usedCount: nextCount,
-        updatedAt: serverTimestamp(),
-      });
-      return nextCount;
-    });
-    return updatedCount;
-  } catch (err) {
-    console.warn('Sinkronisasi kuota ModulKu ke Firestore tertunda, mencoba cache lokal:', err);
-    return safeFallback;
   }
 }
 
@@ -4471,7 +4523,7 @@ export async function saveRaporGradesBatchInFirestore(params: {
         return;
       }
       try {
-        const exists = await checkDocExistsOnServer(doc(db, 'raporku_grades', docId));
+        const exists = await resilientCheckDocExistsLocalOnly(doc(db, 'raporku_grades', docId));
         existsMap.set(docId, exists);
       } catch {
         existsMap.set(docId, false);
@@ -4778,7 +4830,7 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
         return;
       }
       try {
-        const exists = await checkDocExistsOnServer(doc(db, 'raporku_kelengkapan', docId));
+        const exists = await resilientCheckDocExistsLocalOnly(doc(db, 'raporku_kelengkapan', docId));
         existsMap.set(docId, exists);
       } catch {
         existsMap.set(docId, false);
@@ -5375,7 +5427,7 @@ export async function saveKokurikulerRecordsBatchInFirestore(params: {
         return;
       }
       try {
-        const exists = await checkDocExistsOnServer(doc(db, 'kokurikuler_records', docId));
+        const exists = await resilientCheckDocExistsLocalOnly(doc(db, 'kokurikuler_records', docId));
         existsMap.set(docId, exists);
       } catch {
         existsMap.set(docId, false);
@@ -6128,7 +6180,7 @@ export async function saveNilaiKuGradesBatchInFirestore(params: {
         return;
       }
       try {
-        const exists = await checkDocExistsOnServer(doc(db, 'nilaiku_grades', docId));
+        const exists = await resilientCheckDocExistsLocalOnly(doc(db, 'nilaiku_grades', docId));
         existsMap.set(docId, exists);
       } catch {
         existsMap.set(docId, false);

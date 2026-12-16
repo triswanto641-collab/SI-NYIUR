@@ -158,6 +158,14 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
     if (isInputLocked) return;
     const existingRecord = recordByStudent[studentId];
     const note = noteDrafts[studentId] ?? existingRecord?.note ?? '';
+    if (
+      existingRecord &&
+      existingRecord.className === activeClass &&
+      existingRecord.status === status &&
+      (existingRecord.note || '').trim() === note.trim()
+    ) {
+      return;
+    }
     try {
       await upsertAttendanceRecord({
         className: activeClass,
@@ -216,7 +224,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
     }
     setSavingBatch(true);
     try {
-      await markAllPresentInFirestore({
+      const updatedCount = await markAllPresentInFirestore({
         className: activeClass,
         date: selectedDate,
         students,
@@ -224,7 +232,14 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
         noteDrafts,
         uid,
       });
-      showToast(`Seluruh ${students.length} siswa ${activeClass} ditandai Hadir di Cloud.`, 'success');
+      if (updatedCount === 0) {
+        showToast(
+          `Semua siswa ${activeClass} sudah tercatat Hadir (tidak ada perubahan).`,
+          'info'
+        );
+      } else {
+        showToast(`${updatedCount} siswa ${activeClass} ditandai Hadir di Cloud.`, 'success');
+      }
     } catch (err) {
       showToast(
         err instanceof Error
@@ -245,14 +260,18 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
       );
       return;
     }
+    const pendingOps = students.filter((stu) => {
+      const existingRecord = recordByStudent[stu.id];
+      const draft = (noteDrafts[stu.id] ?? '').trim();
+      const currentNote = (existingRecord?.note ?? '').trim();
+      return draft !== currentNote && (Boolean(existingRecord) || Boolean(draft));
+    });
+    if (pendingOps.length === 0) {
+      showToast('Semua data absensi kelas ini sudah tersimpan (tidak ada perubahan).', 'info');
+      return;
+    }
     setSavingBatch(true);
     try {
-      const pendingOps = students.filter((stu) => {
-        const existingRecord = recordByStudent[stu.id];
-        const draft = (noteDrafts[stu.id] ?? '').trim();
-        const currentNote = (existingRecord?.note ?? '').trim();
-        return draft !== currentNote && (Boolean(existingRecord) || Boolean(draft));
-      });
       for (const stu of pendingOps) {
         const existingRecord = recordByStudent[stu.id];
         await upsertAttendanceRecord({
@@ -266,7 +285,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
         });
       }
       showToast(
-        `Absensi ${activeClass} (${formatIndonesianDate(selectedDate)}) tersimpan ke Cloud Firestore.`,
+        `${pendingOps.length} perubahan absensi ${activeClass} (${formatIndonesianDate(selectedDate)}) tersimpan.`,
         'success'
       );
     } catch (err) {

@@ -926,6 +926,47 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
       return;
     }
 
+    const sameActivityRefs = (
+      a: Array<{ activityId: string; activityName: string }> = [],
+      b: Array<{ activityId: string; activityName: string }> = []
+    ) =>
+      a.length === b.length &&
+      a.every(
+        (item, idx) =>
+          item.activityId === b[idx].activityId && item.activityName === b[idx].activityName
+      );
+    const sameStringArray = (a: string[] = [], b: string[] = []) =>
+      a.length === b.length && a.every((val, idx) => val === b[idx]);
+    const sameAssessments = (
+      a: Array<{
+        activityId: string;
+        activityName: string;
+        strengthenedDimensions: string[];
+        needsStrengtheningDimensions: string[];
+      }> = [],
+      b: Array<{
+        activityId: string;
+        activityName: string;
+        strengthenedDimensions: string[];
+        needsStrengtheningDimensions: string[];
+      }> = []
+    ) =>
+      a.length === b.length &&
+      a.every(
+        (item, idx) =>
+          item.activityId === b[idx].activityId &&
+          item.activityName === b[idx].activityName &&
+          sameStringArray(item.strengthenedDimensions || [], b[idx].strengthenedDimensions || []) &&
+          sameStringArray(
+            item.needsStrengtheningDimensions || [],
+            b[idx].needsStrengtheningDimensions || []
+          )
+      );
+
+    const configChanged =
+      !savedClassConfig ||
+      !sameActivityRefs(savedClassConfig.kegiatanAktifKelas || [], selectedClassActivities);
+
     const primaryActivity = selectedClassActivities[0];
     const entries = classStudents
       .map((stu) => {
@@ -935,36 +976,83 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
         const hasNarrative = d.narrative.trim().length > 0;
         if (!summary.hasAnyDimensions && !hasNarrative) return null;
 
-        const finalNarrative = d.narrative.trim() || buildFallbackNarrative(stu, summary);
+        const finalNarrative = (d.narrative.trim() || buildFallbackNarrative(stu, summary)).slice(
+          0,
+          2500
+        );
+        const activityId =
+          primaryActivity?.activityId || savedRecordByStudentId[stu.id]?.activityId || 'kokurikuler';
+        const activityName = (
+          selectedClassActivities.map((a) => a.activityName).join(', ') ||
+          savedRecordByStudentId[stu.id]?.activityName ||
+          'Kegiatan Kokurikuler'
+        ).slice(0, 160);
+        const existingRecord = savedRecordByStudentId[stu.id];
+
+        if (existingRecord) {
+          const cleanStudentName = (stu.name || 'Siswa').trim().slice(0, 120) || 'Siswa';
+          const cleanNis = (stu.nis || '-').trim().slice(0, 30) || '-';
+          const cleanNisn = (stu.nisn || '-').trim().slice(0, 30) || '-';
+          const isUnchanged =
+            existingRecord.className === activeClass &&
+            existingRecord.studentName === cleanStudentName &&
+            existingRecord.nis === cleanNis &&
+            existingRecord.nisn === cleanNisn &&
+            existingRecord.activityId === activityId &&
+            existingRecord.activityName === activityName &&
+            sameStringArray(
+              existingRecord.strengthenedDimensions || [],
+              summary.strengthenedDimensions
+            ) &&
+            sameStringArray(
+              existingRecord.needsStrengtheningDimensions || [],
+              summary.needsStrengtheningDimensions
+            ) &&
+            sameActivityRefs(existingRecord.selectedActivities || [], selectedClassActivities) &&
+            sameAssessments(
+              existingRecord.activityAssessments || [],
+              summary.activityAssessments
+            ) &&
+            (existingRecord.deskripsiRaporKokurikuler || existingRecord.narrative || '') ===
+              finalNarrative;
+
+          if (isUnchanged) return null;
+        }
 
         return {
           student: stu,
-          activityId: primaryActivity?.activityId || savedRecordByStudentId[stu.id]?.activityId || 'kokurikuler',
-          activityName:
-            selectedClassActivities.map((a) => a.activityName).join(', ') ||
-            savedRecordByStudentId[stu.id]?.activityName ||
-            'Kegiatan Kokurikuler',
+          activityId,
+          activityName,
           strengthenedDimensions: summary.strengthenedDimensions,
           needsStrengtheningDimensions: summary.needsStrengtheningDimensions,
           selectedActivities: selectedClassActivities,
           activityAssessments: summary.activityAssessments,
           deskripsiRaporKokurikuler: finalNarrative,
           narrative: finalNarrative,
-          existingRecord: savedRecordByStudentId[stu.id],
+          existingRecord,
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
 
+    if (!configChanged && entries.length === 0) {
+      classConfigDirtyRef.current = false;
+      dirtyStudentIdsRef.current = new Set();
+      showToast('Semua data Kokurikuler kelas ini sudah tersimpan (tidak ada perubahan).', 'info');
+      return;
+    }
+
     setSavingBatch(true);
     try {
-      await saveKokurikulerClassConfigInFirestore({
-        academicYear,
-        semester,
-        className: activeClass,
-        kegiatanAktifKelas: selectedClassActivities,
-        existingConfig: savedClassConfig || undefined,
-        uid,
-      });
+      if (configChanged) {
+        await saveKokurikulerClassConfigInFirestore({
+          academicYear,
+          semester,
+          className: activeClass,
+          kegiatanAktifKelas: selectedClassActivities,
+          existingConfig: savedClassConfig || undefined,
+          uid,
+        });
+      }
       classConfigDirtyRef.current = false;
 
       let savedCount = 0;
@@ -981,12 +1069,12 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
 
       if (savedCount > 0) {
         showToast(
-          `Daftar kegiatan & ${savedCount} data Kokurikuler siswa kelas ${activeClass} berhasil disimpan.`,
+          `${configChanged ? 'Daftar kegiatan & ' : ''}${savedCount} perubahan data Kokurikuler siswa kelas ${activeClass} berhasil disimpan.`,
           'success'
         );
       } else {
         showToast(
-          `Daftar kegiatan aktif kelas ${activeClass} tersimpan (belum ada nilai murid untuk disimpan).`,
+          `Daftar kegiatan aktif kelas ${activeClass} tersimpan (tidak ada perubahan nilai murid).`,
           'success'
         );
       }

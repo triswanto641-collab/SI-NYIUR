@@ -3,7 +3,6 @@ import {
   doc,
   getDoc,
   getDocFromCache,
-  getDocFromServer,
   getDocs,
   getDocsFromCache,
   onSnapshot,
@@ -473,10 +472,44 @@ export async function resilientGetDoc(
   }
 }
 
+export async function resilientCheckDocExistsLocalOnly(
+  ref: DocumentReference<DocumentData>
+): Promise<boolean> {
+  const { collectionName, docId } = extractRefLocation(ref);
+  if (isDocDeletedInSession(collectionName, docId)) {
+    return false;
+  }
+  if (hasCachedDoc(collectionName, docId)) {
+    return true;
+  }
+  const cached = await getDocFromCache(ref).catch(() => null);
+  if (cached?.exists()) {
+    seedDocCache(collectionName, docId, cached.data() as Record<string, any>, false);
+    return true;
+  }
+  if (supabaseFallbackActive && isSupabaseConfigured()) {
+    const fallbackSnap = await readDocFromSupabaseOrCache(ref);
+    return fallbackSnap.exists();
+  }
+  return false;
+}
+
 export async function resilientCheckDocExists(
   ref: DocumentReference<DocumentData>
 ): Promise<boolean> {
   const { collectionName, docId } = extractRefLocation(ref);
+  if (isDocDeletedInSession(collectionName, docId)) {
+    return false;
+  }
+  if (hasCachedDoc(collectionName, docId)) {
+    return true;
+  }
+
+  const localCached = await getDocFromCache(ref).catch(() => null);
+  if (localCached?.exists()) {
+    seedDocCache(collectionName, docId, localCached.data() as Record<string, any>, false);
+    return true;
+  }
 
   if (supabaseFallbackActive && isSupabaseConfigured()) {
     const snap = await readDocFromSupabaseOrCache(ref);
@@ -484,7 +517,7 @@ export async function resilientCheckDocExists(
   }
 
   try {
-    const snap = await getDocFromServer(ref);
+    const snap = await getDoc(ref);
     if (snap.exists()) {
       seedDocCache(collectionName, docId, snap.data() as Record<string, any>, false);
     }
@@ -496,13 +529,6 @@ export async function resilientCheckDocExists(
       return fallbackSnap.exists();
     }
     if (isTransientFirestoreOfflineError(err)) {
-      const cached = await getDocFromCache(ref).catch(() => null);
-      if (cached) {
-        if (cached.exists()) {
-          seedDocCache(collectionName, docId, cached.data() as Record<string, any>, false);
-        }
-        return cached.exists();
-      }
       if (isSupabaseConfigured()) {
         const entry = await getBackupDoc({ collectionName, docId }).catch(() => null);
         return Boolean(entry);
