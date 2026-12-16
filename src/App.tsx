@@ -54,6 +54,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useToast } from './components/Toast';
+import { performHardAutoRefresh } from './utils/autoRefresh';
 
 const AdministrasiSuratView = lazy(() =>
   import('./components/AdministrasiSuratView').then((m) => ({ default: m.AdministrasiSuratView }))
@@ -1113,14 +1114,12 @@ export default function App() {
                 } catch {
                   // Ignore storage errors in restricted iframes
                 }
-                if ('serviceWorker' in navigator) {
-                  navigator.serviceWorker
-                    .getRegistration()
-                    .then((reg) => reg?.update().catch(() => {}))
-                    .finally(() => window.location.reload());
-                } else {
-                  window.location.reload();
-                }
+                void performHardAutoRefresh({
+                  buildId: `admin-reload-${tokenStr}`,
+                  message: 'Pembaruan sistem dari Admin diterima. Menyegarkan halaman otomatis...',
+                  delayMs: 1200,
+                  unregisterSw: true,
+                });
               }
             } else if (nextConfig.configVersion > lastConfigVersionRef.current) {
               showToastRef.current('Pembaruan menu & konfigurasi dari Admin diterapkan otomatis.', 'info');

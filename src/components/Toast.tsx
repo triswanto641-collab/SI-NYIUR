@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
+import { AUTO_REFRESH_EVENT } from '../utils/autoRefresh';
 import { sanitizeToastMessage } from '../utils/errorFormatter';
 
 export type ToastType = 'success' | 'error' | 'info';
@@ -33,6 +34,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3800);
   }, []);
+
+  useEffect(() => {
+    const handleAutoRefresh = (event: Event) => {
+      const customEvent = event as CustomEvent<{ message?: string }>;
+      const msg =
+        customEvent.detail?.message ||
+        'Pembaruan aplikasi tersedia. Menyegarkan halaman otomatis...';
+      showToast(msg, 'info');
+    };
+    window.addEventListener(AUTO_REFRESH_EVENT, handleAutoRefresh);
+    return () => window.removeEventListener(AUTO_REFRESH_EVENT, handleAutoRefresh);
+  }, [showToast]);
 
   return (
     <ToastContext.Provider value={{ showToast }}>

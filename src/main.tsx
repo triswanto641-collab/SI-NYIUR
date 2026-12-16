@@ -3,21 +3,21 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { ToastProvider } from './components/Toast.tsx';
+import {
+  canTriggerBuildRefresh,
+  canTriggerChunkRetry,
+  isAutoRefreshInProgress,
+  performHardAutoRefresh,
+  stripAutoRefreshQueryParam,
+} from './utils/autoRefresh.ts';
 import './index.css';
 
-const RELOAD_GUARD_KEY = 'absensi_last_reloaded_build';
-const PRELOAD_RETRY_KEY = 'sinyiur_preload_retry_at';
-const MIN_VERSION_CHECK_INTERVAL_MS = 10_000;
-const VERSION_POLL_INTERVAL_MS = 60_000;
+const MIN_VERSION_CHECK_INTERVAL_MS = 4_000;
+const VERSION_POLL_INTERVAL_MS = 20_000;
 
-interface ReloadGuardRecord {
-  buildId: string;
-  at: number;
-  count: number;
-}
+stripAutoRefreshQueryParam();
 
 let swRegistration: ServiceWorkerRegistration | undefined;
-let reloadingForSw = false;
 let checkingVersion = false;
 let lastVersionCheckAt = 0;
 let hadController =
@@ -25,53 +25,9 @@ let hadController =
     ? Boolean(navigator.serviceWorker.controller)
     : false;
 
-function safeSessionGet(key: string): string | null {
-  try {
-    return window.sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeSessionSet(key: string, value: string): void {
-  try {
-    window.sessionStorage.setItem(key, value);
-  } catch {
-    // Ignore restricted iframe / private browsing storage errors
-  }
-}
-
-function readReloadGuard(): ReloadGuardRecord | null {
-  const raw = safeSessionGet(RELOAD_GUARD_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<ReloadGuardRecord>;
-    if (
-      typeof parsed?.buildId === 'string' &&
-      typeof parsed?.at === 'number' &&
-      typeof parsed?.count === 'number'
-    ) {
-      return { buildId: parsed.buildId, at: parsed.at, count: parsed.count };
-    }
-  } catch {
-    return { buildId: raw, at: 0, count: 1 };
-  }
-  return null;
-}
-
-async function clearStaticAssetCaches(): Promise<void> {
-  if (typeof window === 'undefined' || !('caches' in window)) return;
-  try {
-    const keys = await window.caches.keys();
-    await Promise.all(keys.map((key) => window.caches.delete(key)));
-  } catch {
-    // Ignore cache cleanup errors
-  }
-}
-
 function waitForSwControllerChange(reg: ServiceWorkerRegistration, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
-    if (reloadingForSw) {
+    if (isAutoRefreshInProgress()) {
       resolve(true);
       return;
     }
@@ -101,7 +57,7 @@ function waitForSwControllerChange(reg: ServiceWorkerRegistration, timeoutMs: nu
       }
     }
 
-    const timer = window.setTimeout(() => finish(reloadingForSw), timeoutMs);
+    const timer = window.setTimeout(() => finish(isAutoRefreshInProgress()), timeoutMs);
   });
 }
 
@@ -123,14 +79,13 @@ async function fetchServerBuildId(): Promise<string | null> {
   }
 }
 
-function triggerCleanReload(): void {
-  if (reloadingForSw) return;
-  reloadingForSw = true;
-  window.location.reload();
-}
-
-async function checkLatestBuildVersion(force = false): Promise<void> {
-  if (typeof window === 'undefined' || !navigator.onLine || reloadingForSw || checkingVersion) {
+async function checkLatestBuildVersion(force = false, delayMs = 1200): Promise<void> {
+  if (
+    typeof window === 'undefined' ||
+    !navigator.onLine ||
+    isAutoRefreshInProgress() ||
+    checkingVersion
+  ) {
     return;
   }
   const now = Date.now();
@@ -150,29 +105,22 @@ async function checkLatestBuildVersion(force = false): Promise<void> {
       return;
     }
 
-    const guard = readReloadGuard();
-    const withinCooldown = Boolean(guard && guard.buildId === serverBuildId && now - guard.at < 60_000);
-    if (withinCooldown && guard && guard.count >= 2) {
+    if (!canTriggerBuildRefresh(serverBuildId)) {
       return;
     }
 
-    if (swRegistration) {
+    if (swRegistration && !import.meta.env.DEV) {
       await swRegistration.update().catch(() => {});
-      const handledBySw = await waitForSwControllerChange(swRegistration, 3500);
-      if (handledBySw || reloadingForSw) return;
+      const handledBySw = await waitForSwControllerChange(swRegistration, 2500);
+      if (handledBySw || isAutoRefreshInProgress()) return;
     }
 
-    const nextCount = withinCooldown && guard ? guard.count + 1 : 1;
-    safeSessionSet(
-      RELOAD_GUARD_KEY,
-      JSON.stringify({ buildId: serverBuildId, at: Date.now(), count: nextCount })
-    );
-
-    if (nextCount >= 2) {
-      await clearStaticAssetCaches();
-    }
-
-    triggerCleanReload();
+    await performHardAutoRefresh({
+      buildId: serverBuildId,
+      message: 'Pembaruan aplikasi terdeteksi. Menyegarkan halaman otomatis...',
+      delayMs,
+      unregisterSw: true,
+    });
   } finally {
     checkingVersion = false;
   }
@@ -204,19 +152,34 @@ if (typeof window !== 'undefined') {
               typeof __APP_BUILD_ID__ !== 'undefined' &&
               serverBuildId !== __APP_BUILD_ID__
             ) {
-              triggerCleanReload();
+              void performHardAutoRefresh({
+                buildId: serverBuildId,
+                message: 'Pembaruan aplikasi terdeteksi. Menyegarkan halaman otomatis...',
+                delayMs: 800,
+                unregisterSw: true,
+              });
             }
           });
           return;
         }
-        triggerCleanReload();
+        void performHardAutoRefresh({
+          message: 'Versi terbaru diterapkan. Menyegarkan halaman otomatis...',
+          delayMs: 1000,
+          unregisterSw: false,
+        });
       });
 
       try {
         const updateSW = registerSW({
           immediate: true,
           onNeedRefresh() {
-            void updateSW(true).catch(() => triggerCleanReload());
+            void updateSW(true).catch(() =>
+              performHardAutoRefresh({
+                message: 'Pembaruan aplikasi terdeteksi. Menyegarkan halaman otomatis...',
+                delayMs: 1000,
+                unregisterSw: true,
+              })
+            );
           },
           onRegisteredSW(_swUrl, registration) {
             swRegistration = registration;
@@ -233,35 +196,57 @@ if (typeof window !== 'undefined') {
     }
   }
 
-  const runUpdateSweep = (force = false) => {
+  const runUpdateSweep = (force = false, delayMs = 1200) => {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return;
     if (swRegistration && !import.meta.env.DEV) {
       swRegistration.update().catch(() => {});
     }
-    void checkLatestBuildVersion(force);
+    void checkLatestBuildVersion(force, delayMs);
   };
 
-  window.setTimeout(() => runUpdateSweep(true), 4000);
-  window.setInterval(() => runUpdateSweep(false), VERSION_POLL_INTERVAL_MS);
-  window.addEventListener('online', () => runUpdateSweep(true));
-  window.addEventListener('focus', () => runUpdateSweep(false));
+  window.setTimeout(() => runUpdateSweep(true, 0), 1200);
+  window.setInterval(() => runUpdateSweep(false, 1200), VERSION_POLL_INTERVAL_MS);
+  window.addEventListener('online', () => runUpdateSweep(true, 0));
+  window.addEventListener('focus', () => runUpdateSweep(false, 800));
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      runUpdateSweep(true, 0);
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      runUpdateSweep(false);
+      runUpdateSweep(false, 800);
     }
   });
 
-  // Recover cleanly if a stale cached chunk fails to load after deployment
+  // Recover cleanly if a stale cached JS/CSS chunk fails to load after deployment
   window.addEventListener('vite:preloadError', () => {
-    const lastRetry = Number(safeSessionGet(PRELOAD_RETRY_KEY) || '0');
-    const now = Date.now();
-    if (!Number.isFinite(lastRetry) || now - lastRetry > 30_000) {
-      safeSessionSet(PRELOAD_RETRY_KEY, String(now));
-      void clearStaticAssetCaches().finally(() => {
-        triggerCleanReload();
-      });
+    if (canTriggerChunkRetry()) {
+      void performHardAutoRefresh({ delayMs: 0, unregisterSw: true });
     }
   });
+
+  window.addEventListener(
+    'error',
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLScriptElement || target instanceof HTMLLinkElement)) return;
+      const assetUrl =
+        target instanceof HTMLScriptElement ? target.src : target.rel === 'stylesheet' ? target.href : '';
+      if (!assetUrl) return;
+      try {
+        const parsed = new URL(assetUrl, window.location.origin);
+        if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/assets/')) {
+          if (canTriggerChunkRetry()) {
+            void performHardAutoRefresh({ delayMs: 0, unregisterSw: true });
+          }
+        }
+      } catch {
+        // Ignore malformed URLs
+      }
+    },
+    true
+  );
 }
 
 createRoot(document.getElementById('root')!).render(

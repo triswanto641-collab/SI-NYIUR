@@ -1,6 +1,7 @@
 import React from 'react';
 import { signOut } from 'firebase/auth';
 import { auth, firebaseConfig, FIRESTORE_DATABASE_ID } from '../firebase';
+import { performHardAutoRefresh } from '../utils/autoRefresh';
 import { formatAppErrorMessage } from '../utils/errorFormatter';
 
 interface ErrorBoundaryState {
@@ -49,16 +50,8 @@ export class ErrorBoundary extends React.Component<
     this.setState({ resetting: true });
     try {
       await signOut(auth).catch(() => {});
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
-        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
-      }
-      if ('caches' in window) {
-        const keys = await window.caches.keys().catch(() => []);
-        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false)));
-      }
     } finally {
-      window.location.reload();
+      await performHardAutoRefresh({ delayMs: 0, unregisterSw: true });
     }
   };
 
@@ -100,7 +93,7 @@ export class ErrorBoundary extends React.Component<
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => void performHardAutoRefresh({ delayMs: 0, unregisterSw: true })}
               className="h-10 rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800"
             >
               Muat Ulang Aplikasi
