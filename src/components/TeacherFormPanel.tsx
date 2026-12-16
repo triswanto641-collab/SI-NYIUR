@@ -29,8 +29,6 @@ interface TeacherFormPanelProps {
   validationError: string | null;
   resetNonce?: number;
   teachersList?: TeacherItem[];
-  remainingQuota?: number;
-  dailyQuotaLimit?: number;
 }
 
 const CUSTOM_MAPEL_VALUE = '__CUSTOM_MAPEL__';
@@ -55,10 +53,7 @@ export const TeacherFormPanel: React.FC<TeacherFormPanelProps> = ({
   validationError,
   resetNonce = 0,
   teachersList = [],
-  remainingQuota = 5,
-  dailyQuotaLimit = 5,
 }) => {
-  const isQuotaExhausted = remainingQuota <= 0;
   const isKnownPreset = (val: string) =>
     (MAPEL_SD_OPTIONS as readonly string[]).includes(val);
 
@@ -544,33 +539,15 @@ export const TeacherFormPanel: React.FC<TeacherFormPanelProps> = ({
 
         {/* Tombol Submit / Hentikan */}
         <div className="pt-2 flex flex-col gap-2">
-          {isQuotaExhausted && (
-            <div
-              role="status"
-              className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
-            >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
-              <span>
-                Kuota pembuatan modul ajar hari ini ({dailyQuotaLimit} modul per hari) telah habis.
-                Kuota akan otomatis diperbarui kembali besok.
-              </span>
-            </div>
-          )}
-
           <button
             type="submit"
-            disabled={isGenerating || isQuotaExhausted}
+            disabled={isGenerating}
             className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             {isGenerating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>Menyusun Modul Ajar...</span>
-              </>
-            ) : isQuotaExhausted ? (
-              <>
-                <Sparkles className="h-4 w-4" />
-                <span>Kuota Hari Ini Habis (0/{dailyQuotaLimit})</span>
               </>
             ) : (
               <>

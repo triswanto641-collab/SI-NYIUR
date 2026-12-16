@@ -43,7 +43,8 @@ function resolveGeminiBaseUrl(env: CfGeminiEnv): string {
   return DEFAULT_GEMINI_API_BASE_URL;
 }
 
-const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const MODUL_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const MODUL_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const ASSIST_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
@@ -516,6 +517,7 @@ export function handleHealthRequest(env: CfGeminiEnv): Response {
     hasGeminiKey: Boolean(env.GEMINI_API_KEY?.trim()),
     hasCustomBaseUrl: Boolean(env.GEMINI_API_BASE_URL?.trim()),
     modulModel: MODUL_PRIMARY_MODEL,
+    modulFallbackModel: MODUL_FALLBACK_MODEL,
     assistModel: ASSIST_PRIMARY_MODEL,
     kokurikulerModel: KOKURIKULER_PRIMARY_MODEL,
     catatanModel: CATATAN_PRIMARY_MODEL,
@@ -578,10 +580,10 @@ export async function handleGenerateModulRequest(
       if (Date.now() < modulPrimaryCooldownUntilMs) {
         markdown = await generateSingleText(
           apiKey,
-          FALLBACK_MODEL,
+          MODUL_FALLBACK_MODEL,
           systemInstruction,
           userPrompt,
-          'MINIMAL',
+          getThinkingLevelForModel(MODUL_FALLBACK_MODEL),
           undefined,
           undefined,
           apiBaseUrl
@@ -593,7 +595,7 @@ export async function handleGenerateModulRequest(
             MODUL_PRIMARY_MODEL,
             systemInstruction,
             userPrompt,
-            'LOW',
+            getThinkingLevelForModel(MODUL_PRIMARY_MODEL),
             25000,
             undefined,
             apiBaseUrl
@@ -605,10 +607,10 @@ export async function handleGenerateModulRequest(
           modulPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
           markdown = await generateSingleText(
             apiKey,
-            FALLBACK_MODEL,
+            MODUL_FALLBACK_MODEL,
             systemInstruction,
             userPrompt,
-            'MINIMAL',
+            getThinkingLevelForModel(MODUL_FALLBACK_MODEL),
             undefined,
             undefined,
             apiBaseUrl
@@ -651,10 +653,10 @@ export async function handleGenerateModulRequest(
         if (Date.now() < modulPrimaryCooldownUntilMs) {
           await streamModelSse(
             apiKey,
-            FALLBACK_MODEL,
+            MODUL_FALLBACK_MODEL,
             systemInstruction,
             userPrompt,
-            'MINIMAL',
+            getThinkingLevelForModel(MODUL_FALLBACK_MODEL),
             appendChunk,
             undefined,
             apiBaseUrl
@@ -666,7 +668,7 @@ export async function handleGenerateModulRequest(
               MODUL_PRIMARY_MODEL,
               systemInstruction,
               userPrompt,
-              'LOW',
+              getThinkingLevelForModel(MODUL_PRIMARY_MODEL),
               appendChunk,
               25000,
               apiBaseUrl
@@ -687,10 +689,10 @@ export async function handleGenerateModulRequest(
 
             await streamModelSse(
               apiKey,
-              FALLBACK_MODEL,
+              MODUL_FALLBACK_MODEL,
               systemInstruction,
               promptForFallback,
-              'MINIMAL',
+              getThinkingLevelForModel(MODUL_FALLBACK_MODEL),
               appendChunk,
               undefined,
               apiBaseUrl

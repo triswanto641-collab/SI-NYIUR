@@ -82,7 +82,8 @@ function formatGeminiErrorMessage(err) {
   };
 }
 
-const MODUL_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const MODUL_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const MODUL_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const ASSIST_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const ASSIST_FALLBACK_MODEL = 'gemini-4-hydrogen';
 const KOKURIKULER_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
@@ -222,6 +223,7 @@ async function createApp() {
       status: 'ready',
       hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
       modulModel: MODUL_PRIMARY_MODEL,
+      modulFallbackModel: MODUL_FALLBACK_MODEL,
       assistModel: ASSIST_PRIMARY_MODEL,
       kokurikulerModel: KOKURIKULER_PRIMARY_MODEL,
       catatanModel: CATATAN_PRIMARY_MODEL,
@@ -999,7 +1001,11 @@ async function createApp() {
             : userPrompt;
 
           try {
-            await streamWithModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, promptText);
+            await streamWithModel(
+              MODUL_FALLBACK_MODEL,
+              getThinkingLevelForModel(MODUL_FALLBACK_MODEL, ThinkingLevel),
+              promptText
+            );
             lastErr = null;
             return;
           } catch (fbErr) {
@@ -1022,7 +1028,7 @@ async function createApp() {
         try {
           await streamWithModel(
             MODUL_PRIMARY_MODEL,
-            ThinkingLevel.LOW,
+            getThinkingLevelForModel(MODUL_PRIMARY_MODEL, ThinkingLevel),
             userPrompt,
             25000
           );
@@ -1033,7 +1039,7 @@ async function createApp() {
             modulPrimaryCooldownUntilMs = Date.now() + PRIMARY_COOLDOWN_MS;
             if (!wasCoolingDown) {
               console.info(
-                `[generate-modul] ${MODUL_PRIMARY_MODEL} unavailable/timed out; routing to ${FALLBACK_MODEL} for 15 minutes.`
+                `[generate-modul] ${MODUL_PRIMARY_MODEL} unavailable/timed out; routing to ${MODUL_FALLBACK_MODEL} for 15 minutes.`
               );
             }
           }
