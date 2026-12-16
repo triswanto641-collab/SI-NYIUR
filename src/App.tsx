@@ -121,6 +121,9 @@ const StudentCasesView = lazy(() =>
 const StudentsView = lazy(() =>
   import('./components/StudentsView').then((m) => ({ default: m.StudentsView }))
 );
+const SupervisiAkademikView = lazy(() =>
+  import('./components/SupervisiAkademikView').then((m) => ({ default: m.SupervisiAkademikView }))
+);
 import {
   auth,
   db,
@@ -155,6 +158,7 @@ import {
   buildAvailableClassList,
   CLASS_LIST,
   CLOUDFLARE_DASHBOARD_URL,
+  computeSupervisionSummary,
   DEFAULT_APP_CONFIG,
   DEFAULT_DEVELOPER_PROFILE,
   DEFAULT_SCHOOL_SETTINGS,
@@ -174,6 +178,8 @@ import {
   SENI_BRANCH_OPTIONS,
   SI_NYIUR_WEB_URL,
   splitAppBrandName,
+  SUPERVISION_INDICATOR_COUNT,
+  type AcademicSupervisionItem,
   type AnnouncementItem,
   type AppConfig,
   type AppTab,
@@ -379,6 +385,7 @@ export default function App() {
   const [model8355ByStudent, setModel8355ByStudent] = useState<Record<string, Model8355Entry>>({});
   const [lessonSchedules, setLessonSchedules] = useState<LessonScheduleItem[]>([]);
   const [sarprasAssets, setSarprasAssets] = useState<SarprasAssetItem[]>([]);
+  const [academicSupervisions, setAcademicSupervisions] = useState<AcademicSupervisionItem[]>([]);
   const [schoolLetters, setSchoolLetters] = useState<SchoolLetter[]>([]);
   const [schoolDocumentations, setSchoolDocumentations] = useState<SchoolDocumentation[]>([]);
   const [teachersList, setTeachersList] = useState<TeacherItem[]>([]);
@@ -1546,6 +1553,90 @@ export default function App() {
     });
 
     return () => unsubSarprasAssets();
+  }, [authReady, firebaseUser, visitedTabs]);
+
+  // Tab-Scoped Listener: Academic Supervisions (Supervisi Akademik)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !visitedTabs.has('supervision')) return;
+
+    const unsubSupervisions = subscribeFirestoreQuery({
+      collectionName: 'academic_supervisions',
+      q: query(
+        collection(db, 'academic_supervisions'),
+        where('schoolId', '==', SCHOOL_ID),
+        limit(500)
+      ),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
+        const list: AcademicSupervisionItem[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const rawScores = Array.isArray(d.scores) ? d.scores : [];
+          const normalizedScores = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) => {
+            const val = Number(rawScores[i]) || 0;
+            return val >= 1 && val <= 4 ? Math.round(val) : 0;
+          });
+          const rawNotes = Array.isArray(d.notes) ? d.notes : [];
+          const normalizedNotes = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) =>
+            String(rawNotes[i] || '')
+          );
+          const toRtlRow = (arr: unknown): string[] => {
+            const listArr = Array.isArray(arr) ? arr : [];
+            return [0, 1, 2].map((i) => String(listArr[i] || ''));
+          };
+          const computed = computeSupervisionSummary(normalizedScores);
+          list.push({
+            id: docSnap.id,
+            schoolId: String(d.schoolId || SCHOOL_ID),
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            teacherName: String(d.teacherName || ''),
+            teacherNip: String(d.teacherNip || ''),
+            classAndSubject: String(d.classAndSubject || ''),
+            supervisionDate: String(d.supervisionDate || ''),
+            topicMaterial: String(d.topicMaterial || ''),
+            scores: normalizedScores,
+            notes: normalizedNotes,
+            totalScore:
+              typeof d.totalScore === 'number' ? d.totalScore : computed.totalScore,
+            finalScore:
+              typeof d.finalScore === 'number' ? d.finalScore : computed.finalScore,
+            predicate: computed.predicate,
+            rtlStrengths: toRtlRow(d.rtlStrengths),
+            rtlImprovements: toRtlRow(d.rtlImprovements),
+            rtlFollowUps: toRtlRow(d.rtlFollowUps),
+            mainFollowUp: String(d.mainFollowUp || ''),
+            principalName: String(d.principalName || ''),
+            principalNip: String(d.principalNip || ''),
+            supervisorName: String(d.supervisorName || ''),
+            createdBy: d.createdBy ? String(d.createdBy) : undefined,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort(
+          (a, b) =>
+            b.supervisionDate.localeCompare(a.supervisionDate) ||
+            a.teacherName.localeCompare(b.teacherName, 'id')
+        );
+        setAcademicSupervisions(list);
+      },
+      onError: (error) => {
+        handleListenerErrorRef.current(
+          error,
+          OperationType.LIST,
+          'academic_supervisions',
+          false
+        );
+      },
+    });
+
+    return () => unsubSupervisions();
   }, [authReady, firebaseUser, visitedTabs]);
 
   // Tab-Scoped Listener: School Letters (heavy base64 attachments)
@@ -2882,6 +2973,7 @@ export default function App() {
       tab === 'model8355' ||
       tab === 'schedules' ||
       tab === 'sarpras' ||
+      tab === 'supervision' ||
       tab === 'letters' ||
       tab === 'documentation'
     ) {
@@ -3551,6 +3643,7 @@ export default function App() {
                 activeTab === 'model8355' ||
                 activeTab === 'schedules' ||
                 activeTab === 'sarpras' ||
+                activeTab === 'supervision' ||
                 activeTab === 'letters' ||
                 activeTab === 'documentation'
                   ? 'bg-white/10 text-white'
@@ -3621,6 +3714,23 @@ export default function App() {
                 >
                   <Boxes className={`h-4 w-4 shrink-0 ${activeTab === 'sarpras' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Sarpras</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('supervision');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'supervision'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <ClipboardCheck className={`h-4 w-4 shrink-0 ${activeTab === 'supervision' ? 'text-teal-700' : 'text-teal-300'}`} />
+                  <span className="truncate">Supervisi Akademik</span>
                 </button>
 
                 <button
@@ -4123,6 +4233,7 @@ export default function App() {
               : activeTab === 'model8355' ||
                 activeTab === 'schedules' ||
                 activeTab === 'sarpras' ||
+                activeTab === 'supervision' ||
                 activeTab === 'letters' ||
                 activeTab === 'documentation' ||
                 activeTab === 'homeroom'
@@ -4185,6 +4296,8 @@ export default function App() {
                   ? 'Jadwal Pelajaran'
                   : activeTab === 'sarpras'
                   ? 'Sarpras (Sarana & Prasarana)'
+                  : activeTab === 'supervision'
+                  ? 'Supervisi Akademik'
                   : activeTab === 'letters'
                   ? 'Administrasi Surat'
                   : activeTab === 'documentation'
@@ -4202,6 +4315,8 @@ export default function App() {
                   ? `${activeClass}${activeTeacher?.name ? ` · Wali Kelas: ${activeTeacher.name}` : ` · ${settings.schoolName}`}`
                   : activeTab === 'sarpras'
                   ? `${activeSarprasRoom} · ${settings.schoolName}`
+                  : activeTab === 'supervision'
+                  ? `Instrumen Penilaian & Rekapitulasi Supervisi Guru · ${settings.schoolName}`
                   : activeTab === 'letters'
                   ? `Arsip Surat Masuk, Keluar & Lainnya · ${settings.schoolName}`
                   : activeTab === 'documentation'
@@ -4600,6 +4715,23 @@ export default function App() {
                 onRoomChange={setActiveSarprasRoom}
                 teacherRestrictedClass={teacherRestrictedClass}
                 isAdmin={isAdmin}
+                uid={uid}
+              />
+            )}
+
+            {activeTab === 'supervision' && (
+              <SupervisiAkademikView
+                supervisions={academicSupervisions}
+                settings={settings}
+                teachersList={teachersList}
+                availableClasses={availableClasses}
+                canEdit={isAdmin || isPrincipalUser}
+                supervisorDisplayName={
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  userRoleLabel
+                }
                 uid={uid}
               />
             )}

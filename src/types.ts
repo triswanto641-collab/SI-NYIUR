@@ -71,7 +71,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -335,6 +335,7 @@ export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOptio
   { tab: 'model8355', label: 'Model 8355', defaultIcon: 'FileSpreadsheet', defaultTheme: 'teal' },
   { tab: 'schedules', label: 'Jadwal Pelajaran', defaultIcon: 'CalendarDays', defaultTheme: 'teal' },
   { tab: 'sarpras', label: 'Sarpras', defaultIcon: 'Boxes', defaultTheme: 'teal' },
+  { tab: 'supervision', label: 'Supervisi Akademik', defaultIcon: 'ClipboardCheck', defaultTheme: 'teal' },
   { tab: 'letters', label: 'Administrasi Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
   { tab: 'documentation', label: 'Dokumentasi', defaultIcon: 'FolderArchive', defaultTheme: 'teal' },
   { tab: 'announcements', label: 'Pengumuman', defaultIcon: 'Megaphone', defaultTheme: 'amber' },
@@ -2558,5 +2559,189 @@ export function computeNilaiKuSummary(params: {
     filledCount,
   };
 }
+
+export type SupervisionPredicate =
+  | '-'
+  | 'Sangat Baik (A)'
+  | 'Baik (B)'
+  | 'Cukup (C)'
+  | 'Perlu Pembinaan (D)';
+
+export interface SupervisionIndicatorItem {
+  index: number; // 0..14
+  number: number; // 1..15
+  label: string;
+}
+
+export interface SupervisionSectionGroup {
+  code: 'A' | 'B' | 'C' | 'D';
+  title: string;
+  items: SupervisionIndicatorItem[];
+}
+
+export const SUPERVISION_SCORE_GUIDE = [
+  { score: 4, label: 'Sangat Baik', description: 'Lengkap & Sangat Efektif' },
+  { score: 3, label: 'Baik', description: 'Sesuai Rencana & Efektif' },
+  { score: 2, label: 'Cukup', description: 'Perlu Perbaikan' },
+  { score: 1, label: 'Kurang', description: 'Tidak Terlaksana' },
+] as const;
+
+export const SUPERVISION_SECTIONS: ReadonlyArray<SupervisionSectionGroup> = [
+  {
+    code: 'A',
+    title: 'PERENCANAAN PEMBELAJARAN (PRA-OBSERVASI)',
+    items: [
+      {
+        index: 0,
+        number: 1,
+        label: 'Kesesuaian tujuan pembelajaran (TP/ATP) dengan capaian pembelajaran (CP)',
+      },
+      {
+        index: 1,
+        number: 2,
+        label: 'Kelengkapan komponen Modul Ajar / RPP (langkah kegiatan, asesmen, alokasi waktu)',
+      },
+      {
+        index: 2,
+        number: 3,
+        label: 'Kesiapan bahan ajar, media pembelajaran, dan LKPD sesuai kebutuhan siswa',
+      },
+      {
+        index: 3,
+        number: 4,
+        label: 'Rencana pembelajaran terdiferensiasi (memperhatikan keragaman kemampuan siswa)',
+      },
+    ],
+  },
+  {
+    code: 'B',
+    title: 'PELAKSANAAN PEMBELAJARAN (OBSERVASI KELAS)',
+    items: [
+      {
+        index: 4,
+        number: 5,
+        label: 'Pendahuluan: Melakukan apersepsi, motivasi, pertanyaan pemantik, dan menyampaikan tujuan belajar',
+      },
+      {
+        index: 5,
+        number: 6,
+        label: 'Penguasaan Materi: Menyampaikan konsep secara akurat, jelas, dan kontekstual',
+      },
+      {
+        index: 6,
+        number: 7,
+        label: 'Strategi & Keaktifan: Mendorong siswa aktif bertanya, berdiskusi, dan bereksplorasi',
+      },
+      {
+        index: 7,
+        number: 8,
+        label: 'Pemanfaatan Media: Menggunakan media/alat peraga/teknologi secara efektif',
+      },
+      {
+        index: 8,
+        number: 9,
+        label: 'Pengelolaan Kelas: Menjaga iklim belajar yang aman, nyaman, tertib, dan manajemen waktu yang baik',
+      },
+      {
+        index: 9,
+        number: 10,
+        label: 'Penutup: Membimbing siswa menyimpulkan materi, melakukan refleksi, dan memberi info pertemuan berikutnya',
+      },
+    ],
+  },
+  {
+    code: 'C',
+    title: 'ASESMEN & TINDAK LANJUT',
+    items: [
+      {
+        index: 10,
+        number: 11,
+        label: 'Melaksanakan asesmen formatif selama proses KBM dan memberikan umpan balik',
+      },
+      {
+        index: 11,
+        number: 12,
+        label: 'Kesesuaian instrumen penilaian (soal/rubrik) dengan tujuan pembelajaran',
+      },
+      {
+        index: 12,
+        number: 13,
+        label: 'Kelengkapan dokumen daftar nilai, analisis hasil belajar, serta program remedial/pengayaan',
+      },
+    ],
+  },
+  {
+    code: 'D',
+    title: 'SIKAP PROFESIONAL & REFLEKSI',
+    items: [
+      {
+        index: 13,
+        number: 14,
+        label: 'Kedisiplinan waktu serta keteladanan sikap/bahasa di hadapan peserta didik',
+      },
+      {
+        index: 14,
+        number: 15,
+        label: 'Keterbukaan dalam melakukan refleksi diri dan menerima masukan saat diskusi pasca-observasi',
+      },
+    ],
+  },
+];
+
+export const SUPERVISION_INDICATOR_COUNT = 15;
+export const SUPERVISION_MAX_TOTAL_SCORE = 60;
+
+export function computeSupervisionSummary(scores: number[]): {
+  totalScore: number;
+  finalScore: number;
+  predicate: SupervisionPredicate;
+  scoredCount: number;
+} {
+  let totalScore = 0;
+  let scoredCount = 0;
+  for (let i = 0; i < SUPERVISION_INDICATOR_COUNT; i++) {
+    const raw = Number(scores[i]);
+    const val = Number.isInteger(raw) && raw >= 1 && raw <= 4 ? raw : 0;
+    if (val > 0) scoredCount++;
+    totalScore += val;
+  }
+  const finalScore = Math.round(((totalScore / SUPERVISION_MAX_TOTAL_SCORE) * 100) * 10) / 10;
+  let predicate: SupervisionPredicate = '-';
+  if (scoredCount > 0 && totalScore > 0) {
+    if (finalScore >= 91) predicate = 'Sangat Baik (A)';
+    else if (finalScore >= 81) predicate = 'Baik (B)';
+    else if (finalScore >= 71) predicate = 'Cukup (C)';
+    else predicate = 'Perlu Pembinaan (D)';
+  }
+  return { totalScore, finalScore, predicate, scoredCount };
+}
+
+export interface AcademicSupervisionItem {
+  id: string;
+  schoolId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  teacherName: string;
+  teacherNip: string;
+  classAndSubject: string;
+  supervisionDate: string;
+  topicMaterial: string;
+  scores: number[]; // length 15, each 0..4
+  notes: string[]; // length 15
+  totalScore: number;
+  finalScore: number;
+  predicate: SupervisionPredicate;
+  rtlStrengths: string[]; // length 3
+  rtlImprovements: string[]; // length 3
+  rtlFollowUps: string[]; // length 3
+  mainFollowUp: string;
+  principalName: string;
+  principalNip: string;
+  supervisorName: string;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
 
 

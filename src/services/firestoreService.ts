@@ -30,6 +30,7 @@ import {
   buildPromotionRecordId,
   CLASS_LIST,
   classToSlug,
+  computeSupervisionSummary,
   DEFAULT_APP_CONFIG,
   DOCUMENTATION_CATEGORIES,
   generateSafeId,
@@ -62,6 +63,7 @@ import {
   SARPRAS_ROOMS,
   SCHOOL_ID,
   SENI_BRANCH_OPTIONS,
+  SUPERVISION_INDICATOR_COUNT,
   type AppConfig,
   type AttendanceRecord,
   type AttendanceStatus,
@@ -6388,6 +6390,151 @@ export async function deleteNilaiKuGradesBatchInFirestore(gradeIds: string[]): P
   });
   await commitBatchedOperations(ops, 'nilaiku_grades', 200);
   return gradeIds.length;
+}
+
+function normalizeAcademicSupervisionPayload(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  teacherName: string;
+  teacherNip: string;
+  classAndSubject: string;
+  supervisionDate: string;
+  topicMaterial: string;
+  scores: number[];
+  notes: string[];
+  rtlStrengths: string[];
+  rtlImprovements: string[];
+  rtlFollowUps: string[];
+  mainFollowUp: string;
+  principalName: string;
+  principalNip: string;
+  supervisorName: string;
+}) {
+  const safeScores: number[] = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, idx) => {
+    const raw = Math.floor(Number(params.scores[idx]) || 0);
+    return raw >= 1 && raw <= 4 ? raw : 0;
+  });
+  const safeNotes: string[] = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, idx) =>
+    clampStr(params.notes[idx] || '', 300)
+  );
+  const normalizeRtl = (arr: string[]) => [
+    clampStr(arr[0] || '', 250),
+    clampStr(arr[1] || '', 250),
+    clampStr(arr[2] || '', 250),
+  ];
+  const rtlStrengths = normalizeRtl(params.rtlStrengths || []);
+  const rtlImprovements = normalizeRtl(params.rtlImprovements || []);
+  const rtlFollowUps = normalizeRtl(params.rtlFollowUps || []);
+  const summary = computeSupervisionSummary(safeScores);
+  const rawDate = String(params.supervisionDate || '').trim();
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getLocalDateISO();
+  const autoFollowUp = rtlFollowUps.find((x) => x.length > 0) || '';
+  const mainFollowUp = clampStr(params.mainFollowUp || autoFollowUp, 250);
+
+  return {
+    academicYear: clampStr(params.academicYear, 30) || '2026/2027',
+    semester: (params.semester === 'Genap' ? 'Genap' : 'Ganjil') as 'Ganjil' | 'Genap',
+    teacherName: clampStr(params.teacherName, 120) || 'Guru',
+    teacherNip: clampStr(params.teacherNip, 40),
+    classAndSubject: clampStr(params.classAndSubject, 120) || 'Kelas / Mapel',
+    supervisionDate: safeDate,
+    topicMaterial: clampStr(params.topicMaterial, 200),
+    scores: safeScores,
+    notes: safeNotes,
+    totalScore: summary.totalScore,
+    finalScore: summary.finalScore,
+    predicate: summary.predicate,
+    rtlStrengths,
+    rtlImprovements,
+    rtlFollowUps,
+    mainFollowUp,
+    principalName: clampStr(params.principalName, 120),
+    principalNip: clampStr(params.principalNip, 40),
+    supervisorName: clampStr(params.supervisorName, 120) || 'Kepala Sekolah',
+  };
+}
+
+export async function createAcademicSupervisionInFirestore(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  teacherName: string;
+  teacherNip: string;
+  classAndSubject: string;
+  supervisionDate: string;
+  topicMaterial: string;
+  scores: number[];
+  notes: string[];
+  rtlStrengths: string[];
+  rtlImprovements: string[];
+  rtlFollowUps: string[];
+  mainFollowUp: string;
+  principalName: string;
+  principalNip: string;
+  supervisorName: string;
+  uid: string;
+}): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const id = generateSafeId('sup');
+  const path = `academic_supervisions/${id}`;
+  const fields = normalizeAcademicSupervisionPayload(params);
+
+  try {
+    await resilientSetDoc(doc(db, 'academic_supervisions', id), {
+      schoolId: SCHOOL_ID,
+      ...fields,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateAcademicSupervisionInFirestore(params: {
+  supervisionId: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  teacherName: string;
+  teacherNip: string;
+  classAndSubject: string;
+  supervisionDate: string;
+  topicMaterial: string;
+  scores: number[];
+  notes: string[];
+  rtlStrengths: string[];
+  rtlImprovements: string[];
+  rtlFollowUps: string[];
+  mainFollowUp: string;
+  principalName: string;
+  principalNip: string;
+  supervisorName: string;
+  uid: string;
+}): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const path = `academic_supervisions/${params.supervisionId}`;
+  const fields = normalizeAcademicSupervisionPayload(params);
+
+  try {
+    await resilientUpdateDoc(doc(db, 'academic_supervisions', params.supervisionId), {
+      ...fields,
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAcademicSupervisionInFirestore(supervisionId: string): Promise<void> {
+  const path = `academic_supervisions/${supervisionId}`;
+  try {
+    await resilientDeleteDoc(doc(db, 'academic_supervisions', supervisionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export type { HomeroomTeacher };

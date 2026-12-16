@@ -305,7 +305,7 @@ service cloud.firestore {
           (data.shortcutType == 'tab' && data.targetTab in [
             'daily', 'recap', 'students', 'jurnalku', 'cases', 'modulku',
             'kisisoal', 'nilaiku', 'raporku', 'model8355', 'schedules',
-            'sarpras', 'letters', 'documentation', 'announcements',
+            'sarpras', 'supervision', 'letters', 'documentation', 'announcements',
             'library-books', 'library-circulation', 'library-assets',
             'ptk', 'master-students', 'settings'
           ] && data.url == '')
@@ -321,6 +321,104 @@ service cloud.firestore {
         && data.colorTheme is string && data.colorTheme in ['navy', 'sky', 'teal', 'emerald', 'amber', 'indigo', 'rose']
         && data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000
         && data.isVisible is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupervisionScoreVal(v) {
+      return v is int && v >= 0 && v <= 4;
+    }
+
+    function isValidSupervisionScores(arr) {
+      return arr is list && arr.size() == 15
+        && isValidSupervisionScoreVal(arr[0])
+        && isValidSupervisionScoreVal(arr[1])
+        && isValidSupervisionScoreVal(arr[2])
+        && isValidSupervisionScoreVal(arr[3])
+        && isValidSupervisionScoreVal(arr[4])
+        && isValidSupervisionScoreVal(arr[5])
+        && isValidSupervisionScoreVal(arr[6])
+        && isValidSupervisionScoreVal(arr[7])
+        && isValidSupervisionScoreVal(arr[8])
+        && isValidSupervisionScoreVal(arr[9])
+        && isValidSupervisionScoreVal(arr[10])
+        && isValidSupervisionScoreVal(arr[11])
+        && isValidSupervisionScoreVal(arr[12])
+        && isValidSupervisionScoreVal(arr[13])
+        && isValidSupervisionScoreVal(arr[14]);
+    }
+
+    function isValidSupervisionNoteStr(s) {
+      return s is string && s.size() <= 300;
+    }
+
+    function isValidSupervisionNotes(arr) {
+      return arr is list && arr.size() == 15
+        && isValidSupervisionNoteStr(arr[0])
+        && isValidSupervisionNoteStr(arr[1])
+        && isValidSupervisionNoteStr(arr[2])
+        && isValidSupervisionNoteStr(arr[3])
+        && isValidSupervisionNoteStr(arr[4])
+        && isValidSupervisionNoteStr(arr[5])
+        && isValidSupervisionNoteStr(arr[6])
+        && isValidSupervisionNoteStr(arr[7])
+        && isValidSupervisionNoteStr(arr[8])
+        && isValidSupervisionNoteStr(arr[9])
+        && isValidSupervisionNoteStr(arr[10])
+        && isValidSupervisionNoteStr(arr[11])
+        && isValidSupervisionNoteStr(arr[12])
+        && isValidSupervisionNoteStr(arr[13])
+        && isValidSupervisionNoteStr(arr[14]);
+    }
+
+    function isValidSupervisionRtlList(arr) {
+      return arr is list && arr.size() == 3
+        && arr[0] is string && arr[0].size() <= 250
+        && arr[1] is string && arr[1].size() <= 250
+        && arr[2] is string && arr[2].size() <= 250;
+    }
+
+    function isValidAcademicSupervision(data) {
+      return data.keys().hasAll([
+          'schoolId', 'academicYear', 'semester', 'teacherName', 'teacherNip',
+          'classAndSubject', 'supervisionDate', 'topicMaterial',
+          'scores', 'notes', 'totalScore', 'finalScore', 'predicate',
+          'rtlStrengths', 'rtlImprovements', 'rtlFollowUps', 'mainFollowUp',
+          'principalName', 'principalNip', 'supervisorName',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'academicYear', 'semester', 'teacherName', 'teacherNip',
+          'classAndSubject', 'supervisionDate', 'topicMaterial',
+          'scores', 'notes', 'totalScore', 'finalScore', 'predicate',
+          'rtlStrengths', 'rtlImprovements', 'rtlFollowUps', 'mainFollowUp',
+          'principalName', 'principalNip', 'supervisorName',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120
+        && data.teacherNip is string && data.teacherNip.size() <= 40
+        && data.classAndSubject is string && data.classAndSubject.size() >= 1 && data.classAndSubject.size() <= 120
+        && data.supervisionDate is string && data.supervisionDate.size() == 10 && data.supervisionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.topicMaterial is string && data.topicMaterial.size() <= 200
+        && isValidSupervisionScores(data.scores)
+        && isValidSupervisionNotes(data.notes)
+        && data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 60
+        && data.finalScore is number && data.finalScore >= 0 && data.finalScore <= 100
+        && data.predicate is string && data.predicate in [
+          '-', 'Sangat Baik (A)', 'Baik (B)', 'Cukup (C)', 'Perlu Pembinaan (D)'
+        ]
+        && isValidSupervisionRtlList(data.rtlStrengths)
+        && isValidSupervisionRtlList(data.rtlImprovements)
+        && isValidSupervisionRtlList(data.rtlFollowUps)
+        && data.mainFollowUp is string && data.mainFollowUp.size() <= 250
+        && data.principalName is string && data.principalName.size() <= 120
+        && data.principalNip is string && data.principalNip.size() <= 40
+        && data.supervisorName is string && data.supervisorName.size() >= 1 && data.supervisorName.size() <= 120
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && isValidId(data.updatedBy)
@@ -2471,6 +2569,32 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isValidId(shortcutId) && isBootstrappedAdmin() && isValidSchoolId(existing().schoolId);
+    }
+
+    // 38. Academic Supervision Instruments & Recap (Admin & Kepala Sekolah Write, Signed-In Read)
+    match /academic_supervisions/{supervisionId} {
+      allow get: if isValidId(supervisionId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(supervisionId)
+        && (isAdmin() || isPrincipal())
+        && isValidAcademicSupervision(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(supervisionId)
+        && (isAdmin() || isPrincipal())
+        && resource != null
+        && isValidAcademicSupervision(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(supervisionId) && (isAdmin() || isPrincipal()) && isValidSchoolId(existing().schoolId);
     }
   }
 }

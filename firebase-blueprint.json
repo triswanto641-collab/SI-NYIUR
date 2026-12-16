@@ -3069,6 +3069,147 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "AcademicSupervision": {
+      "title": "AcademicSupervision",
+      "description": "Principal academic supervision assessment instrument (15 indicators, RTL notes, and recap fields) per teacher observation.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "pattern": "^sd_utama$",
+          "maxLength": 32
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "teacherNip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "classAndSubject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "supervisionDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "topicMaterial": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "scores": {
+          "type": "array",
+          "description": "Fixed 15 integer indicator scores (0=unscored, 1..4=Kurang..Sangat Baik)."
+        },
+        "notes": {
+          "type": "array",
+          "description": "Fixed 15 observation notes matching each indicator."
+        },
+        "totalScore": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "finalScore": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "predicate": {
+          "type": "string",
+          "enum": ["-", "Sangat Baik (A)", "Baik (B)", "Cukup (C)", "Perlu Pembinaan (D)"]
+        },
+        "rtlStrengths": {
+          "type": "array",
+          "description": "3 bullet entries for strengths (Hal Baik yang Perlu Dipertahankan)."
+        },
+        "rtlImprovements": {
+          "type": "array",
+          "description": "3 bullet entries for improvement areas (Area yang Perlu Ditingkatkan)."
+        },
+        "rtlFollowUps": {
+          "type": "array",
+          "description": "3 bullet entries for follow-up actions (Bentuk Tindak Lanjut)."
+        },
+        "mainFollowUp": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "principalName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "principalNip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "supervisorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "academicYear",
+        "semester",
+        "teacherName",
+        "teacherNip",
+        "classAndSubject",
+        "supervisionDate",
+        "topicMaterial",
+        "scores",
+        "notes",
+        "totalScore",
+        "finalScore",
+        "predicate",
+        "rtlStrengths",
+        "rtlImprovements",
+        "rtlFollowUps",
+        "mainFollowUp",
+        "principalName",
+        "principalNip",
+        "supervisorName",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3223,6 +3364,10 @@
     "/home_shortcuts/{shortcutId}": {
       "schema": { "$ref": "#/entities/HomeShortcut" },
       "description": "Quick access shortcut menu items displayed below the Home announcement block, writable solely by the application initiator."
+    },
+    "/academic_supervisions/{supervisionId}": {
+      "schema": { "$ref": "#/entities/AcademicSupervision" },
+      "description": "Principal academic supervision assessment instruments and recap records (Admin & Kepala Sekolah write; signed-in read)."
     }
   }
 }
