@@ -2206,7 +2206,7 @@
     },
     "StaffRole": {
       "title": "StaffRole",
-      "description": "Role lookup entry keyed by lowercase staff email for Kepala Sekolah and Pustakawan permissions.",
+      "description": "Role lookup entry keyed by lowercase staff email for Kepala Sekolah, Operator Sekolah, Admin Utama, and Pustakawan permissions.",
       "type": "object",
       "properties": {
         "schoolId": {
@@ -2220,7 +2220,7 @@
         },
         "roleType": {
           "type": "string",
-          "enum": ["none", "kepala_sekolah", "pustakawan"]
+          "enum": ["none", "kepala_sekolah", "operator_sekolah", "admin_utama", "pustakawan"]
         },
         "isActive": {
           "type": "boolean"
@@ -3311,7 +3311,7 @@
     },
     "/staff_roles/{roleEmail}": {
       "schema": { "$ref": "#/entities/StaffRole" },
-      "description": "Special role assignments (kepala_sekolah / pustakawan) keyed by lowercase staff email."
+      "description": "Special role assignments (kepala_sekolah / operator_sekolah / admin_utama / pustakawan) keyed by lowercase staff email."
     },
     "/modul_archives/{archiveId}": {
       "schema": { "$ref": "#/entities/ModulArchive" },
@@ -3367,7 +3367,7 @@
     },
     "/academic_supervisions/{supervisionId}": {
       "schema": { "$ref": "#/entities/AcademicSupervision" },
-      "description": "Principal and Application Initiator academic supervision instruments and recap records (Kepala Sekolah & Inisiator read/write)."
+      "description": "Academic supervision instruments and recap records accessible to Kepala Sekolah, Operator Sekolah, and Admin Utama / Inisiator."
     }
   }
 }

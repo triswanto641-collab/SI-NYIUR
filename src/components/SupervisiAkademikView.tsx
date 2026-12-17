@@ -519,7 +519,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
                   Supervisi Akademik Kepala Sekolah
                 </h2>
                 <p className="mt-0.5 text-xs text-sky-100/85">
-                  Instrumen penilaian pra-observasi, observasi kelas, asesmen, refleksi, dan rekapitulasi hasil supervisi guru yang diisi mandiri oleh Kepala Sekolah atau Inisiator Aplikasi.
+                  Instrumen penilaian pra-observasi, observasi kelas, asesmen, refleksi, dan rekapitulasi hasil supervisi guru yang diisi mandiri oleh Kepala Sekolah, Operator Sekolah, atau Admin Utama / Inisiator.
                 </p>
               </div>
             </div>
@@ -527,7 +527,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
             {!canEdit && (
               <div className="inline-flex items-center gap-1.5 self-start rounded-lg border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-100">
                 <Lock className="h-3.5 w-3.5 shrink-0" />
-                <span>Mode Lihat · Penilaian oleh Kepala Sekolah / Inisiator Aplikasi</span>
+                <span>Mode Lihat · Penilaian oleh Kepala Sekolah / Operator / Admin Utama</span>
               </div>
             )}
           </div>

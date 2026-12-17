@@ -81,6 +81,18 @@ service cloud.firestore {
       return hasStaffRole('kepala_sekolah');
     }
 
+    function isOperatorSekolah() {
+      return hasStaffRole('operator_sekolah');
+    }
+
+    function isAdminUtamaRole() {
+      return hasStaffRole('admin_utama');
+    }
+
+    function canManageSupervision() {
+      return isBootstrappedAdmin() || isPrincipal() || isOperatorSekolah() || isAdminUtamaRole();
+    }
+
     function isLibrarian() {
       return hasStaffRole('pustakawan');
     }
@@ -981,7 +993,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['schoolId', 'email', 'roleType', 'isActive', 'updatedBy', 'updatedAt'])
         && isValidSchoolId(data.schoolId)
         && isValidEmailDocId(data.email)
-        && data.roleType is string && data.roleType in ['none', 'kepala_sekolah', 'pustakawan']
+        && data.roleType is string && data.roleType in ['none', 'kepala_sekolah', 'operator_sekolah', 'admin_utama', 'pustakawan']
         && data.isActive is bool
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
@@ -2571,13 +2583,13 @@ service cloud.firestore {
       allow delete: if isValidId(shortcutId) && isBootstrappedAdmin() && isValidSchoolId(existing().schoolId);
     }
 
-    // 38. Academic Supervision Instruments & Recap (Kepala Sekolah & Inisiator / Pembuat Aplikasi Only)
+    // 38. Academic Supervision Instruments & Recap (Kepala Sekolah, Operator Sekolah & Admin Utama / Inisiator Only)
     match /academic_supervisions/{supervisionId} {
-      allow get: if isValidId(supervisionId) && (isBootstrappedAdmin() || isPrincipal()) && (resource == null || isValidSchoolId(existing().schoolId));
-      allow list: if (isBootstrappedAdmin() || isPrincipal()) && isValidSchoolId(existing().schoolId);
+      allow get: if isValidId(supervisionId) && canManageSupervision() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if canManageSupervision() && isValidSchoolId(existing().schoolId);
 
       allow create: if isValidId(supervisionId)
-        && (isBootstrappedAdmin() || isPrincipal())
+        && canManageSupervision()
         && isValidAcademicSupervision(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
@@ -2585,7 +2597,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(supervisionId)
-        && (isBootstrappedAdmin() || isPrincipal())
+        && canManageSupervision()
         && resource != null
         && isValidAcademicSupervision(incoming())
         && incoming().schoolId == existing().schoolId
@@ -2594,7 +2606,7 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(supervisionId) && (isBootstrappedAdmin() || isPrincipal()) && isValidSchoolId(existing().schoolId);
+      allow delete: if isValidId(supervisionId) && canManageSupervision() && isValidSchoolId(existing().schoolId);
     }
   }
 }

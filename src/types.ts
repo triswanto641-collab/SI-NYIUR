@@ -582,7 +582,20 @@ export interface TeacherItem {
   updatedAtMs?: number;
 }
 
-export type StaffSpecialRole = 'none' | 'kepala_sekolah' | 'pustakawan';
+export type StaffSpecialRole =
+  | 'none'
+  | 'kepala_sekolah'
+  | 'operator_sekolah'
+  | 'admin_utama'
+  | 'pustakawan';
+
+export function isSupervisionAuthorizedRole(role: StaffSpecialRole): boolean {
+  return (
+    role === 'kepala_sekolah' ||
+    role === 'operator_sekolah' ||
+    role === 'admin_utama'
+  );
+}
 
 export interface StaffRoleEntry {
   id: string;
@@ -743,13 +756,25 @@ export function parseAssignedClassFromNotes(
 }
 
 export function detectSpecialRoleFromText(raw: string | undefined | null): StaffSpecialRole {
-  const lower = String(raw ?? '').trim().toLowerCase();
+  const lower = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!lower) return 'none';
+  if (lower.includes('kepala sekolah') || /\bkepsek\b/.test(lower)) {
+    return 'kepala_sekolah';
+  }
+  if (
+    lower.includes('admin utama') ||
+    lower.includes('inisiator') ||
+    lower.includes('pembuat aplikasi') ||
+    lower.includes('super admin') ||
+    lower.includes('superadmin')
+  ) {
+    return 'admin_utama';
+  }
+  if (lower.includes('operator sekolah') || /\boperator\b/.test(lower)) {
+    return 'operator_sekolah';
+  }
   if (lower.includes('pustakawan') || lower.includes('perpustakaan')) {
     return 'pustakawan';
-  }
-  if (lower.includes('kepala sekolah') || lower.includes('kepsek')) {
-    return 'kepala_sekolah';
   }
   return 'none';
 }

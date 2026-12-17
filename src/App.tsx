@@ -165,6 +165,7 @@ import {
   DOCUMENTATION_CATEGORIES,
   getLocalDateISO,
   isBootstrappedAdminEmail,
+  isSupervisionAuthorizedRole,
   LETTER_TYPES,
   LIBRARY_CONDITION_OPTIONS,
   normalizeClassLabel,
@@ -2651,7 +2652,10 @@ export default function App() {
                 const updatedAtMs =
                   typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : 0;
                 const roleType: StaffSpecialRole =
-                  d.roleType === 'kepala_sekolah' || d.roleType === 'pustakawan'
+                  d.roleType === 'kepala_sekolah' ||
+                  d.roleType === 'operator_sekolah' ||
+                  d.roleType === 'admin_utama' ||
+                  d.roleType === 'pustakawan'
                     ? d.roleType
                     : 'none';
                 list.push({
@@ -2682,7 +2686,10 @@ export default function App() {
               const updatedAtMs =
                 typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : 0;
               const roleType: StaffSpecialRole =
-                d.roleType === 'kepala_sekolah' || d.roleType === 'pustakawan'
+                d.roleType === 'kepala_sekolah' ||
+                d.roleType === 'operator_sekolah' ||
+                d.roleType === 'admin_utama' ||
+                d.roleType === 'pustakawan'
                   ? d.roleType
                   : 'none';
               setStaffRoles([
@@ -2866,6 +2873,9 @@ export default function App() {
       teacherAccounts.find(
         (a) => a.email.trim().toLowerCase() === userEmailLower && a.isActive
       ) || teacherAccounts.find((a) => a.email.trim().toLowerCase() === userEmailLower);
+    if (matchedAcc && !matchedAcc.isActive) {
+      return 'none';
+    }
     return resolveAccountSpecialRole({
       email: userEmailLower,
       teacherName: matchedAcc?.teacherName || userProfile?.displayName || firebaseUser.displayName || '',
@@ -2877,8 +2887,8 @@ export default function App() {
   }, [firebaseUser, teacherAccounts, userProfile?.displayName, teachersList, settings, staffRoles]);
 
   const currentSpecialRole: StaffSpecialRole = isAdminUser ? 'none' : detectedSpecialRole;
-  const hasPrincipalRole = detectedSpecialRole === 'kepala_sekolah';
-  const canAccessSupervision = isBootstrappedAdminAccount || hasPrincipalRole;
+  const canAccessSupervision =
+    isBootstrappedAdminAccount || isSupervisionAuthorizedRole(detectedSpecialRole);
 
   const isPrincipalUser = !isAdminUser && currentSpecialRole === 'kepala_sekolah';
   const isLibrarianUser = !isAdminUser && currentSpecialRole === 'pustakawan';
@@ -3016,9 +3026,16 @@ export default function App() {
     }
   };
 
-  // Backfill staff_roles automatically when Admin loads accounts/PTK/settings
+  // Backfill & repair staff_roles automatically when Admin/Kepala Sekolah loads accounts/PTK/settings
   useEffect(() => {
-    if (!authReady || !firebaseUser || !isAdminUser || teacherAccounts.length === 0) return;
+    if (
+      !authReady ||
+      !firebaseUser ||
+      (!isAdminUser && !isPrincipalUser) ||
+      teacherAccounts.length === 0
+    ) {
+      return;
+    }
 
     const existingByEmail = new Map<string, StaffRoleEntry>();
     staffRoles.forEach((r) => existingByEmail.set(r.email.trim().toLowerCase(), r));
@@ -3040,8 +3057,16 @@ export default function App() {
 
       if (!existing && detected !== 'none') {
         entriesToSync.push({ email: emailLower, roleType: detected, isActive: acc.isActive });
-      } else if (existing && existing.isActive !== acc.isActive) {
-        entriesToSync.push({ email: emailLower, roleType: existing.roleType, isActive: acc.isActive });
+      } else if (
+        existing &&
+        (existing.isActive !== acc.isActive ||
+          (detected !== 'none' && existing.roleType !== detected))
+      ) {
+        entriesToSync.push({
+          email: emailLower,
+          roleType: detected !== 'none' ? detected : existing.roleType,
+          isActive: acc.isActive,
+        });
       }
     });
 
@@ -3059,7 +3084,7 @@ export default function App() {
     }).catch((err) => {
       console.warn('Sinkronisasi otomatis staff_roles dilewati:', err);
     });
-  }, [authReady, firebaseUser, isAdminUser, teacherAccounts, teachersList, settings, staffRoles]);
+  }, [authReady, firebaseUser, isAdminUser, isPrincipalUser, teacherAccounts, teachersList, settings, staffRoles]);
 
   const hasVisitedLibraryTab =
     visitedTabs.has('library-circulation') ||

@@ -65,7 +65,7 @@ export function formatAppErrorMessage(err: unknown, fallback: string): string {
       return 'Izin penyimpanan Kokurikuler ditolak oleh server. Pastikan Anda login dengan akun Google terverifikasi dan coba muat ulang halaman.';
     }
     if (pathHint.includes('academic_supervisions')) {
-      return 'Izin akses Supervisi Akademik ditolak oleh server. Fitur ini hanya dapat dibuka dan diisi oleh akun Kepala Sekolah atau Inisiator / Pembuat Aplikasi yang terverifikasi.';
+      return 'Izin akses Supervisi Akademik ditolak oleh server. Fitur ini hanya dapat dibuka dan diisi oleh akun Kepala Sekolah, Operator Sekolah, atau Admin Utama / Inisiator yang terdaftar aktif.';
     }
     return 'Izin akses data ditolak oleh server. Pastikan Anda sudah masuk dengan akun terdaftar yang memiliki hak akses.';
   }

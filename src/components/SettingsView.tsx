@@ -674,8 +674,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSavingAccount(true);
     try {
       const cleanAssignedClass = normalizeClassLabel(accountAssignedClassInput);
+      const notesRole = detectSpecialRoleFromText(accountNotesInput);
+      const ptkRole = (() => {
+        const cleanLower = cleanName.toLowerCase().replace(/\s+/g, ' ');
+        const matchedPtk = teachersList.find(
+          (t) =>
+            t.isActive !== false &&
+            t.name.trim().toLowerCase().replace(/\s+/g, ' ') === cleanLower
+        );
+        if (matchedPtk) {
+          const detected = detectSpecialRoleFromText(matchedPtk.position);
+          if (detected !== 'none') return detected;
+        }
+        const principalClean = (settings.principalName || '')
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, ' ');
+        if (principalClean && principalClean === cleanLower) {
+          return 'kepala_sekolah' as StaffSpecialRole;
+        }
+        return 'none' as StaffSpecialRole;
+      })();
       const effectiveSpecialRole: StaffSpecialRole =
-        accountRoleInput === 'admin' ? 'none' : accountSpecialRoleInput;
+        accountSpecialRoleInput !== 'none'
+          ? accountSpecialRoleInput
+          : notesRole !== 'none'
+          ? notesRole
+          : ptkRole;
       if (editingAccountId) {
         const previousAccount = teacherAccounts.find((a) => a.id === editingAccountId);
         await updateTeacherAccountInFirestore({
@@ -736,7 +761,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setAccountTeacherNameInput(item.teacherName);
     setAccountEmailInput(item.email);
     setAccountRoleInput(item.role);
-    setAccountSpecialRoleInput(item.role === 'admin' ? 'none' : getAccountSpecialRole(item));
+    setAccountSpecialRoleInput(getAccountSpecialRole(item));
     setAccountAssignedClassInput(normalizeClassLabel(item.assignedClass || ''));
     setAccountActiveInput(item.isActive);
     setAccountNotesInput(item.notes);
@@ -758,7 +783,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       });
       await syncStaffRoleInFirestore({
         email: item.email,
-        roleType: item.role === 'admin' ? 'none' : getAccountSpecialRole(item),
+        roleType: getAccountSpecialRole(item),
         isActive: nextActive,
         uid,
       });
@@ -1430,7 +1455,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) => {
                       const next = e.target.value === 'admin' ? 'admin' : 'user';
                       setAccountRoleInput(next);
-                      if (next === 'admin') setAccountSpecialRoleInput('none');
                     }}
                     className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
                   >
@@ -1441,25 +1465,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="sm:col-span-3">
                   <label htmlFor="acc-special-role" className="mb-1 block text-xs font-semibold text-slate-700">
-                    Jabatan Khusus (Perpustakaan / Kepsek)
+                    Jabatan Khusus (Supervisi / Perpustakaan)
                   </label>
                   <select
                     id="acc-special-role"
-                    disabled={accountRoleInput === 'admin'}
-                    value={accountRoleInput === 'admin' ? 'none' : accountSpecialRoleInput}
-                    onChange={(e) =>
+                    value={accountSpecialRoleInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
                       setAccountSpecialRoleInput(
-                        e.target.value === 'kepala_sekolah'
-                          ? 'kepala_sekolah'
-                          : e.target.value === 'pustakawan'
-                          ? 'pustakawan'
+                        val === 'kepala_sekolah' ||
+                          val === 'operator_sekolah' ||
+                          val === 'admin_utama' ||
+                          val === 'pustakawan'
+                          ? val
                           : 'none'
-                      )
-                    }
-                    className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+                      );
+                    }}
+                    className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-navy-700 focus:outline-none"
                   >
                     <option value="none">Guru / Staf Biasa</option>
-                    <option value="kepala_sekolah">Kepala Sekolah (Akses Sirkulasi)</option>
+                    <option value="kepala_sekolah">Kepala Sekolah (Supervisi &amp; Sirkulasi)</option>
+                    <option value="operator_sekolah">Operator Sekolah (Supervisi Akademik)</option>
+                    <option value="admin_utama">Admin Utama / Inisiator (Supervisi Akademik)</option>
                     <option value="pustakawan">Pustakawan (Kelola Perpustakaan)</option>
                   </select>
                 </div>
@@ -1517,7 +1544,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="flex items-center text-[11px] leading-snug text-slate-500 sm:col-span-6">
                   <span>
-                    Pilih Kelas / Rombel untuk membatasi absensi guru, atau pilih Kepala Sekolah / Pustakawan untuk hak akses Perpustakaan.
+                    Pilih Kelas / Rombel untuk absensi guru. Akun dengan Jabatan/Keterangan <strong>Kepala Sekolah</strong>, <strong>Operator Sekolah</strong>, atau <strong>Admin Utama</strong> otomatis mendapat akses penuh Supervisi Akademik.
                   </span>
                 </div>
 
@@ -1576,7 +1603,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {filteredTeacherAccounts.map((acc, idx) => {
-                          const specialRole = acc.role === 'admin' ? 'none' : getAccountSpecialRole(acc);
+                          const specialRole = getAccountSpecialRole(acc);
                           return (
                           <tr key={acc.id} className="hover:bg-slate-50/70">
                             <td className="px-3 py-2.5 text-center font-mono tabular-nums text-slate-500">
@@ -1589,12 +1616,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <td className="px-3 py-2.5 text-slate-700">
                               <div>{acc.role === 'admin' ? 'Admin Sekolah' : 'Guru / User'}</div>
                               {specialRole === 'kepala_sekolah' && (
-                                <span className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
+                                <span className="mt-0.5 inline-block rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                                   Kepala Sekolah
                                 </span>
                               )}
+                              {specialRole === 'operator_sekolah' && (
+                                <span className="mt-0.5 inline-block rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                                  Operator Sekolah
+                                </span>
+                              )}
+                              {specialRole === 'admin_utama' && (
+                                <span className="mt-0.5 inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
+                                  Admin Utama / Inisiator
+                                </span>
+                              )}
                               {specialRole === 'pustakawan' && (
-                                <span className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 border border-emerald-200">
+                                <span className="mt-0.5 inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                                   Pustakawan
                                 </span>
                               )}

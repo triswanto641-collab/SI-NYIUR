@@ -5011,7 +5011,14 @@ export async function saveRaporSupplementsBatchInFirestore(params: {
 }
 
 function normalizeStaffSpecialRole(raw: string | undefined | null): StaffSpecialRole {
-  if (raw === 'kepala_sekolah' || raw === 'pustakawan') return raw;
+  if (
+    raw === 'kepala_sekolah' ||
+    raw === 'operator_sekolah' ||
+    raw === 'admin_utama' ||
+    raw === 'pustakawan'
+  ) {
+    return raw;
+  }
   return 'none';
 }
 
