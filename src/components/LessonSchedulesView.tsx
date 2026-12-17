@@ -52,7 +52,6 @@ import {
   computeChronologicalPeriodForSlot,
   isFixedMondayFlagSlot,
   normalizeSlotKey,
-  STANDARD_FLAG_CEREMONY,
 } from '../utils/scheduleTimeline';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
 import { SignatureBlock } from './SignatureBlock';

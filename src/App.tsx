@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
@@ -1555,89 +1555,7 @@ export default function App() {
     return () => unsubSarprasAssets();
   }, [authReady, firebaseUser, visitedTabs]);
 
-  // Tab-Scoped Listener: Academic Supervisions (Supervisi Akademik)
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('supervision')) return;
-
-    const unsubSupervisions = subscribeFirestoreQuery({
-      collectionName: 'academic_supervisions',
-      q: query(
-        collection(db, 'academic_supervisions'),
-        where('schoolId', '==', SCHOOL_ID),
-        limit(500)
-      ),
-      schoolId: SCHOOL_ID,
-      limitCount: 500,
-      onNext: (snap) => {
-        const list: AcademicSupervisionItem[] = [];
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          const createdAtMs =
-            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
-          const updatedAtMs =
-            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
-          const rawScores = Array.isArray(d.scores) ? d.scores : [];
-          const normalizedScores = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) => {
-            const val = Number(rawScores[i]) || 0;
-            return val >= 1 && val <= 4 ? Math.round(val) : 0;
-          });
-          const rawNotes = Array.isArray(d.notes) ? d.notes : [];
-          const normalizedNotes = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) =>
-            String(rawNotes[i] || '')
-          );
-          const toRtlRow = (arr: unknown): string[] => {
-            const listArr = Array.isArray(arr) ? arr : [];
-            return [0, 1, 2].map((i) => String(listArr[i] || ''));
-          };
-          const computed = computeSupervisionSummary(normalizedScores);
-          list.push({
-            id: docSnap.id,
-            schoolId: String(d.schoolId || SCHOOL_ID),
-            academicYear: String(d.academicYear || ''),
-            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
-            teacherName: String(d.teacherName || ''),
-            teacherNip: String(d.teacherNip || ''),
-            classAndSubject: String(d.classAndSubject || ''),
-            supervisionDate: String(d.supervisionDate || ''),
-            topicMaterial: String(d.topicMaterial || ''),
-            scores: normalizedScores,
-            notes: normalizedNotes,
-            totalScore:
-              typeof d.totalScore === 'number' ? d.totalScore : computed.totalScore,
-            finalScore:
-              typeof d.finalScore === 'number' ? d.finalScore : computed.finalScore,
-            predicate: computed.predicate,
-            rtlStrengths: toRtlRow(d.rtlStrengths),
-            rtlImprovements: toRtlRow(d.rtlImprovements),
-            rtlFollowUps: toRtlRow(d.rtlFollowUps),
-            mainFollowUp: String(d.mainFollowUp || ''),
-            principalName: String(d.principalName || ''),
-            principalNip: String(d.principalNip || ''),
-            supervisorName: String(d.supervisorName || ''),
-            createdBy: d.createdBy ? String(d.createdBy) : undefined,
-            createdAtMs,
-            updatedAtMs,
-          });
-        });
-        list.sort(
-          (a, b) =>
-            b.supervisionDate.localeCompare(a.supervisionDate) ||
-            a.teacherName.localeCompare(b.teacherName, 'id')
-        );
-        setAcademicSupervisions(list);
-      },
-      onError: (error) => {
-        handleListenerErrorRef.current(
-          error,
-          OperationType.LIST,
-          'academic_supervisions',
-          false
-        );
-      },
-    });
-
-    return () => unsubSupervisions();
-  }, [authReady, firebaseUser, visitedTabs]);
+  // (Academic Supervisions listener is declared below after role & supervision access state)
 
   // Tab-Scoped Listener: School Letters (heavy base64 attachments)
   useEffect(() => {
@@ -2933,12 +2851,15 @@ export default function App() {
     [settings.classList, allStudents, teachersList, teachersByClass, lessonSchedules, teacherAccounts]
   );
 
-  const isAdminUser =
-    userProfile?.role === 'admin' ||
-    Boolean(firebaseUser?.emailVerified && isBootstrappedAdminEmail(firebaseUser.email));
+  const isBootstrappedAdminAccount = Boolean(
+    firebaseUser?.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
+  );
 
-  const currentSpecialRole = useMemo<StaffSpecialRole>(() => {
-    if (!firebaseUser || isAdminUser) return 'none';
+  const isAdminUser =
+    userProfile?.role === 'admin' || isBootstrappedAdminAccount;
+
+  const detectedSpecialRole = useMemo<StaffSpecialRole>(() => {
+    if (!firebaseUser) return 'none';
     const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
     if (!userEmailLower) return 'none';
     const matchedAcc =
@@ -2953,15 +2874,108 @@ export default function App() {
       settings,
       staffRoles,
     });
-  }, [firebaseUser, isAdminUser, teacherAccounts, userProfile?.displayName, teachersList, settings, staffRoles]);
+  }, [firebaseUser, teacherAccounts, userProfile?.displayName, teachersList, settings, staffRoles]);
+
+  const currentSpecialRole: StaffSpecialRole = isAdminUser ? 'none' : detectedSpecialRole;
+  const hasPrincipalRole = detectedSpecialRole === 'kepala_sekolah';
+  const canAccessSupervision = isBootstrappedAdminAccount || hasPrincipalRole;
 
   const isPrincipalUser = !isAdminUser && currentSpecialRole === 'kepala_sekolah';
   const isLibrarianUser = !isAdminUser && currentSpecialRole === 'pustakawan';
   const canAccessCirculation = isAdminUser || isPrincipalUser || isLibrarianUser;
   const canManageLibrary = isAdminUser || isLibrarianUser;
 
+  // Tab-Scoped Listener: Academic Supervisions (Supervisi Akademik — Kepala Sekolah & Inisiator Only)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !canAccessSupervision) {
+      setAcademicSupervisions([]);
+      return;
+    }
+    if (!visitedTabs.has('supervision')) return;
+
+    const unsubSupervisions = subscribeFirestoreQuery({
+      collectionName: 'academic_supervisions',
+      q: query(
+        collection(db, 'academic_supervisions'),
+        where('schoolId', '==', SCHOOL_ID),
+        limit(500)
+      ),
+      schoolId: SCHOOL_ID,
+      limitCount: 500,
+      onNext: (snap) => {
+        const list: AcademicSupervisionItem[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const createdAtMs =
+            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+          const updatedAtMs =
+            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+          const rawScores = Array.isArray(d.scores) ? d.scores : [];
+          const normalizedScores = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) => {
+            const val = Number(rawScores[i]) || 0;
+            return val >= 1 && val <= 4 ? Math.round(val) : 0;
+          });
+          const rawNotes = Array.isArray(d.notes) ? d.notes : [];
+          const normalizedNotes = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) =>
+            String(rawNotes[i] || '')
+          );
+          const toRtlRow = (arr: unknown): string[] => {
+            const listArr = Array.isArray(arr) ? arr : [];
+            return [0, 1, 2].map((i) => String(listArr[i] || ''));
+          };
+          const computed = computeSupervisionSummary(normalizedScores);
+          list.push({
+            id: docSnap.id,
+            schoolId: String(d.schoolId || SCHOOL_ID),
+            academicYear: String(d.academicYear || ''),
+            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            teacherName: String(d.teacherName || ''),
+            teacherNip: String(d.teacherNip || ''),
+            classAndSubject: String(d.classAndSubject || ''),
+            supervisionDate: String(d.supervisionDate || ''),
+            topicMaterial: String(d.topicMaterial || ''),
+            scores: normalizedScores,
+            notes: normalizedNotes,
+            totalScore:
+              typeof d.totalScore === 'number' ? d.totalScore : computed.totalScore,
+            finalScore:
+              typeof d.finalScore === 'number' ? d.finalScore : computed.finalScore,
+            predicate: computed.predicate,
+            rtlStrengths: toRtlRow(d.rtlStrengths),
+            rtlImprovements: toRtlRow(d.rtlImprovements),
+            rtlFollowUps: toRtlRow(d.rtlFollowUps),
+            mainFollowUp: String(d.mainFollowUp || ''),
+            principalName: String(d.principalName || ''),
+            principalNip: String(d.principalNip || ''),
+            supervisorName: String(d.supervisorName || ''),
+            createdBy: d.createdBy ? String(d.createdBy) : undefined,
+            createdAtMs,
+            updatedAtMs,
+          });
+        });
+        list.sort(
+          (a, b) =>
+            b.supervisionDate.localeCompare(a.supervisionDate) ||
+            a.teacherName.localeCompare(b.teacherName, 'id')
+        );
+        setAcademicSupervisions(list);
+      },
+      onError: (error) => {
+        handleListenerErrorRef.current(
+          error,
+          OperationType.LIST,
+          'academic_supervisions',
+          false
+        );
+      },
+    });
+
+    return () => unsubSupervisions();
+  }, [authReady, firebaseUser, visitedTabs, canAccessSupervision]);
+
   const handleOpenShortcutTab = (tab: AppTab) => {
     if ((tab === 'ptk' || tab === 'master-students') && !isAdminUser) return;
+    if (tab === 'supervision' && !canAccessSupervision) return;
     if (tab === 'library-circulation' && !canAccessCirculation) return;
     if (tab === 'library-assets' && !canManageLibrary) return;
     setActiveTab(tab);
@@ -3379,6 +3393,12 @@ export default function App() {
   }, [activeTab, canAccessCirculation, canManageLibrary]);
 
   useEffect(() => {
+    if (activeTab === 'supervision' && !canAccessSupervision) {
+      setActiveTab('home');
+    }
+  }, [activeTab, canAccessSupervision]);
+
+  useEffect(() => {
     document.title = `${appConfig.appName} — ${settings.schoolName}`;
   }, [appConfig.appName, settings.schoolName]);
 
@@ -3433,9 +3453,7 @@ export default function App() {
   }
 
   const uid = firebaseUser.uid;
-  const isBootstrappedAdmin = Boolean(
-    firebaseUser.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
-  );
+  const isBootstrappedAdmin = isBootstrappedAdminAccount;
   const isAdmin = isAdminUser;
   const userRoleLabel = isAdmin
     ? 'Admin'
@@ -3716,22 +3734,24 @@ export default function App() {
                   <span className="truncate">Sarpras</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('supervision');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'supervision'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <ClipboardCheck className={`h-4 w-4 shrink-0 ${activeTab === 'supervision' ? 'text-teal-700' : 'text-teal-300'}`} />
-                  <span className="truncate">Supervisi Akademik</span>
-                </button>
+                {canAccessSupervision && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('supervision');
+                      setActiveCustomMenuId(null);
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                      activeTab === 'supervision'
+                        ? 'bg-white text-navy-900 shadow-sm'
+                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <ClipboardCheck className={`h-4 w-4 shrink-0 ${activeTab === 'supervision' ? 'text-teal-700' : 'text-teal-300'}`} />
+                    <span className="truncate">Supervisi Akademik</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -4488,6 +4508,7 @@ export default function App() {
                 isAdmin={isAdmin}
                 canAccessCirculation={canAccessCirculation}
                 canManageLibrary={canManageLibrary}
+                canAccessSupervision={canAccessSupervision}
                 onNavigateTab={handleOpenShortcutTab}
                 welcomeUserName={
                   loggedInTeacherIdentity.name ||
@@ -4719,13 +4740,13 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'supervision' && (
+            {activeTab === 'supervision' && canAccessSupervision && (
               <SupervisiAkademikView
                 supervisions={academicSupervisions}
                 settings={settings}
                 teachersList={teachersList}
                 availableClasses={availableClasses}
-                canEdit={isAdmin || isPrincipalUser}
+                canEdit={canAccessSupervision}
                 supervisorDisplayName={
                   loggedInTeacherIdentity.name ||
                   userProfile?.displayName ||

@@ -320,6 +320,7 @@ export interface HomeShortcutTargetOption {
   adminOnly?: boolean;
   requiresCirculation?: boolean;
   requiresLibraryManage?: boolean;
+  requiresSupervision?: boolean;
 }
 
 export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOption> = [
@@ -335,7 +336,13 @@ export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOptio
   { tab: 'model8355', label: 'Model 8355', defaultIcon: 'FileSpreadsheet', defaultTheme: 'teal' },
   { tab: 'schedules', label: 'Jadwal Pelajaran', defaultIcon: 'CalendarDays', defaultTheme: 'teal' },
   { tab: 'sarpras', label: 'Sarpras', defaultIcon: 'Boxes', defaultTheme: 'teal' },
-  { tab: 'supervision', label: 'Supervisi Akademik', defaultIcon: 'ClipboardCheck', defaultTheme: 'teal' },
+  {
+    tab: 'supervision',
+    label: 'Supervisi Akademik',
+    defaultIcon: 'ClipboardCheck',
+    defaultTheme: 'teal',
+    requiresSupervision: true,
+  },
   { tab: 'letters', label: 'Administrasi Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
   { tab: 'documentation', label: 'Dokumentasi', defaultIcon: 'FolderArchive', defaultTheme: 'teal' },
   { tab: 'announcements', label: 'Pengumuman', defaultIcon: 'Megaphone', defaultTheme: 'amber' },

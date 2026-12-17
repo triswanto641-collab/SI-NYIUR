@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
-  CheckCircle2,
   ClipboardCheck,
   Download,
   Eye,
@@ -13,7 +12,6 @@ import {
   RotateCcw,
   Save,
   Search,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -36,6 +34,7 @@ import {
   type SupervisionPredicate,
   type TeacherItem,
 } from '../types';
+import { formatAppErrorMessage } from '../utils/errorFormatter';
 import { ConfirmModal } from './ConfirmModal';
 import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
@@ -317,11 +316,11 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
     });
   };
 
-  const handleFillAllScores = (scoreValue: number) => {
+  const handleResetScores = () => {
     if (!canEdit) return;
     setDraft((prev) => ({
       ...prev,
-      scores: Array(SUPERVISION_INDICATOR_COUNT).fill(scoreValue),
+      scores: Array(SUPERVISION_INDICATOR_COUNT).fill(0),
     }));
   };
 
@@ -388,7 +387,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
       }
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Gagal menyimpan instrumen supervisi.',
+        formatAppErrorMessage(err, 'Gagal menyimpan instrumen supervisi.'),
         'error'
       );
     } finally {
@@ -408,7 +407,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
       setDeleteTarget(null);
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Gagal menghapus data supervisi.',
+        formatAppErrorMessage(err, 'Gagal menghapus data supervisi.'),
         'error'
       );
     } finally {
@@ -520,7 +519,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
                   Supervisi Akademik Kepala Sekolah
                 </h2>
                 <p className="mt-0.5 text-xs text-sky-100/85">
-                  Instrumen penilaian pra-observasi, observasi kelas, asesmen, refleksi, dan rekapitulasi hasil supervisi guru.
+                  Instrumen penilaian pra-observasi, observasi kelas, asesmen, refleksi, dan rekapitulasi hasil supervisi guru yang diisi mandiri oleh Kepala Sekolah atau Inisiator Aplikasi.
                 </p>
               </div>
             </div>
@@ -528,7 +527,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
             {!canEdit && (
               <div className="inline-flex items-center gap-1.5 self-start rounded-lg border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-100">
                 <Lock className="h-3.5 w-3.5 shrink-0" />
-                <span>Mode Lihat · Penilaian oleh Kepala Sekolah / Admin</span>
+                <span>Mode Lihat · Penilaian oleh Kepala Sekolah / Inisiator Aplikasi</span>
               </div>
             )}
           </div>
@@ -981,30 +980,15 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
             </div>
 
             {canEdit && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500">
+                  Penilaian mandiri (Kepala Sekolah / Inisiator Aplikasi) · Pilih skor 1–4 pada tiap indikator
+                </span>
                 <button
                   type="button"
-                  onClick={() => handleFillAllScores(4)}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
-                  title="Isi cepat semua indikator dengan skor 4"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  <span>Semua Skor 4</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleFillAllScores(3)}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"
-                  title="Isi cepat semua indikator dengan skor 3"
-                >
-                  <CheckCircle2 className="h-3 w-3" />
-                  <span>Semua Skor 3</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleFillAllScores(0)}
+                  onClick={handleResetScores}
                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-                  title="Kosongkan skor penilaian"
+                  title="Kosongkan skor penilaian untuk mengisi ulang secara manual"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Reset Skor</span>

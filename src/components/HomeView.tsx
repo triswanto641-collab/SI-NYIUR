@@ -79,6 +79,7 @@ interface HomeViewProps {
   isAdmin?: boolean;
   canAccessCirculation?: boolean;
   canManageLibrary?: boolean;
+  canAccessSupervision?: boolean;
   onNavigateTab?: (tab: AppTab) => void;
   welcomeUserName?: string;
   showWelcomeGreeting?: boolean;
@@ -216,6 +217,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   isAdmin = false,
   canAccessCirculation = false,
   canManageLibrary = false,
+  canAccessSupervision = false,
   onNavigateTab,
   welcomeUserName,
   showWelcomeGreeting = false,
@@ -248,6 +250,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (opt.adminOnly && !isAdmin) return false;
     if (opt.requiresCirculation && !canAccessCirculation) return false;
     if (opt.requiresLibraryManage && !canManageLibrary) return false;
+    if (opt.requiresSupervision && !canAccessSupervision) return false;
     return true;
   };
 
@@ -265,7 +268,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }
       return Boolean(item.url && item.url.startsWith('https://'));
     });
-  }, [homeShortcuts, isDeveloperAccount, isAdmin, canAccessCirculation, canManageLibrary]);
+  }, [homeShortcuts, isDeveloperAccount, isAdmin, canAccessCirculation, canManageLibrary, canAccessSupervision]);
 
   const openCreateShortcutModal = () => {
     const defaultOpt = HOME_SHORTCUT_TARGET_OPTIONS[0];

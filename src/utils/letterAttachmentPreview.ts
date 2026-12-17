@@ -155,7 +155,6 @@ export async function rasterizeLargePdfToJpegDataUrl(
       pageCanvases.reduce((sum, c) => sum + c.height, 0) + gap * Math.max(0, pageCanvases.length - 1);
 
     for (const scaleFactor of [1, 0.78, 0.62]) {
-      const outW = Math.max(320, Math.round(rawTotalWidth * scaleFactor));
       const outH = Math.min(5400, Math.max(320, Math.round(rawTotalHeight * scaleFactor)));
       const effectiveScale = outH < rawTotalHeight * scaleFactor ? outH / rawTotalHeight : scaleFactor;
       const finalW = Math.max(320, Math.round(rawTotalWidth * effectiveScale));

@@ -3367,7 +3367,7 @@
     },
     "/academic_supervisions/{supervisionId}": {
       "schema": { "$ref": "#/entities/AcademicSupervision" },
-      "description": "Principal academic supervision assessment instruments and recap records (Admin & Kepala Sekolah write; signed-in read)."
+      "description": "Principal and Application Initiator academic supervision instruments and recap records (Kepala Sekolah & Inisiator read/write)."
     }
   }
 }
