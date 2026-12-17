@@ -161,7 +161,51 @@ function itemToDraft(item: AcademicSupervisionItem, settings: SchoolSettings): S
   };
 }
 
-export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
+function hasSupervisionDraftChanged(
+  existing: AcademicSupervisionItem,
+  draft: SupervisionDraft,
+  settings: SchoolSettings
+): boolean {
+  const nextAcademicYear = draft.academicYear.trim() || settings.academicYear;
+  const nextPrincipalName = draft.principalName.trim() || settings.principalName || '';
+  const nextPrincipalNip = draft.principalNip.trim() || settings.principalNip || '';
+  const nextDate = draft.supervisionDate || getLocalDateISO();
+
+  if (
+    (existing.academicYear || '') !== nextAcademicYear ||
+    existing.semester !== draft.semester ||
+    (existing.teacherName || '') !== draft.teacherName.trim() ||
+    (existing.teacherNip || '') !== draft.teacherNip.trim() ||
+    (existing.classAndSubject || '') !== draft.classAndSubject.trim() ||
+    (existing.supervisionDate || '') !== nextDate ||
+    (existing.topicMaterial || '') !== draft.topicMaterial.trim() ||
+    (existing.mainFollowUp || '') !== draft.mainFollowUp.trim() ||
+    (existing.principalName || '') !== nextPrincipalName ||
+    (existing.principalNip || '') !== nextPrincipalNip
+  ) {
+    return true;
+  }
+
+  for (let i = 0; i < SUPERVISION_INDICATOR_COUNT; i++) {
+    const existingScore = Number(existing.scores?.[i]) || 0;
+    const normalizedExistingScore = existingScore >= 1 && existingScore <= 4 ? existingScore : 0;
+    const draftScore = Number(draft.scores[i]) || 0;
+    if (normalizedExistingScore !== draftScore) return true;
+    if ((existing.notes?.[i] || '') !== (draft.notes[i] || '').trim()) return true;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    if ((existing.rtlStrengths?.[i] || '') !== (draft.rtlStrengths[i] || '').trim()) return true;
+    if ((existing.rtlImprovements?.[i] || '') !== (draft.rtlImprovements[i] || '').trim()) {
+      return true;
+    }
+    if ((existing.rtlFollowUps?.[i] || '') !== (draft.rtlFollowUps[i] || '').trim()) return true;
+  }
+
+  return false;
+}
+
+export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React.memo(({
   supervisions,
   settings,
   teachersList,
@@ -375,6 +419,12 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
       };
 
       if (draft.id) {
+        const existingItem = supervisions.find((s) => s.id === draft.id);
+        if (existingItem && !hasSupervisionDraftChanged(existingItem, draft, settings)) {
+          showToast('Tidak ada perubahan baru pada instrumen supervisi.', 'info');
+          setSaving(false);
+          return;
+        }
         await updateAcademicSupervisionInFirestore({
           supervisionId: draft.id,
           ...payload,
@@ -1601,4 +1651,4 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = ({
       />
     </section>
   );
-};
+});

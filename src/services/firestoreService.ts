@@ -6525,11 +6525,26 @@ export async function updateAcademicSupervisionInFirestore(params: {
   const fields = normalizeAcademicSupervisionPayload(params);
 
   try {
-    await resilientUpdateDoc(doc(db, 'academic_supervisions', params.supervisionId), {
-      ...fields,
-      updatedBy: effectiveUid,
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await resilientUpdateDoc(doc(db, 'academic_supervisions', params.supervisionId), {
+        ...fields,
+        updatedBy: effectiveUid,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (updateErr) {
+      if (isNotFoundFirestoreError(updateErr)) {
+        await resilientSetDoc(doc(db, 'academic_supervisions', params.supervisionId), {
+          schoolId: SCHOOL_ID,
+          ...fields,
+          createdBy: effectiveUid,
+          createdAt: serverTimestamp(),
+          updatedBy: effectiveUid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        throw updateErr;
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

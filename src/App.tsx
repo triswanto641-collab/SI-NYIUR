@@ -336,6 +336,35 @@ export default function App() {
     });
   }, [activeTab]);
 
+  const hasVisitedAttendanceTab =
+    visitedTabs.has('daily') ||
+    visitedTabs.has('recap') ||
+    visitedTabs.has('jurnalku') ||
+    visitedTabs.has('raporku') ||
+    visitedTabs.has('settings');
+  const hasVisitedCasesTab = visitedTabs.has('cases');
+  const hasVisitedSchedulesTab = visitedTabs.has('schedules');
+  const hasVisitedSarprasTab = visitedTabs.has('sarpras');
+  const hasVisitedLettersTab = visitedTabs.has('letters');
+  const hasVisitedDocumentationTab = visitedTabs.has('documentation');
+  const hasVisitedMasterStudentsTab = visitedTabs.has('master-students');
+  const hasVisitedLibraryTab =
+    visitedTabs.has('library-books') ||
+    visitedTabs.has('library-circulation') ||
+    visitedTabs.has('library-assets');
+  const hasVisitedModulkuTab = visitedTabs.has('modulku');
+  const hasVisitedRaporTpTab =
+    visitedTabs.has('raporku') ||
+    visitedTabs.has('nilaiku') ||
+    visitedTabs.has('jurnalku') ||
+    visitedTabs.has('kisisoal');
+  const hasVisitedRaporkuTab = visitedTabs.has('raporku');
+  const hasVisitedJurnalkuTab = visitedTabs.has('jurnalku');
+  const hasVisitedKisisoalTab = visitedTabs.has('kisisoal');
+  const hasVisitedNilaikuTab = visitedTabs.has('nilaiku');
+  const hasVisitedSettingsTab = visitedTabs.has('settings');
+  const hasVisitedSupervisionTab = visitedTabs.has('supervision');
+
   useEffect(() => {
     if (
       !authReady ||
@@ -540,6 +569,7 @@ export default function App() {
         setKisiSoalPackets([]);
         setNilaiKuConfigs([]);
         setNilaiKuGrades([]);
+        setAcademicSupervisions([]);
         initialAppConfigLoadedRef.current = false;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
@@ -977,13 +1007,7 @@ export default function App() {
 
   // Tab-Scoped Listener: Attendance Records (only when viewing absensi/jurnal/rapor/settings)
   useEffect(() => {
-    const needAttendance =
-      visitedTabs.has('daily') ||
-      visitedTabs.has('recap') ||
-      visitedTabs.has('jurnalku') ||
-      visitedTabs.has('raporku') ||
-      visitedTabs.has('settings');
-    if (!authReady || !firebaseUser || !needAttendance) return;
+    if (!authReady || !firebaseUser || !hasVisitedAttendanceTab) return;
 
     const unsubAttendance = subscribeFirestoreQuery({
       collectionName: 'attendance',
@@ -1014,7 +1038,7 @@ export default function App() {
     });
 
     return () => unsubAttendance();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedAttendanceTab]);
 
   // Subscribe to Core Lightweight App Config, Holidays, Custom Menus & Announcements
   useEffect(() => {
@@ -1362,7 +1386,7 @@ export default function App() {
 
   // Tab-Scoped Listener: Student Cases
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('cases')) return;
+    if (!authReady || !firebaseUser || !hasVisitedCasesTab) return;
 
     const unsubStudentCases = subscribeFirestoreQuery({
       collectionName: 'student_cases',
@@ -1406,7 +1430,7 @@ export default function App() {
     });
 
     return () => unsubStudentCases();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedCasesTab]);
 
   // Core Boot Listener: Model 8355 Student Biodata (used on HomeView stats and student forms)
   useEffect(() => {
@@ -1448,7 +1472,7 @@ export default function App() {
 
   // Tab-Scoped Listener: Lesson Schedules
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('schedules')) return;
+    if (!authReady || !firebaseUser || !hasVisitedSchedulesTab) return;
 
     const unsubLessonSchedules = subscribeFirestoreQuery({
       collectionName: 'lesson_schedules',
@@ -1503,11 +1527,11 @@ export default function App() {
     });
 
     return () => unsubLessonSchedules();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedSchedulesTab]);
 
   // Tab-Scoped Listener: Sarpras Assets
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('sarpras')) return;
+    if (!authReady || !firebaseUser || !hasVisitedSarprasTab) return;
 
     const unsubSarprasAssets = subscribeFirestoreQuery({
       collectionName: 'sarpras_assets',
@@ -1554,13 +1578,13 @@ export default function App() {
     });
 
     return () => unsubSarprasAssets();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedSarprasTab]);
 
   // (Academic Supervisions listener is declared below after role & supervision access state)
 
   // Tab-Scoped Listener: School Letters (heavy base64 attachments)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('letters')) return;
+    if (!authReady || !firebaseUser || !hasVisitedLettersTab) return;
 
     const unsubSchoolLetters = subscribeFirestoreQuery({
       collectionName: 'school_letters',
@@ -1613,11 +1637,11 @@ export default function App() {
     });
 
     return () => unsubSchoolLetters();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedLettersTab]);
 
   // Tab-Scoped Listener: School Documentations (heavy compressed media thumbnails)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('documentation')) return;
+    if (!authReady || !firebaseUser || !hasVisitedDocumentationTab) return;
 
     const unsubSchoolDocumentations = subscribeFirestoreQuery({
       collectionName: 'school_documentations',
@@ -1671,7 +1695,7 @@ export default function App() {
     });
 
     return () => unsubSchoolDocumentations();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedDocumentationTab]);
 
   // Core Boot Listener: PTK / Teachers Directory (needed for role, NIP, and homeroom resolution)
   useEffect(() => {
@@ -1717,7 +1741,7 @@ export default function App() {
 
   // Tab-Scoped Listener: Promotion Records (Master Students tab only)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('master-students')) return;
+    if (!authReady || !firebaseUser || !hasVisitedMasterStudentsTab) return;
 
     const unsubPromotionRecords = subscribeFirestoreQuery({
       collectionName: 'promotion_records',
@@ -1776,15 +1800,11 @@ export default function App() {
     });
 
     return () => unsubPromotionRecords();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedMasterStudentsTab]);
 
   // Tab-Scoped Listener: Library Books (only when Library tab is visited)
   useEffect(() => {
-    const hasVisitedLib =
-      visitedTabs.has('library-books') ||
-      visitedTabs.has('library-circulation') ||
-      visitedTabs.has('library-assets');
-    if (!authReady || !firebaseUser || !hasVisitedLib) return;
+    if (!authReady || !firebaseUser || !hasVisitedLibraryTab) return;
 
     const unsubLibraryBooks = subscribeFirestoreQuery({
       collectionName: 'library_books',
@@ -1828,11 +1848,11 @@ export default function App() {
     });
 
     return () => unsubLibraryBooks();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedLibraryTab]);
 
   // Tab-Scoped Listener: ModulKu Archives (heavy markdown & JSON payloads)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('modulku')) return;
+    if (!authReady || !firebaseUser || !hasVisitedModulkuTab) return;
 
     const unsubModulArchives = subscribeFirestoreQuery({
       collectionName: 'modul_archives',
@@ -1877,16 +1897,11 @@ export default function App() {
     });
 
     return () => unsubModulArchives();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedModulkuTab]);
 
   // Tab-Scoped Listener: RaporKu TP Configs (shared by RaporKu, NilaiKu, JurnalKu, KisiSoal)
   useEffect(() => {
-    const needTpConfigs =
-      visitedTabs.has('raporku') ||
-      visitedTabs.has('nilaiku') ||
-      visitedTabs.has('jurnalku') ||
-      visitedTabs.has('kisisoal');
-    if (!authReady || !firebaseUser || !needTpConfigs) return;
+    if (!authReady || !firebaseUser || !hasVisitedRaporTpTab) return;
 
     const unsubRaporTpConfigs = subscribeFirestoreQuery({
       collectionName: 'raporku_tp_configs',
@@ -1945,11 +1960,11 @@ export default function App() {
     });
 
     return () => unsubRaporTpConfigs();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedRaporTpTab]);
 
   // Tab-Scoped Listeners: RaporKu & Kokurikuler (once RaporKu tab is visited)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('raporku')) return;
+    if (!authReady || !firebaseUser || !hasVisitedRaporkuTab) return;
 
     const unsubRaporGrades = subscribeFirestoreQuery({
       collectionName: 'raporku_grades',
@@ -2221,11 +2236,11 @@ export default function App() {
       unsubKokurikulerRecords();
       unsubKokurikulerClassConfigs();
     };
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedRaporkuTab]);
 
   // Tab-Scoped Listener: JurnalKu Teaching Journals
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('jurnalku')) return;
+    if (!authReady || !firebaseUser || !hasVisitedJurnalkuTab) return;
 
     const unsubTeachingJournals = subscribeFirestoreQuery({
       collectionName: 'teaching_journals',
@@ -2272,11 +2287,11 @@ export default function App() {
     });
 
     return () => unsubTeachingJournals();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedJurnalkuTab]);
 
   // Tab-Scoped Listener: KisiSoal Question Packets
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('kisisoal')) return;
+    if (!authReady || !firebaseUser || !hasVisitedKisisoalTab) return;
 
     const unsubKisiSoal = subscribeFirestoreQuery({
       collectionName: 'kisi_soal',
@@ -2360,11 +2375,11 @@ export default function App() {
     });
 
     return () => unsubKisiSoal();
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedKisisoalTab]);
 
   // Tab-Scoped Listeners: NilaiKu Configs & Grades
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('nilaiku')) return;
+    if (!authReady || !firebaseUser || !hasVisitedNilaikuTab) return;
 
     const unsubNilaiKuConfigs = subscribeFirestoreQuery({
       collectionName: 'nilaiku_configs',
@@ -2571,7 +2586,7 @@ export default function App() {
       unsubNilaiKuConfigs();
       unsubNilaiKuGrades();
     };
-  }, [authReady, firebaseUser, visitedTabs]);
+  }, [authReady, firebaseUser, hasVisitedNilaikuTab]);
 
   const userEmailLowerForRoles = (firebaseUser?.email || '').trim().toLowerCase();
   const hasPrincipalStaffRole = Boolean(
@@ -2722,7 +2737,7 @@ export default function App() {
 
   // Tab-Scoped Listener: Registered Google Users (Admin in Settings tab only)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !visitedTabs.has('settings')) return;
+    if (!authReady || !firebaseUser || !hasVisitedSettingsTab) return;
     const isBootAdmin = Boolean(
       firebaseUser.emailVerified && isBootstrappedAdminEmail(firebaseUser.email)
     );
@@ -2754,7 +2769,7 @@ export default function App() {
     });
 
     return () => unsubRegisteredUsers();
-  }, [authReady, firebaseUser, userProfile?.role, visitedTabs]);
+  }, [authReady, firebaseUser, userProfile?.role, hasVisitedSettingsTab]);
 
   const recapMonthKey = `${recapYear}-${String(recapMonth).padStart(2, '0')}`;
 
@@ -2901,7 +2916,7 @@ export default function App() {
       setAcademicSupervisions([]);
       return;
     }
-    if (!visitedTabs.has('supervision')) return;
+    if (!hasVisitedSupervisionTab) return;
 
     const unsubSupervisions = subscribeFirestoreQuery({
       collectionName: 'academic_supervisions',
@@ -2981,7 +2996,7 @@ export default function App() {
     });
 
     return () => unsubSupervisions();
-  }, [authReady, firebaseUser, visitedTabs, canAccessSupervision]);
+  }, [authReady, firebaseUser, hasVisitedSupervisionTab, canAccessSupervision]);
 
   const handleOpenShortcutTab = (tab: AppTab) => {
     if ((tab === 'ptk' || tab === 'master-students') && !isAdminUser) return;
@@ -3085,11 +3100,6 @@ export default function App() {
       console.warn('Sinkronisasi otomatis staff_roles dilewati:', err);
     });
   }, [authReady, firebaseUser, isAdminUser, isPrincipalUser, teacherAccounts, teachersList, settings, staffRoles]);
-
-  const hasVisitedLibraryTab =
-    visitedTabs.has('library-circulation') ||
-    visitedTabs.has('library-books') ||
-    visitedTabs.has('library-assets');
 
   // Tab & Role-Guarded Listener: Library Loans (Admin, Kepala Sekolah, Pustakawan)
   useEffect(() => {

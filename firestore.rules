@@ -70,31 +70,24 @@ service cloud.firestore {
         : '';
     }
 
-    function hasStaffRole(targetRole) {
+    function hasAnyStaffRole(allowedRoles) {
       return callerEmailLower() != ''
         && exists(/databases/$(database)/documents/staff_roles/$(callerEmailLower()))
         && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.isActive == true
-        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.roleType == targetRole;
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.roleType in allowedRoles;
     }
 
     function isPrincipal() {
-      return hasStaffRole('kepala_sekolah');
-    }
-
-    function isOperatorSekolah() {
-      return hasStaffRole('operator_sekolah');
-    }
-
-    function isAdminUtamaRole() {
-      return hasStaffRole('admin_utama');
+      return hasAnyStaffRole(['kepala_sekolah']);
     }
 
     function canManageSupervision() {
-      return isBootstrappedAdmin() || isPrincipal() || isOperatorSekolah() || isAdminUtamaRole();
+      return isAdmin()
+        || hasAnyStaffRole(['kepala_sekolah', 'operator_sekolah', 'admin_utama']);
     }
 
     function isLibrarian() {
-      return hasStaffRole('pustakawan');
+      return hasAnyStaffRole(['pustakawan']);
     }
 
     // ==================== VALIDATION BLUEPRINTS ====================
@@ -339,50 +332,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidSupervisionScoreVal(v) {
-      return v is int && v >= 0 && v <= 4;
-    }
-
     function isValidSupervisionScores(arr) {
-      return arr is list && arr.size() == 15
-        && isValidSupervisionScoreVal(arr[0])
-        && isValidSupervisionScoreVal(arr[1])
-        && isValidSupervisionScoreVal(arr[2])
-        && isValidSupervisionScoreVal(arr[3])
-        && isValidSupervisionScoreVal(arr[4])
-        && isValidSupervisionScoreVal(arr[5])
-        && isValidSupervisionScoreVal(arr[6])
-        && isValidSupervisionScoreVal(arr[7])
-        && isValidSupervisionScoreVal(arr[8])
-        && isValidSupervisionScoreVal(arr[9])
-        && isValidSupervisionScoreVal(arr[10])
-        && isValidSupervisionScoreVal(arr[11])
-        && isValidSupervisionScoreVal(arr[12])
-        && isValidSupervisionScoreVal(arr[13])
-        && isValidSupervisionScoreVal(arr[14]);
-    }
-
-    function isValidSupervisionNoteStr(s) {
-      return s is string && s.size() <= 300;
+      return arr is list
+        && arr.size() == 15
+        && arr[0] is number && arr[0] >= 0 && arr[0] <= 4
+        && arr[14] is number && arr[14] >= 0 && arr[14] <= 4;
     }
 
     function isValidSupervisionNotes(arr) {
-      return arr is list && arr.size() == 15
-        && isValidSupervisionNoteStr(arr[0])
-        && isValidSupervisionNoteStr(arr[1])
-        && isValidSupervisionNoteStr(arr[2])
-        && isValidSupervisionNoteStr(arr[3])
-        && isValidSupervisionNoteStr(arr[4])
-        && isValidSupervisionNoteStr(arr[5])
-        && isValidSupervisionNoteStr(arr[6])
-        && isValidSupervisionNoteStr(arr[7])
-        && isValidSupervisionNoteStr(arr[8])
-        && isValidSupervisionNoteStr(arr[9])
-        && isValidSupervisionNoteStr(arr[10])
-        && isValidSupervisionNoteStr(arr[11])
-        && isValidSupervisionNoteStr(arr[12])
-        && isValidSupervisionNoteStr(arr[13])
-        && isValidSupervisionNoteStr(arr[14]);
+      return arr is list
+        && arr.size() == 15
+        && arr[0] is string && arr[0].size() <= 300
+        && arr[14] is string && arr[14].size() <= 300;
     }
 
     function isValidSupervisionRtlList(arr) {
@@ -419,7 +380,7 @@ service cloud.firestore {
         && data.topicMaterial is string && data.topicMaterial.size() <= 200
         && isValidSupervisionScores(data.scores)
         && isValidSupervisionNotes(data.notes)
-        && data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 60
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 60
         && data.finalScore is number && data.finalScore >= 0 && data.finalScore <= 100
         && data.predicate is string && data.predicate in [
           '-', 'Sangat Baik (A)', 'Baik (B)', 'Cukup (C)', 'Perlu Pembinaan (D)'
@@ -2585,28 +2546,28 @@ service cloud.firestore {
 
     // 38. Academic Supervision Instruments & Recap (Kepala Sekolah, Operator Sekolah & Admin Utama / Inisiator Only)
     match /academic_supervisions/{supervisionId} {
-      allow get: if isValidId(supervisionId) && canManageSupervision() && (resource == null || isValidSchoolId(existing().schoolId));
-      allow list: if canManageSupervision() && isValidSchoolId(existing().schoolId);
+      allow get: if isValidId(supervisionId) && (resource == null || isValidSchoolId(existing().schoolId)) && canManageSupervision();
+      allow list: if isValidSchoolId(existing().schoolId) && canManageSupervision();
 
       allow create: if isValidId(supervisionId)
-        && canManageSupervision()
         && isValidAcademicSupervision(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && canManageSupervision();
 
       allow update: if isValidId(supervisionId)
-        && canManageSupervision()
         && resource != null
         && isValidAcademicSupervision(incoming())
         && incoming().schoolId == existing().schoolId
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && canManageSupervision();
 
-      allow delete: if isValidId(supervisionId) && canManageSupervision() && isValidSchoolId(existing().schoolId);
+      allow delete: if isValidId(supervisionId) && (resource == null || isValidSchoolId(existing().schoolId)) && canManageSupervision();
     }
   }
 }

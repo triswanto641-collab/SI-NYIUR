@@ -3121,7 +3121,7 @@
           "description": "Fixed 15 observation notes matching each indicator."
         },
         "totalScore": {
-          "type": "integer",
+          "type": "number",
           "minimum": 0,
           "maximum": 60
         },
