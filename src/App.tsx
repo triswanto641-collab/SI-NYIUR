@@ -542,6 +542,8 @@ export default function App() {
         setHasExistingAppConfig(false);
         setDeveloperProfile(DEFAULT_DEVELOPER_PROFILE);
         setCustomMenus([]);
+        setHomeShortcuts([]);
+        setActiveCustomMenuId(null);
         setAnnouncements([]);
         setStudentCases([]);
         setModel8355ByStudent({});
@@ -571,6 +573,8 @@ export default function App() {
         setNilaiKuGrades([]);
         setAcademicSupervisions([]);
         initialAppConfigLoadedRef.current = false;
+        lastConfigVersionRef.current = DEFAULT_APP_CONFIG.configVersion;
+        lastReloadTokenRef.current = DEFAULT_APP_CONFIG.forceReloadToken;
         initialCustomMenusLoadedRef.current = false;
         knownCustomMenuIdsRef.current = new Set();
         setTeachersByClass({});
@@ -2678,6 +2682,7 @@ export default function App() {
                   schoolId: d.schoolId || SCHOOL_ID,
                   email: String(d.email || docSnap.id).toLowerCase(),
                   roleType,
+                  teacherName: String(d.teacherName || ''),
                   isActive: d.isActive !== false,
                   updatedAtMs,
                 });
@@ -2713,6 +2718,7 @@ export default function App() {
                   schoolId: d.schoolId || SCHOOL_ID,
                   email: String(d.email || docSnap.id).toLowerCase(),
                   roleType,
+                  teacherName: String(d.teacherName || ''),
                   isActive: d.isActive !== false,
                   updatedAtMs,
                 },
@@ -2880,37 +2886,68 @@ export default function App() {
   const isAdminUser =
     userProfile?.role === 'admin' || isBootstrappedAdminAccount;
 
-  const detectedSpecialRole = useMemo<StaffSpecialRole>(() => {
-    if (!firebaseUser) return 'none';
-    const userEmailLower = (firebaseUser.email || '').trim().toLowerCase();
-    if (!userEmailLower) return 'none';
-    const matchedAcc =
+  const matchedTeacherAccount = useMemo<TeacherAccountItem | undefined>(() => {
+    if (!userEmailLowerForRoles) return undefined;
+    return (
       teacherAccounts.find(
-        (a) => a.email.trim().toLowerCase() === userEmailLower && a.isActive
-      ) || teacherAccounts.find((a) => a.email.trim().toLowerCase() === userEmailLower);
-    if (matchedAcc && !matchedAcc.isActive) {
+        (a) => a.email.trim().toLowerCase() === userEmailLowerForRoles && a.isActive
+      ) || teacherAccounts.find((a) => a.email.trim().toLowerCase() === userEmailLowerForRoles)
+    );
+  }, [teacherAccounts, userEmailLowerForRoles]);
+
+  const detectedSpecialRole = useMemo<StaffSpecialRole>(() => {
+    if (!firebaseUser || !userEmailLowerForRoles) return 'none';
+    if (matchedTeacherAccount && !matchedTeacherAccount.isActive) {
       return 'none';
     }
     return resolveAccountSpecialRole({
-      email: userEmailLower,
-      teacherName: matchedAcc?.teacherName || userProfile?.displayName || firebaseUser.displayName || '',
-      notes: matchedAcc?.notes || '',
+      email: userEmailLowerForRoles,
+      teacherName:
+        matchedTeacherAccount?.teacherName ||
+        userProfile?.displayName ||
+        firebaseUser.displayName ||
+        '',
+      notes: matchedTeacherAccount?.notes || '',
+      accountRole: matchedTeacherAccount?.role,
+      assignedClass: matchedTeacherAccount?.assignedClass,
       teachersList,
       settings,
       staffRoles,
     });
-  }, [firebaseUser, teacherAccounts, userProfile?.displayName, teachersList, settings, staffRoles]);
+  }, [
+    firebaseUser,
+    userEmailLowerForRoles,
+    matchedTeacherAccount,
+    userProfile?.displayName,
+    teachersList,
+    settings,
+    staffRoles,
+  ]);
 
   const currentSpecialRole: StaffSpecialRole = isAdminUser ? 'none' : detectedSpecialRole;
-  const canAccessSupervision =
+  const canEditSupervision =
     isBootstrappedAdminAccount || isSupervisionAuthorizedRole(detectedSpecialRole);
+  const isRegisteredTeacherForSupervision = Boolean(
+    !canEditSupervision &&
+      matchedTeacherAccount &&
+      matchedTeacherAccount.isActive &&
+      matchedTeacherAccount.role === 'user'
+  );
+  const canAccessSupervision = canEditSupervision || isRegisteredTeacherForSupervision;
+  const ownStaffTeacherName = useMemo(() => {
+    if (!userEmailLowerForRoles) return '';
+    const entry = staffRoles.find(
+      (r) => r.email.trim().toLowerCase() === userEmailLowerForRoles && r.isActive !== false
+    );
+    return (entry?.teacherName || '').trim();
+  }, [staffRoles, userEmailLowerForRoles]);
 
   const isPrincipalUser = !isAdminUser && currentSpecialRole === 'kepala_sekolah';
   const isLibrarianUser = !isAdminUser && currentSpecialRole === 'pustakawan';
   const canAccessCirculation = isAdminUser || isPrincipalUser || isLibrarianUser;
   const canManageLibrary = isAdminUser || isLibrarianUser;
 
-  // Tab-Scoped Listener: Academic Supervisions (Supervisi Akademik — Kepala Sekolah & Inisiator Only)
+  // Tab-Scoped Listener: Academic Supervisions (Full for Kepala Sekolah/Operator/Admin Utama; Self-Only Recap for Registered Guru)
   useEffect(() => {
     if (!authReady || !firebaseUser || !canAccessSupervision) {
       setAcademicSupervisions([]);
@@ -2918,72 +2955,129 @@ export default function App() {
     }
     if (!hasVisitedSupervisionTab) return;
 
-    const unsubSupervisions = subscribeFirestoreQuery({
+    const mapSupervisionSnap = (
+      snap: { forEach: (cb: (docSnap: { id: string; data: () => Record<string, any> }) => void) => void }
+    ): AcademicSupervisionItem[] => {
+      const items: AcademicSupervisionItem[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        const createdAtMs =
+          typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+        const updatedAtMs =
+          typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
+        const rawScores = Array.isArray(d.scores) ? d.scores : [];
+        const normalizedScores = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) => {
+          const val = Number(rawScores[i]) || 0;
+          return val >= 1 && val <= 4 ? Math.round(val) : 0;
+        });
+        const rawNotes = Array.isArray(d.notes) ? d.notes : [];
+        const normalizedNotes = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) =>
+          String(rawNotes[i] || '')
+        );
+        const toRtlRow = (arr: unknown): string[] => {
+          const listArr = Array.isArray(arr) ? arr : [];
+          return [0, 1, 2].map((i) => String(listArr[i] || ''));
+        };
+        const computed = computeSupervisionSummary(normalizedScores);
+        items.push({
+          id: docSnap.id,
+          schoolId: String(d.schoolId || SCHOOL_ID),
+          academicYear: String(d.academicYear || ''),
+          semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+          teacherName: String(d.teacherName || ''),
+          teacherEmail: d.teacherEmail ? String(d.teacherEmail).trim().toLowerCase() : '',
+          teacherNip: String(d.teacherNip || ''),
+          classAndSubject: String(d.classAndSubject || ''),
+          supervisionDate: String(d.supervisionDate || ''),
+          topicMaterial: String(d.topicMaterial || ''),
+          scores: normalizedScores,
+          notes: normalizedNotes,
+          totalScore:
+            typeof d.totalScore === 'number' ? d.totalScore : computed.totalScore,
+          finalScore:
+            typeof d.finalScore === 'number' ? d.finalScore : computed.finalScore,
+          predicate: computed.predicate,
+          rtlStrengths: toRtlRow(d.rtlStrengths),
+          rtlImprovements: toRtlRow(d.rtlImprovements),
+          rtlFollowUps: toRtlRow(d.rtlFollowUps),
+          mainFollowUp: String(d.mainFollowUp || ''),
+          principalName: String(d.principalName || ''),
+          principalNip: String(d.principalNip || ''),
+          supervisorName: String(d.supervisorName || ''),
+          createdBy: d.createdBy ? String(d.createdBy) : undefined,
+          createdAtMs,
+          updatedAtMs,
+        });
+      });
+      items.sort(
+        (a, b) =>
+          b.supervisionDate.localeCompare(a.supervisionDate) ||
+          a.teacherName.localeCompare(b.teacherName, 'id')
+      );
+      return items;
+    };
+
+    if (canEditSupervision) {
+      const unsubSupervisions = subscribeFirestoreQuery({
+        collectionName: 'academic_supervisions',
+        q: query(
+          collection(db, 'academic_supervisions'),
+          where('schoolId', '==', SCHOOL_ID),
+          limit(500)
+        ),
+        schoolId: SCHOOL_ID,
+        limitCount: 500,
+        onNext: (snap) => {
+          setAcademicSupervisions(mapSupervisionSnap(snap));
+        },
+        onError: (error) => {
+          handleListenerErrorRef.current(
+            error,
+            OperationType.LIST,
+            'academic_supervisions',
+            false
+          );
+        },
+      });
+
+      return () => unsubSupervisions();
+    }
+
+    if (!userEmailLowerForRoles) {
+      setAcademicSupervisions([]);
+      return;
+    }
+
+    let byEmailItems: AcademicSupervisionItem[] = [];
+    let byNameItems: AcademicSupervisionItem[] = [];
+
+    const publishMergedOwnSupervisions = () => {
+      const mergedMap = new Map<string, AcademicSupervisionItem>();
+      byNameItems.forEach((item) => mergedMap.set(item.id, item));
+      byEmailItems.forEach((item) => mergedMap.set(item.id, item));
+      const merged = Array.from(mergedMap.values()).sort(
+        (a, b) =>
+          b.supervisionDate.localeCompare(a.supervisionDate) ||
+          a.teacherName.localeCompare(b.teacherName, 'id')
+      );
+      setAcademicSupervisions(merged);
+    };
+
+    const unsubByEmail = subscribeFirestoreQuery({
       collectionName: 'academic_supervisions',
       q: query(
         collection(db, 'academic_supervisions'),
         where('schoolId', '==', SCHOOL_ID),
-        limit(500)
+        where('teacherEmail', '==', userEmailLowerForRoles),
+        limit(100)
       ),
       schoolId: SCHOOL_ID,
-      limitCount: 500,
+      limitCount: 100,
+      filterFn: (d) =>
+        String(d.teacherEmail || '').trim().toLowerCase() === userEmailLowerForRoles,
       onNext: (snap) => {
-        const list: AcademicSupervisionItem[] = [];
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          const createdAtMs =
-            typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
-          const updatedAtMs =
-            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : createdAtMs;
-          const rawScores = Array.isArray(d.scores) ? d.scores : [];
-          const normalizedScores = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) => {
-            const val = Number(rawScores[i]) || 0;
-            return val >= 1 && val <= 4 ? Math.round(val) : 0;
-          });
-          const rawNotes = Array.isArray(d.notes) ? d.notes : [];
-          const normalizedNotes = Array.from({ length: SUPERVISION_INDICATOR_COUNT }, (_, i) =>
-            String(rawNotes[i] || '')
-          );
-          const toRtlRow = (arr: unknown): string[] => {
-            const listArr = Array.isArray(arr) ? arr : [];
-            return [0, 1, 2].map((i) => String(listArr[i] || ''));
-          };
-          const computed = computeSupervisionSummary(normalizedScores);
-          list.push({
-            id: docSnap.id,
-            schoolId: String(d.schoolId || SCHOOL_ID),
-            academicYear: String(d.academicYear || ''),
-            semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
-            teacherName: String(d.teacherName || ''),
-            teacherNip: String(d.teacherNip || ''),
-            classAndSubject: String(d.classAndSubject || ''),
-            supervisionDate: String(d.supervisionDate || ''),
-            topicMaterial: String(d.topicMaterial || ''),
-            scores: normalizedScores,
-            notes: normalizedNotes,
-            totalScore:
-              typeof d.totalScore === 'number' ? d.totalScore : computed.totalScore,
-            finalScore:
-              typeof d.finalScore === 'number' ? d.finalScore : computed.finalScore,
-            predicate: computed.predicate,
-            rtlStrengths: toRtlRow(d.rtlStrengths),
-            rtlImprovements: toRtlRow(d.rtlImprovements),
-            rtlFollowUps: toRtlRow(d.rtlFollowUps),
-            mainFollowUp: String(d.mainFollowUp || ''),
-            principalName: String(d.principalName || ''),
-            principalNip: String(d.principalNip || ''),
-            supervisorName: String(d.supervisorName || ''),
-            createdBy: d.createdBy ? String(d.createdBy) : undefined,
-            createdAtMs,
-            updatedAtMs,
-          });
-        });
-        list.sort(
-          (a, b) =>
-            b.supervisionDate.localeCompare(a.supervisionDate) ||
-            a.teacherName.localeCompare(b.teacherName, 'id')
-        );
-        setAcademicSupervisions(list);
+        byEmailItems = mapSupervisionSnap(snap);
+        publishMergedOwnSupervisions();
       },
       onError: (error) => {
         handleListenerErrorRef.current(
@@ -2995,8 +3089,46 @@ export default function App() {
       },
     });
 
-    return () => unsubSupervisions();
-  }, [authReady, firebaseUser, hasVisitedSupervisionTab, canAccessSupervision]);
+    const unsubByName = ownStaffTeacherName
+      ? subscribeFirestoreQuery({
+          collectionName: 'academic_supervisions',
+          q: query(
+            collection(db, 'academic_supervisions'),
+            where('schoolId', '==', SCHOOL_ID),
+            where('teacherName', '==', ownStaffTeacherName),
+            limit(100)
+          ),
+          schoolId: SCHOOL_ID,
+          limitCount: 100,
+          filterFn: (d) => String(d.teacherName || '').trim() === ownStaffTeacherName,
+          onNext: (snap) => {
+            byNameItems = mapSupervisionSnap(snap);
+            publishMergedOwnSupervisions();
+          },
+          onError: (error) => {
+            handleListenerErrorRef.current(
+              error,
+              OperationType.LIST,
+              'academic_supervisions',
+              false
+            );
+          },
+        })
+      : () => {};
+
+    return () => {
+      unsubByEmail();
+      unsubByName();
+    };
+  }, [
+    authReady,
+    firebaseUser,
+    hasVisitedSupervisionTab,
+    canAccessSupervision,
+    canEditSupervision,
+    userEmailLowerForRoles,
+    ownStaffTeacherName,
+  ]);
 
   const handleOpenShortcutTab = (tab: AppTab) => {
     if ((tab === 'ptk' || tab === 'master-students') && !isAdminUser) return;
@@ -3055,7 +3187,12 @@ export default function App() {
     const existingByEmail = new Map<string, StaffRoleEntry>();
     staffRoles.forEach((r) => existingByEmail.set(r.email.trim().toLowerCase(), r));
 
-    const entriesToSync: Array<{ email: string; roleType: StaffSpecialRole; isActive: boolean }> = [];
+    const entriesToSync: Array<{
+      email: string;
+      roleType: StaffSpecialRole;
+      teacherName: string;
+      isActive: boolean;
+    }> = [];
     teacherAccounts.forEach((acc) => {
       const emailLower = acc.email.trim().toLowerCase();
       if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) return;
@@ -3065,21 +3202,29 @@ export default function App() {
         email: emailLower,
         teacherName: acc.teacherName,
         notes: acc.notes,
+        accountRole: acc.role,
+        assignedClass: acc.assignedClass,
         teachersList,
         settings,
         staffRoles,
       });
 
-      if (!existing && detected !== 'none') {
-        entriesToSync.push({ email: emailLower, roleType: detected, isActive: acc.isActive });
-      } else if (
+      const cleanTeacherName = acc.teacherName.trim().slice(0, 120);
+      const nextRoleType: StaffSpecialRole =
+        detected !== 'none' ? detected : existing?.roleType || 'none';
+      const needsCreate = !existing;
+      const needsUpdate = Boolean(
         existing &&
-        (existing.isActive !== acc.isActive ||
-          (detected !== 'none' && existing.roleType !== detected))
-      ) {
+          (existing.isActive !== acc.isActive ||
+            (detected !== 'none' && existing.roleType !== detected) ||
+            (cleanTeacherName && (existing.teacherName || '').trim() !== cleanTeacherName))
+      );
+
+      if (needsCreate || needsUpdate) {
         entriesToSync.push({
           email: emailLower,
-          roleType: detected !== 'none' ? detected : existing.roleType,
+          roleType: nextRoleType,
+          teacherName: cleanTeacherName,
           isActive: acc.isActive,
         });
       }
@@ -3087,7 +3232,7 @@ export default function App() {
 
     if (entriesToSync.length === 0) return;
     const fp = entriesToSync
-      .map((e) => `${e.email}:${e.roleType}:${e.isActive ? 1 : 0}`)
+      .map((e) => `${e.email}:${e.roleType}:${e.teacherName}:${e.isActive ? 1 : 0}`)
       .sort()
       .join('|');
     if (fp === syncedStaffRolesFingerprintRef.current) return;
@@ -4780,14 +4925,23 @@ export default function App() {
                 supervisions={academicSupervisions}
                 settings={settings}
                 teachersList={teachersList}
+                teacherAccounts={canEditSupervision ? teacherAccounts : []}
                 availableClasses={availableClasses}
-                canEdit={canAccessSupervision}
+                canEdit={canEditSupervision}
                 supervisorDisplayName={
                   loggedInTeacherIdentity.name ||
                   userProfile?.displayName ||
                   firebaseUser.displayName ||
                   userRoleLabel
                 }
+                viewerTeacherName={
+                  matchedTeacherAccount?.teacherName ||
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  ''
+                }
+                viewerTeacherEmail={userEmailLowerForRoles}
                 uid={uid}
               />
             )}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -56,9 +56,12 @@ import {
   updateHomeShortcutInFirestore,
 } from '../services/firestoreService';
 import { getSchoolLogoSrc } from '../utils/schoolMedia';
-import { DeveloperAboutModal } from './DeveloperAboutModal';
 import { DeveloperBanner } from './DeveloperBanner';
 import { useToast } from './Toast';
+
+const DeveloperAboutModal = lazy(() =>
+  import('./DeveloperAboutModal').then((m) => ({ default: m.DeveloperAboutModal }))
+);
 
 interface HomeViewProps {
   settings: SchoolSettings;
@@ -964,13 +967,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </div>
       )}
 
-      <DeveloperAboutModal
-        open={aboutModalOpen}
-        onClose={() => setAboutModalOpen(false)}
-        developerProfile={developerProfile}
-        isDeveloperAccount={isDeveloperAccount}
-        onSaveDeveloperProfile={onSaveDeveloperProfile}
-      />
+      {aboutModalOpen && (
+        <Suspense fallback={null}>
+          <DeveloperAboutModal
+            open={aboutModalOpen}
+            onClose={() => setAboutModalOpen(false)}
+            developerProfile={developerProfile}
+            isDeveloperAccount={isDeveloperAccount}
+            onSaveDeveloperProfile={onSaveDeveloperProfile}
+          />
+        </Suspense>
+      )}
 
       {/* Modal Tambah / Edit Menu Pintasan (Khusus Inisiator Aplikasi) */}
       {shortcutModalOpen && isDeveloperAccount && (

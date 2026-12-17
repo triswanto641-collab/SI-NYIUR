@@ -624,6 +624,7 @@ export interface BackupUpsertItem {
   docId: string;
   data: Record<string, unknown>;
   merge?: boolean;
+  preSerialized?: boolean;
   schoolId?: string;
 }
 
@@ -645,7 +646,9 @@ export async function upsertBackupBatch(items: BackupUpsertItem[]): Promise<void
 
   for (const item of items) {
     const cacheKey = makeBackupRowId(item.collectionName, item.docId);
-    const serializedInput = serializeDocPayloadForSupabase(item.data, nowMs);
+    const serializedInput = item.preSerialized
+      ? item.data
+      : serializeDocPayloadForSupabase(item.data, nowMs);
 
     let finalPayload: Record<string, unknown>;
     if (item.merge) {
@@ -840,7 +843,9 @@ export function queueAutoBackupSnapshot(items: BackupUpsertItem[]): void {
   for (const item of items) {
     if (!item.collectionName || !item.docId) continue;
     const cacheKey = makeBackupRowId(item.collectionName, item.docId);
-    const serialized = serializeDocPayloadForSupabase(item.data, nowMs);
+    const serialized = item.preSerialized
+      ? item.data
+      : serializeDocPayloadForSupabase(item.data, nowMs);
     let sig = '';
     try {
       sig = computePayloadSignature(serialized);
@@ -855,6 +860,7 @@ export function queueAutoBackupSnapshot(items: BackupUpsertItem[]): void {
       docId: item.docId,
       data: serialized,
       merge: false,
+      preSerialized: true,
       schoolId: item.schoolId,
     });
     queuedAny = true;

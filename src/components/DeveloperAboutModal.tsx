@@ -470,6 +470,10 @@ export const DeveloperAboutModal: React.FC<DeveloperAboutModalProps> = ({
                       <img
                         src={DEVELOPER_PHOTO_URL}
                         alt={`Foto Inisiator ${developerProfile.fullName}`}
+                        width={96}
+                        height={112}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover object-top"
                       />
                     </div>

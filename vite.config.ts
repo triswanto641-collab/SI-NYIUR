@@ -21,21 +21,8 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
-          'logo-sinyiur.png',
-          'assets/aistudio/logo_baru_sd_2_e4a73bd9.png',
-          'assets/aistudio/LOGO_SEKOLAH_VERSI_3_730b6b19.png',
-          'assets/aistudio/Logo-Tut-Wuri-Handayani-PNG-Warna_89d0e38f.png',
-          'assets/aistudio/LOGO-KABUPATEN-SAMBAS_c319ab6e.png',
           'assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg',
-          'assets/aistudio/Didik.In_f5146a0c.png',
           'assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg',
-          'assets/aistudio/Gemini_Generated_Image_8jror08jror08jro_fca0fa24.jpeg',
-          'assets/aistudio/11111111111111_2b5757cb.png',
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
         ],
         manifest: {
           id: '/',
@@ -82,7 +69,11 @@ export default defineConfig(() => {
             /^\/dev-sw\.js/,
           ],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+          globIgnores: [
+            'assets/aistudio/image_*.png',
+            'assets/aistudio/512x512_*.png',
+          ],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /^\/api\/.*/i,
@@ -168,6 +159,34 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            if (id.includes('node_modules/@firebase/firestore/')) {
+              return 'vendor-firestore';
+            }
+            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+              return 'vendor-firebase';
+            }
+            if (id.includes('node_modules/@supabase/')) {
+              return 'vendor-supabase';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'vendor-icons';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(rootDir, '.'),

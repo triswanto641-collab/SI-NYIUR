@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   BookOpenCheck,
   Building2,
@@ -19,9 +19,12 @@ import {
   PEMDA_SAMBAS_LOGO_URL,
   TUT_WURI_LOGO_URL,
 } from '../types';
-import { DeveloperAboutModal } from './DeveloperAboutModal';
 import { LiveClock } from './LiveClock';
 import { OfflineIndicator } from './OfflineIndicator';
+
+const DeveloperAboutModal = lazy(() =>
+  import('./DeveloperAboutModal').then((m) => ({ default: m.DeveloperAboutModal }))
+);
 
 interface LoginScreenProps {
   onGoogleLogin: () => Promise<void>;
@@ -472,13 +475,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </footer>
       </section>
 
-      <DeveloperAboutModal
-        open={aboutModalOpen}
-        onClose={() => setAboutModalOpen(false)}
-        developerProfile={DEFAULT_DEVELOPER_PROFILE}
-        isDeveloperAccount={false}
-        onSaveDeveloperProfile={async () => {}}
-      />
+      {aboutModalOpen && (
+        <Suspense fallback={null}>
+          <DeveloperAboutModal
+            open={aboutModalOpen}
+            onClose={() => setAboutModalOpen(false)}
+            developerProfile={DEFAULT_DEVELOPER_PROFILE}
+            isDeveloperAccount={false}
+            onSaveDeveloperProfile={async () => {}}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

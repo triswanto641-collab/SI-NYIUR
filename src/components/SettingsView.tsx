@@ -641,6 +641,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       email: acc.email,
       teacherName: acc.teacherName,
       notes: acc.notes,
+      accountRole: acc.role,
+      assignedClass: acc.assignedClass,
       teachersList,
       settings,
       staffRoles,
@@ -674,33 +676,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSavingAccount(true);
     try {
       const cleanAssignedClass = normalizeClassLabel(accountAssignedClassInput);
-      const notesRole = detectSpecialRoleFromText(accountNotesInput);
-      const ptkRole = (() => {
-        const cleanLower = cleanName.toLowerCase().replace(/\s+/g, ' ');
-        const matchedPtk = teachersList.find(
-          (t) =>
-            t.isActive !== false &&
-            t.name.trim().toLowerCase().replace(/\s+/g, ' ') === cleanLower
-        );
-        if (matchedPtk) {
-          const detected = detectSpecialRoleFromText(matchedPtk.position);
-          if (detected !== 'none') return detected;
-        }
-        const principalClean = (settings.principalName || '')
-          .trim()
-          .toLowerCase()
-          .replace(/\s+/g, ' ');
-        if (principalClean && principalClean === cleanLower) {
-          return 'kepala_sekolah' as StaffSpecialRole;
-        }
-        return 'none' as StaffSpecialRole;
-      })();
       const effectiveSpecialRole: StaffSpecialRole =
         accountSpecialRoleInput !== 'none'
           ? accountSpecialRoleInput
-          : notesRole !== 'none'
-          ? notesRole
-          : ptkRole;
+          : resolveAccountSpecialRole({
+              teacherName: cleanName,
+              notes: accountNotesInput,
+              accountRole: accountRoleInput,
+              assignedClass: cleanAssignedClass,
+              teachersList,
+              settings,
+            });
       if (editingAccountId) {
         const previousAccount = teacherAccounts.find((a) => a.id === editingAccountId);
         await updateTeacherAccountInFirestore({
@@ -716,6 +702,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         await syncStaffRoleInFirestore({
           email: cleanEmail,
           roleType: effectiveSpecialRole,
+          teacherName: cleanName,
           isActive: accountActiveInput,
           uid,
         });
@@ -743,6 +730,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         await syncStaffRoleInFirestore({
           email: cleanEmail,
           roleType: effectiveSpecialRole,
+          teacherName: cleanName,
           isActive: accountActiveInput,
           uid,
         });
@@ -784,6 +772,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       await syncStaffRoleInFirestore({
         email: item.email,
         roleType: getAccountSpecialRole(item),
+        teacherName: item.teacherName.trim(),
         isActive: nextActive,
         uid,
       });

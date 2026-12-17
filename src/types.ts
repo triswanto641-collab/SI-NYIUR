@@ -602,6 +602,7 @@ export interface StaffRoleEntry {
   schoolId: string;
   email: string;
   roleType: StaffSpecialRole;
+  teacherName?: string;
   isActive: boolean;
   updatedAtMs?: number;
 }
@@ -783,6 +784,8 @@ export function resolveAccountSpecialRole(params: {
   email?: string;
   teacherName?: string;
   notes?: string;
+  accountRole?: 'admin' | 'user';
+  assignedClass?: string;
   teachersList?: TeacherItem[];
   settings?: SchoolSettings;
   staffRoles?: StaffRoleEntry[];
@@ -800,6 +803,9 @@ export function resolveAccountSpecialRole(params: {
   const fromNotes = detectSpecialRoleFromText(params.notes);
   if (fromNotes !== 'none') return fromNotes;
 
+  const isRegularUserRole = params.accountRole === 'user';
+  const hasAssignedClass = Boolean(String(params.assignedClass ?? '').trim());
+
   const cleanName = String(params.teacherName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (cleanName) {
     if (params.teachersList && params.teachersList.length > 0) {
@@ -810,16 +816,26 @@ export function resolveAccountSpecialRole(params: {
       );
       if (matchedPtk) {
         const fromPos = detectSpecialRoleFromText(matchedPtk.position);
-        if (fromPos !== 'none') return fromPos;
+        if (fromPos !== 'none') {
+          if (isRegularUserRole) {
+            if (!hasAssignedClass && fromPos === 'pustakawan') {
+              return fromPos;
+            }
+          } else {
+            return fromPos;
+          }
+        }
       }
     }
 
-    const principalClean = String(params.settings?.principalName ?? '')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
-    if (principalClean && principalClean === cleanName) {
-      return 'kepala_sekolah';
+    if (!isRegularUserRole) {
+      const principalClean = String(params.settings?.principalName ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      if (principalClean && principalClean === cleanName) {
+        return 'kepala_sekolah';
+      }
     }
   }
 
@@ -2754,6 +2770,7 @@ export interface AcademicSupervisionItem {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   teacherName: string;
+  teacherEmail?: string;
   teacherNip: string;
   classAndSubject: string;
   supervisionDate: string;

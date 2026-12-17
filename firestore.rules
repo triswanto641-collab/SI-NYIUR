@@ -86,6 +86,26 @@ service cloud.firestore {
         || hasAnyStaffRole(['kepala_sekolah', 'operator_sekolah', 'admin_utama']);
     }
 
+    function isOwnSupervisionByEmail(data) {
+      return isVerified()
+        && callerEmailLower() != ''
+        && ('teacherEmail' in data)
+        && data.teacherEmail is string
+        && data.teacherEmail == callerEmailLower();
+    }
+
+    function isOwnSupervisionByStaffName(data) {
+      return isVerified()
+        && callerEmailLower() != ''
+        && exists(/databases/$(database)/documents/staff_roles/$(callerEmailLower()))
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.isActive == true
+        && ('teacherName' in get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data)
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.teacherName is string
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.teacherName.size() >= 1
+        && ('teacherName' in data)
+        && data.teacherName == get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.teacherName;
+    }
+
     function isLibrarian() {
       return hasAnyStaffRole(['pustakawan']);
     }
@@ -363,7 +383,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'schoolId', 'academicYear', 'semester', 'teacherName', 'teacherNip',
+          'schoolId', 'academicYear', 'semester', 'teacherName', 'teacherEmail', 'teacherNip',
           'classAndSubject', 'supervisionDate', 'topicMaterial',
           'scores', 'notes', 'totalScore', 'finalScore', 'predicate',
           'rtlStrengths', 'rtlImprovements', 'rtlFollowUps', 'mainFollowUp',
@@ -374,6 +394,7 @@ service cloud.firestore {
         && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
         && data.semester is string && data.semester in ['Ganjil', 'Genap']
         && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120
+        && (!('teacherEmail' in data) || (data.teacherEmail is string && data.teacherEmail.size() <= 200 && (data.teacherEmail == '' || (data.teacherEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') && data.teacherEmail == data.teacherEmail.lower()))))
         && data.teacherNip is string && data.teacherNip.size() <= 40
         && data.classAndSubject is string && data.classAndSubject.size() >= 1 && data.classAndSubject.size() <= 120
         && data.supervisionDate is string && data.supervisionDate.size() == 10 && data.supervisionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
@@ -951,10 +972,11 @@ service cloud.firestore {
 
     function isValidStaffRole(data) {
       return data.keys().hasAll(['schoolId', 'email', 'roleType', 'isActive', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'email', 'roleType', 'isActive', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'email', 'roleType', 'teacherName', 'isActive', 'updatedBy', 'updatedAt'])
         && isValidSchoolId(data.schoolId)
         && isValidEmailDocId(data.email)
         && data.roleType is string && data.roleType in ['none', 'kepala_sekolah', 'operator_sekolah', 'admin_utama', 'pustakawan']
+        && (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120))
         && data.isActive is bool
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
@@ -2544,10 +2566,14 @@ service cloud.firestore {
       allow delete: if isValidId(shortcutId) && isBootstrappedAdmin() && isValidSchoolId(existing().schoolId);
     }
 
-    // 38. Academic Supervision Instruments & Recap (Kepala Sekolah, Operator Sekolah & Admin Utama / Inisiator Only)
+    // 38. Academic Supervision Instruments & Recap (Supervisor Read/Write; Registered Teacher Self-Only Recap Read)
     match /academic_supervisions/{supervisionId} {
-      allow get: if isValidId(supervisionId) && (resource == null || isValidSchoolId(existing().schoolId)) && canManageSupervision();
-      allow list: if isValidSchoolId(existing().schoolId) && canManageSupervision();
+      allow get: if isValidId(supervisionId) && (
+        (canManageSupervision() && (resource == null || isValidSchoolId(existing().schoolId)))
+        || (resource != null && isValidSchoolId(existing().schoolId) && (isOwnSupervisionByEmail(existing()) || isOwnSupervisionByStaffName(existing())))
+      );
+      allow list: if isValidSchoolId(existing().schoolId)
+        && (canManageSupervision() || isOwnSupervisionByEmail(existing()) || isOwnSupervisionByStaffName(existing()));
 
       allow create: if isValidId(supervisionId)
         && isValidAcademicSupervision(incoming())

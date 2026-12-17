@@ -2222,6 +2222,10 @@
           "type": "string",
           "enum": ["none", "kepala_sekolah", "operator_sekolah", "admin_utama", "pustakawan"]
         },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 120
+        },
         "isActive": {
           "type": "boolean"
         },
@@ -3094,6 +3098,10 @@
           "minLength": 1,
           "maxLength": 120
         },
+        "teacherEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
         "teacherNip": {
           "type": "string",
           "maxLength": 40
@@ -3367,7 +3375,7 @@
     },
     "/academic_supervisions/{supervisionId}": {
       "schema": { "$ref": "#/entities/AcademicSupervision" },
-      "description": "Academic supervision instruments and recap records accessible to Kepala Sekolah, Operator Sekolah, and Admin Utama / Inisiator."
+      "description": "Academic supervision instruments and recap records managed by Kepala Sekolah, Operator Sekolah, and Admin Utama / Inisiator, with self-only recap read access for registered teachers."
     }
   }
 }

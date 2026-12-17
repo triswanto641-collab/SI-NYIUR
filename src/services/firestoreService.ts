@@ -877,7 +877,15 @@ export async function migrateLegacyLocalStorageToFirestore(params: {
   hasExistingSettings: boolean;
   existingTeacherClasses: Set<ClassName>;
 }): Promise<{ studentCount: number; attendanceCount: number }> {
-  const parsed = JSON.parse(params.rawJson);
+  let parsed: any;
+  try {
+    parsed = JSON.parse(params.rawJson);
+  } catch {
+    throw new Error('Format data lokal lama tidak valid atau rusak.');
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Struktur data lokal lama tidak valid.');
+  }
   const { uid, hasExistingSettings, existingTeacherClasses } = params;
 
   const legacyClassKeys = Array.from(
@@ -5033,6 +5041,7 @@ function normalizeStaffEmail(email: string): string {
 export async function syncStaffRoleInFirestore(params: {
   email: string;
   roleType: StaffSpecialRole;
+  teacherName?: string;
   isActive: boolean;
   uid: string;
 }): Promise<void> {
@@ -5046,6 +5055,7 @@ export async function syncStaffRoleInFirestore(params: {
       schoolId: SCHOOL_ID,
       email: emailLower,
       roleType: normalizeStaffSpecialRole(params.roleType),
+      teacherName: clampStr(params.teacherName, 120),
       isActive: Boolean(params.isActive),
       updatedBy: params.uid,
       updatedAt: serverTimestamp(),
@@ -5056,13 +5066,14 @@ export async function syncStaffRoleInFirestore(params: {
 }
 
 export async function syncStaffRolesBatchInFirestore(params: {
-  entries: Array<{ email: string; roleType: StaffSpecialRole; isActive: boolean }>;
+  entries: Array<{ email: string; roleType: StaffSpecialRole; teacherName?: string; isActive: boolean }>;
   uid: string;
 }): Promise<void> {
   const validEntries = params.entries
     .map((entry) => ({
       email: normalizeStaffEmail(entry.email),
       roleType: normalizeStaffSpecialRole(entry.roleType),
+      teacherName: clampStr(entry.teacherName, 120),
       isActive: Boolean(entry.isActive),
     }))
     .filter((entry) => Boolean(entry.email));
@@ -5076,6 +5087,7 @@ export async function syncStaffRolesBatchInFirestore(params: {
         schoolId: SCHOOL_ID,
         email: entry.email,
         roleType: entry.roleType,
+        teacherName: entry.teacherName,
         isActive: entry.isActive,
         updatedBy: params.uid,
         updatedAt: serverTimestamp(),
@@ -6403,6 +6415,7 @@ function normalizeAcademicSupervisionPayload(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   teacherName: string;
+  teacherEmail?: string;
   teacherNip: string;
   classAndSubject: string;
   supervisionDate: string;
@@ -6437,11 +6450,13 @@ function normalizeAcademicSupervisionPayload(params: {
   const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getLocalDateISO();
   const autoFollowUp = rtlFollowUps.find((x) => x.length > 0) || '';
   const mainFollowUp = clampStr(params.mainFollowUp || autoFollowUp, 250);
+  const cleanTeacherEmail = normalizeStaffEmail(params.teacherEmail || '');
 
   return {
     academicYear: clampStr(params.academicYear, 30) || '2026/2027',
     semester: (params.semester === 'Genap' ? 'Genap' : 'Ganjil') as 'Ganjil' | 'Genap',
     teacherName: clampStr(params.teacherName, 120) || 'Guru',
+    teacherEmail: cleanTeacherEmail,
     teacherNip: clampStr(params.teacherNip, 40),
     classAndSubject: clampStr(params.classAndSubject, 120) || 'Kelas / Mapel',
     supervisionDate: safeDate,
@@ -6465,6 +6480,7 @@ export async function createAcademicSupervisionInFirestore(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   teacherName: string;
+  teacherEmail?: string;
   teacherNip: string;
   classAndSubject: string;
   supervisionDate: string;
@@ -6505,6 +6521,7 @@ export async function updateAcademicSupervisionInFirestore(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   teacherName: string;
+  teacherEmail?: string;
   teacherNip: string;
   classAndSubject: string;
   supervisionDate: string;

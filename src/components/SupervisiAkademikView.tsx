@@ -1,9 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   ClipboardCheck,
   Download,
-  Eye,
   FileSpreadsheet,
   Lock,
   Pencil,
@@ -32,6 +31,7 @@ import {
   type ClassName,
   type SchoolSettings,
   type SupervisionPredicate,
+  type TeacherAccountItem,
   type TeacherItem,
 } from '../types';
 import { formatAppErrorMessage } from '../utils/errorFormatter';
@@ -44,9 +44,12 @@ interface SupervisiAkademikViewProps {
   supervisions: AcademicSupervisionItem[];
   settings: SchoolSettings;
   teachersList: TeacherItem[];
+  teacherAccounts?: TeacherAccountItem[];
   availableClasses: ClassName[];
   canEdit: boolean;
   supervisorDisplayName: string;
+  viewerTeacherName?: string;
+  viewerTeacherEmail?: string;
   uid: string;
 }
 
@@ -161,10 +164,18 @@ function itemToDraft(item: AcademicSupervisionItem, settings: SchoolSettings): S
   };
 }
 
+function normalizeTeacherLookupName(val: string | undefined | null): string {
+  return String(val ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 function hasSupervisionDraftChanged(
   existing: AcademicSupervisionItem,
   draft: SupervisionDraft,
-  settings: SchoolSettings
+  settings: SchoolSettings,
+  resolvedTeacherEmail: string
 ): boolean {
   const nextAcademicYear = draft.academicYear.trim() || settings.academicYear;
   const nextPrincipalName = draft.principalName.trim() || settings.principalName || '';
@@ -175,6 +186,7 @@ function hasSupervisionDraftChanged(
     (existing.academicYear || '') !== nextAcademicYear ||
     existing.semester !== draft.semester ||
     (existing.teacherName || '') !== draft.teacherName.trim() ||
+    (existing.teacherEmail || '').trim().toLowerCase() !== resolvedTeacherEmail ||
     (existing.teacherNip || '') !== draft.teacherNip.trim() ||
     (existing.classAndSubject || '') !== draft.classAndSubject.trim() ||
     (existing.supervisionDate || '') !== nextDate ||
@@ -209,9 +221,12 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
   supervisions,
   settings,
   teachersList,
+  teacherAccounts = [],
   availableClasses,
   canEdit,
   supervisorDisplayName,
+  viewerTeacherName = '',
+  viewerTeacherEmail = '',
   uid,
 }) => {
   const { showToast } = useToast();
@@ -227,18 +242,38 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
   const [deleteTarget, setDeleteTarget] = useState<AcademicSupervisionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  useEffect(() => {
+    if (!canEdit && subTab !== 'recap') {
+      setSubTab('recap');
+    }
+  }, [canEdit, subTab]);
+
+  const visibleSupervisions = useMemo(() => {
+    if (canEdit) return supervisions;
+    const cleanViewerEmail = viewerTeacherEmail.trim().toLowerCase();
+    const cleanViewerName = normalizeTeacherLookupName(viewerTeacherName);
+    return supervisions.filter((item) => {
+      const itemEmail = (item.teacherEmail || '').trim().toLowerCase();
+      if (cleanViewerEmail && itemEmail && itemEmail === cleanViewerEmail) {
+        return true;
+      }
+      const itemName = normalizeTeacherLookupName(item.teacherName);
+      return Boolean(cleanViewerName && itemName && itemName === cleanViewerName);
+    });
+  }, [canEdit, supervisions, viewerTeacherEmail, viewerTeacherName]);
+
   const yearOptions = useMemo(() => {
     const set = new Set<string>();
     if (settings.academicYear) set.add(settings.academicYear);
-    supervisions.forEach((s) => {
+    visibleSupervisions.forEach((s) => {
       if (s.academicYear) set.add(s.academicYear);
     });
     return Array.from(set).sort((a, b) => b.localeCompare(a, 'id'));
-  }, [settings.academicYear, supervisions]);
+  }, [settings.academicYear, visibleSupervisions]);
 
   const filteredSupervisions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return supervisions.filter((item) => {
+    return visibleSupervisions.filter((item) => {
       if (filterYear !== 'ALL' && item.academicYear !== filterYear) return false;
       if (filterSemester !== 'ALL' && item.semester !== filterSemester) return false;
       if (!q) return true;
@@ -250,7 +285,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
         item.predicate.toLowerCase().includes(q)
       );
     });
-  }, [supervisions, filterYear, filterSemester, searchQuery]);
+  }, [visibleSupervisions, filterYear, filterSemester, searchQuery]);
 
   const recapAggregates = useMemo(() => {
     if (filteredSupervisions.length === 0) {
@@ -398,10 +433,36 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
 
     setSaving(true);
     try {
+      const existingItem = draft.id
+        ? supervisions.find((s) => s.id === draft.id)
+        : undefined;
+      const targetNameNorm = normalizeTeacherLookupName(cleanTeacher);
+      const matchedAccount =
+        teacherAccounts.find(
+          (a) =>
+            a.isActive &&
+            a.role === 'user' &&
+            normalizeTeacherLookupName(a.teacherName) === targetNameNorm
+        ) ||
+        teacherAccounts.find(
+          (a) => a.isActive && normalizeTeacherLookupName(a.teacherName) === targetNameNorm
+        ) ||
+        teacherAccounts.find(
+          (a) => normalizeTeacherLookupName(a.teacherName) === targetNameNorm
+        );
+      const resolvedTeacherEmail = (
+        matchedAccount?.email ||
+        existingItem?.teacherEmail ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+
       const payload = {
         academicYear: draft.academicYear.trim() || settings.academicYear,
         semester: draft.semester,
         teacherName: cleanTeacher,
+        teacherEmail: resolvedTeacherEmail,
         teacherNip: draft.teacherNip.trim(),
         classAndSubject: cleanClassSubject,
         supervisionDate: draft.supervisionDate || getLocalDateISO(),
@@ -419,8 +480,10 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
       };
 
       if (draft.id) {
-        const existingItem = supervisions.find((s) => s.id === draft.id);
-        if (existingItem && !hasSupervisionDraftChanged(existingItem, draft, settings)) {
+        if (
+          existingItem &&
+          !hasSupervisionDraftChanged(existingItem, draft, settings, resolvedTeacherEmail)
+        ) {
           showToast('Tidak ada perubahan baru pada instrumen supervisi.', 'info');
           setSaving(false);
           return;
@@ -577,7 +640,9 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
             {!canEdit && (
               <div className="inline-flex items-center gap-1.5 self-start rounded-lg border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-100">
                 <Lock className="h-3.5 w-3.5 shrink-0" />
-                <span>Mode Lihat · Penilaian oleh Kepala Sekolah / Operator / Admin Utama</span>
+                <span>
+                  Mode Guru · Program &amp; Rekapitulasi ({viewerTeacherName || 'Akun Terdaftar'})
+                </span>
               </div>
             )}
           </div>
@@ -596,24 +661,26 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
               }`}
             >
               <FileSpreadsheet className="h-4 w-4" />
-              <span>Program &amp; Rekapitulasi ({supervisions.length})</span>
+              <span>Program &amp; Rekapitulasi ({visibleSupervisions.length})</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('instrument')}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-                subTab === 'instrument'
-                  ? 'bg-navy-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'
-              }`}
-            >
-              <ClipboardCheck className="h-4 w-4" />
-              <span>
-                {draft.id
-                  ? `Instrumen: ${draft.teacherName || 'Terpilih'}`
-                  : 'Instrumen Penilaian'}
-              </span>
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setSubTab('instrument')}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  subTab === 'instrument'
+                    ? 'bg-navy-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'
+                }`}
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                <span>
+                  {draft.id
+                    ? `Instrumen: ${draft.teacherName || 'Terpilih'}`
+                    : 'Instrumen Penilaian'}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -777,12 +844,14 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-10 text-center">
                 <ClipboardCheck className="mx-auto h-8 w-8 text-slate-400" />
                 <p className="mt-2 text-sm font-semibold text-slate-700">
-                  Belum ada data supervisi akademik
+                  {canEdit
+                    ? 'Belum ada data supervisi akademik'
+                    : 'Belum ada data supervisi akademik untuk akun Anda'}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {canEdit
                     ? 'Klik tombol "Tambah Supervisi" untuk mengisi instrumen penilaian supervisi guru.'
-                    : 'Data supervisi akademik akan tampil di sini setelah diisi oleh Kepala Sekolah atau Admin.'}
+                    : 'Hasil rekapitulasi supervisi milik Anda akan tampil di sini setelah diisi oleh Kepala Sekolah, Operator Sekolah, atau Admin Utama.'}
                 </p>
                 {canEdit && (
                   <button
@@ -827,9 +896,11 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
                       <th className="border border-slate-300 px-3 py-2.5 text-left font-semibold">
                         Tindak Lanjut Utama
                       </th>
-                      <th className="no-print w-28 border border-slate-300 px-2.5 py-2.5 text-center font-semibold">
-                        Aksi
-                      </th>
+                      {canEdit && (
+                        <th className="no-print w-28 border border-slate-300 px-2.5 py-2.5 text-center font-semibold">
+                          Aksi
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -876,31 +947,27 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
                           <td className="border border-slate-300 px-3 py-2 text-slate-700">
                             {followUpText}
                           </td>
-                          <td className="no-print border border-slate-300 px-2 py-2 text-center">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenExistingInstrument(item)}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-sky-50 hover:text-sky-800"
-                                title={canEdit ? 'Buka & Ubah Instrumen' : 'Lihat Instrumen'}
-                                aria-label={`Buka instrumen ${item.teacherName}`}
-                              >
-                                {canEdit ? (
+                          {canEdit && (
+                            <td className="no-print border border-slate-300 px-2 py-2 text-center">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenExistingInstrument(item)}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-sky-50 hover:text-sky-800"
+                                  title="Buka & Ubah Instrumen"
+                                  aria-label={`Buka instrumen ${item.teacherName}`}
+                                >
                                   <Pencil className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Eye className="h-3.5 w-3.5" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handlePrintInstrument(item)}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-emerald-50 hover:text-emerald-800"
-                                title="Cetak / PDF Instrumen Guru Ini"
-                                aria-label={`Cetak instrumen ${item.teacherName}`}
-                              >
-                                <Printer className="h-3.5 w-3.5" />
-                              </button>
-                              {canEdit && (
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintInstrument(item)}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-emerald-50 hover:text-emerald-800"
+                                  title="Cetak / PDF Instrumen Guru Ini"
+                                  aria-label={`Cetak instrumen ${item.teacherName}`}
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => setDeleteTarget(item)}
@@ -910,9 +977,9 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
-                              )}
-                            </div>
-                          </td>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -932,7 +999,9 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
                         {recapAggregates.avgFinalScore.toFixed(1)}
                       </td>
                       <td colSpan={2} className="border border-slate-300 px-3 py-2.5" />
-                      <td className="no-print border border-slate-300 px-2 py-2.5" />
+                      {canEdit && (
+                        <td className="no-print border border-slate-300 px-2 py-2.5" />
+                      )}
                     </tr>
                   </tfoot>
                 </table>
@@ -965,7 +1034,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
       )}
 
       {/* ==================== TAB 2: INSTRUMEN PENILAIAN (PER GURU) ==================== */}
-      {subTab === 'instrument' && (
+      {canEdit && subTab === 'instrument' && (
         <form onSubmit={(e) => void handleSaveDraft(e)} className="space-y-4">
           {/* Quick Selection & Assistant Bar (Hidden when printing) */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs">

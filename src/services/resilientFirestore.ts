@@ -1309,12 +1309,13 @@ export function subscribeFirestoreQuery(params: {
               return;
             }
             const data = change.doc.data() as Record<string, any>;
-            seedDocCache(collectionName, change.doc.id, data, false);
+            const serialized = seedDocCache(collectionName, change.doc.id, data, false);
             if (supabaseEnabled) {
               itemsToMirror.push({
                 collectionName,
                 docId: change.doc.id,
-                data,
+                data: serialized,
+                preSerialized: true,
                 schoolId: schoolId === null ? undefined : schoolId,
               });
             }
@@ -1322,12 +1323,13 @@ export function subscribeFirestoreQuery(params: {
         } else {
           snap.forEach((d) => {
             const data = d.data() as Record<string, any>;
-            seedDocCache(collectionName, d.id, data, false);
+            const serialized = seedDocCache(collectionName, d.id, data, false);
             if (supabaseEnabled) {
               itemsToMirror.push({
                 collectionName,
                 docId: d.id,
-                data,
+                data: serialized,
+                preSerialized: true,
                 schoolId: schoolId === null ? undefined : schoolId,
               });
             }
