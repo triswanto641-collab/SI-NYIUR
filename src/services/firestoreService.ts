@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  limit,
   query,
   serverTimestamp,
   where,
@@ -40,6 +41,7 @@ import {
   HOME_SHORTCUT_THEMES,
   isBootstrappedAdminEmail,
   LETTER_TYPES,
+  MEETING_CATEGORIES,
   LIBRARY_BOOK_CATEGORIES,
   LIBRARY_CONDITION_OPTIONS,
   buildRaporGradeDocId,
@@ -94,6 +96,10 @@ import {
   type LibraryBookItem,
   type LibraryBorrowerType,
   type LibraryCondition,
+  type MeetingCategory,
+  type MeetingFollowUpItem,
+  type MeetingMinutesItem,
+  type MeetingStatus,
   type Model8355Entry,
   type NilaiKuCalculationMode,
   type NilaiKuConfig,
@@ -6571,6 +6577,230 @@ export async function deleteAcademicSupervisionInFirestore(supervisionId: string
   const path = `academic_supervisions/${supervisionId}`;
   try {
     await resilientDeleteDoc(doc(db, 'academic_supervisions', supervisionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface MeetingMinutesPayloadInput {
+  category: MeetingCategory;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  meetingNumber: string;
+  title: string;
+  meetingDate: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  chairperson: string;
+  notetakerName: string;
+  participants: string;
+  participantCount: number;
+  agenda: string;
+  discussionSummary: string;
+  decisions: string;
+  followUps: MeetingFollowUpItem[];
+  status: MeetingStatus;
+  principalName: string;
+  principalNip: string;
+}
+
+function normalizeMeetingMinutesPayload(params: MeetingMinutesPayloadInput) {
+  const allowedCategories = MEETING_CATEGORIES as readonly string[];
+  const safeCategory: MeetingCategory = allowedCategories.includes(params.category)
+    ? params.category
+    : 'Rapat Guru';
+  const rawDate = String(params.meetingDate || '').trim();
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getLocalDateISO();
+  const rawCount = Math.floor(Number(params.participantCount) || 0);
+  const safeParticipantCount = Math.max(0, Math.min(2000, rawCount));
+
+  const safeFollowUps: MeetingFollowUpItem[] = (Array.isArray(params.followUps) ? params.followUps : [])
+    .slice(0, 10)
+    .map((item) => {
+      const due = String(item?.dueDate || '').trim();
+      return {
+        task: clampStr(item?.task, 200),
+        pic: clampStr(item?.pic, 100),
+        dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : '',
+        done: Boolean(item?.done),
+      };
+    })
+    .filter((item) => item.task.length > 0 || item.pic.length > 0 || item.dueDate.length > 0);
+
+  return {
+    category: safeCategory,
+    academicYear: clampStr(params.academicYear, 30) || '2026/2027',
+    semester: (params.semester === 'Genap' ? 'Genap' : 'Ganjil') as 'Ganjil' | 'Genap',
+    meetingNumber: clampStr(params.meetingNumber, 60),
+    title: clampStr(params.title, 160) || 'Notulen Pertemuan',
+    meetingDate: safeDate,
+    startTime: clampStr(params.startTime, 10),
+    endTime: clampStr(params.endTime, 10),
+    location: clampStr(params.location, 150),
+    chairperson: clampStr(params.chairperson, 120),
+    notetakerName: clampStr(params.notetakerName, 120),
+    participants: clampStr(params.participants, 800),
+    participantCount: safeParticipantCount,
+    agenda: clampStr(params.agenda, 1500),
+    discussionSummary: clampStr(params.discussionSummary, 4000),
+    decisions: clampStr(params.decisions, 2500),
+    followUps: safeFollowUps,
+    status: (params.status === 'Final' ? 'Final' : 'Draf') as MeetingStatus,
+    principalName: clampStr(params.principalName, 120),
+    principalNip: clampStr(params.principalNip, 40),
+  };
+}
+
+function mapMeetingMinutesDoc(id: string, d: Record<string, any>): MeetingMinutesItem {
+  const allowedCategories = MEETING_CATEGORIES as readonly string[];
+  const category: MeetingCategory = allowedCategories.includes(d.category)
+    ? (d.category as MeetingCategory)
+    : 'Rapat Guru';
+  const createdAtMs =
+    typeof d.createdAt?.toMillis === 'function'
+      ? d.createdAt.toMillis()
+      : typeof d.createdAtMs === 'number'
+      ? d.createdAtMs
+      : 0;
+  const updatedAtMs =
+    typeof d.updatedAt?.toMillis === 'function'
+      ? d.updatedAt.toMillis()
+      : typeof d.updatedAtMs === 'number'
+      ? d.updatedAtMs
+      : createdAtMs;
+  const followUps: MeetingFollowUpItem[] = Array.isArray(d.followUps)
+    ? d.followUps.slice(0, 10).map((item: any) => ({
+        task: String(item?.task || ''),
+        pic: String(item?.pic || ''),
+        dueDate: String(item?.dueDate || ''),
+        done: Boolean(item?.done),
+      }))
+    : [];
+
+  return {
+    id,
+    schoolId: String(d.schoolId || SCHOOL_ID),
+    category,
+    academicYear: String(d.academicYear || '2026/2027'),
+    semester: d.semester === 'Genap' ? 'Genap' : 'Ganjil',
+    meetingNumber: String(d.meetingNumber || ''),
+    title: String(d.title || ''),
+    meetingDate: String(d.meetingDate || ''),
+    startTime: String(d.startTime || ''),
+    endTime: String(d.endTime || ''),
+    location: String(d.location || ''),
+    chairperson: String(d.chairperson || ''),
+    notetakerName: String(d.notetakerName || ''),
+    participants: String(d.participants || ''),
+    participantCount: Math.max(0, Number(d.participantCount) || 0),
+    agenda: String(d.agenda || ''),
+    discussionSummary: String(d.discussionSummary || ''),
+    decisions: String(d.decisions || ''),
+    followUps,
+    status: d.status === 'Final' ? 'Final' : 'Draf',
+    principalName: String(d.principalName || ''),
+    principalNip: String(d.principalNip || ''),
+    createdBy: typeof d.createdBy === 'string' ? d.createdBy : undefined,
+    createdAtMs,
+    updatedBy: typeof d.updatedBy === 'string' ? d.updatedBy : undefined,
+    updatedAtMs,
+  };
+}
+
+/**
+ * One-time bounded fetch for Notulen Rapat (quota-friendly: no continuous onSnapshot listener).
+ */
+export async function listMeetingMinutesOnceFromFirestore(
+  maxItems = 300
+): Promise<MeetingMinutesItem[]> {
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(maxItems)));
+  try {
+    const q = query(
+      collection(db, 'meeting_minutes'),
+      where('schoolId', '==', SCHOOL_ID),
+      limit(safeLimit)
+    );
+    const snap = await resilientGetDocs(q, {
+      collectionName: 'meeting_minutes',
+      schoolId: SCHOOL_ID,
+      limitCount: safeLimit,
+    });
+    const list: MeetingMinutesItem[] = [];
+    snap.forEach((docSnap) => {
+      list.push(mapMeetingMinutesDoc(docSnap.id, docSnap.data()));
+    });
+    list.sort(
+      (a, b) =>
+        b.meetingDate.localeCompare(a.meetingDate) ||
+        (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0)
+    );
+    return list;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'meeting_minutes');
+  }
+}
+
+export async function createMeetingMinutesInFirestore(
+  params: MeetingMinutesPayloadInput & { uid: string }
+): Promise<MeetingMinutesItem> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const id = generateSafeId('not');
+  const path = `meeting_minutes/${id}`;
+  const fields = normalizeMeetingMinutesPayload(params);
+  const nowMs = Date.now();
+
+  try {
+    await resilientSetDoc(doc(db, 'meeting_minutes', id), {
+      schoolId: SCHOOL_ID,
+      ...fields,
+      createdBy: effectiveUid,
+      createdAt: serverTimestamp(),
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id,
+      schoolId: SCHOOL_ID,
+      ...fields,
+      createdBy: effectiveUid,
+      createdAtMs: nowMs,
+      updatedBy: effectiveUid,
+      updatedAtMs: nowMs,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateMeetingMinutesInFirestore(
+  params: MeetingMinutesPayloadInput & { minuteId: string; uid: string }
+): Promise<MeetingMinutesPayloadInput & { updatedBy: string; updatedAtMs: number }> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const path = `meeting_minutes/${params.minuteId}`;
+  const fields = normalizeMeetingMinutesPayload(params);
+  const nowMs = Date.now();
+
+  try {
+    await resilientUpdateDoc(doc(db, 'meeting_minutes', params.minuteId), {
+      ...fields,
+      updatedBy: effectiveUid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...fields,
+      updatedBy: effectiveUid,
+      updatedAtMs: nowMs,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMeetingMinutesInFirestore(minuteId: string): Promise<void> {
+  const path = `meeting_minutes/${minuteId}`;
+  try {
+    await resilientDeleteDoc(doc(db, 'meeting_minutes', minuteId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -552,12 +552,13 @@ export async function resilientGetDocs(
     const itemsToMirror: BackupUpsertItem[] = [];
     snap.forEach((d) => {
       const data = d.data() as Record<string, any>;
-      seedDocCache(opts.collectionName, d.id, data, false);
+      const serialized = seedDocCache(opts.collectionName, d.id, data, false);
       itemsToMirror.push({
         collectionName: opts.collectionName,
         docId: d.id,
-        data,
+        data: serialized,
         schoolId: opts.schoolId === null ? undefined : opts.schoolId,
+        preSerialized: true,
       });
     });
     if (itemsToMirror.length > 0) {
@@ -1033,8 +1034,8 @@ export function subscribeFirestoreDoc(params: {
         if (disposed) return;
         if (cached && cached.exists()) {
           const d = cached.data() as Record<string, any>;
-          seedDocCache(collectionName, docId, d, false);
-          queueAutoBackupSnapshot([{ collectionName, docId, data: d }]);
+          const serialized = seedDocCache(collectionName, docId, d, false);
+          queueAutoBackupSnapshot([{ collectionName, docId, data: serialized, preSerialized: true }]);
           deliveredNonEmpty = true;
           onNext(makeDocSnapshot(collectionName, docId, d, true));
           return;

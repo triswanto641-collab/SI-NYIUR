@@ -3218,6 +3218,156 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "MeetingMinutes": {
+      "title": "MeetingMinutes",
+      "description": "Structured meeting minutes (Notulen Rapat) for staff meetings, briefings, bimtek, KKG, and committee meetings.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "pattern": "^sd_utama$",
+          "maxLength": 32
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Rapat Guru",
+            "Rapat Komite / Wali Murid",
+            "Bimtek / Workshop",
+            "KKG / Pelatihan",
+            "Koordinasi / Briefing",
+            "Pertemuan Lainnya"
+          ]
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "meetingNumber": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "meetingDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "chairperson": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "notetakerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "participants": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "participantCount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "agenda": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "discussionSummary": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "decisions": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "followUps": {
+          "type": "array",
+          "description": "Bounded follow-up action items (up to 10 items) with task, pic, dueDate, and done."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draf", "Final"]
+        },
+        "principalName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "principalNip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "category",
+        "academicYear",
+        "semester",
+        "meetingNumber",
+        "title",
+        "meetingDate",
+        "startTime",
+        "endTime",
+        "location",
+        "chairperson",
+        "notetakerName",
+        "participants",
+        "participantCount",
+        "agenda",
+        "discussionSummary",
+        "decisions",
+        "followUps",
+        "status",
+        "principalName",
+        "principalNip",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3376,6 +3526,10 @@
     "/academic_supervisions/{supervisionId}": {
       "schema": { "$ref": "#/entities/AcademicSupervision" },
       "description": "Academic supervision instruments and recap records managed by Kepala Sekolah, Operator Sekolah, and Admin Utama / Inisiator, with self-only recap read access for registered teachers."
+    },
+    "/meeting_minutes/{minuteId}": {
+      "schema": { "$ref": "#/entities/MeetingMinutes" },
+      "description": "Structured meeting minutes (Notulen Rapat) readable and creatable by all active registered teachers and admins; updatable/deletable by creator or school managers (Admin, Kepala Sekolah, Operator Sekolah, Admin Utama)."
     }
   }
 }

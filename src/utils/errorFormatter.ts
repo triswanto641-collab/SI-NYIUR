@@ -67,6 +67,9 @@ export function formatAppErrorMessage(err: unknown, fallback: string): string {
     if (pathHint.includes('academic_supervisions')) {
       return 'Izin akses Supervisi Akademik ditolak oleh server. Pastikan akun Anda terdaftar aktif sebagai Kepala Sekolah / Operator / Admin Utama untuk kelola instrumen, atau akun Guru aktif untuk melihat rekapitulasi milik sendiri.';
     }
+    if (pathHint.includes('meeting_minutes')) {
+      return 'Izin akses Notulen Rapat ditolak oleh server. Pastikan akun Anda aktif di Pengaturan Sekolah > Akun Guru (dan hanya pembuat notulen atau Admin/Kepala Sekolah/Operator yang dapat mengubah atau menghapus notulen orang lain).';
+    }
     return 'Izin akses data ditolak oleh server. Pastikan Anda sudah masuk dengan akun terdaftar yang memiliki hak akses.';
   }
 

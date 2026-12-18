@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
@@ -94,6 +94,9 @@ const MasterPtkView = lazy(() =>
 const MasterStudentsView = lazy(() =>
   import('./components/MasterStudentsView').then((m) => ({ default: m.MasterStudentsView }))
 );
+const MeetingMinutesView = lazy(() =>
+  import('./components/MeetingMinutesView').then((m) => ({ default: m.MeetingMinutesView }))
+);
 const Model8355View = lazy(() =>
   import('./components/Model8355View').then((m) => ({ default: m.Model8355View }))
 );
@@ -137,6 +140,7 @@ import {
 } from './firebase';
 import {
   ensureUserProfile,
+  listMeetingMinutesOnceFromFirestore,
   saveDeveloperProfileInFirestore,
   syncStaffRolesBatchInFirestore,
 } from './services/firestoreService';
@@ -213,6 +217,7 @@ import {
   type LibraryBookItem,
   type LibraryCondition,
   type LibraryLoanItem,
+  type MeetingMinutesItem,
   type Model8355Entry,
   type ModulArchiveItem,
   type NilaiKuCalculationMode,
@@ -417,6 +422,8 @@ export default function App() {
   const [sarprasAssets, setSarprasAssets] = useState<SarprasAssetItem[]>([]);
   const [academicSupervisions, setAcademicSupervisions] = useState<AcademicSupervisionItem[]>([]);
   const [schoolLetters, setSchoolLetters] = useState<SchoolLetter[]>([]);
+  const [meetingMinutes, setMeetingMinutes] = useState<MeetingMinutesItem[]>([]);
+  const [meetingMinutesLoading, setMeetingMinutesLoading] = useState<boolean>(false);
   const [schoolDocumentations, setSchoolDocumentations] = useState<SchoolDocumentation[]>([]);
   const [teachersList, setTeachersList] = useState<TeacherItem[]>([]);
   const [teacherAccounts, setTeacherAccounts] = useState<TeacherAccountItem[]>([]);
@@ -444,6 +451,7 @@ export default function App() {
   const lastReloadTokenRef = useRef<number>(DEFAULT_APP_CONFIG.forceReloadToken);
   const initialCustomMenusLoadedRef = useRef(false);
   const knownCustomMenuIdsRef = useRef<Set<string>>(new Set());
+  const meetingMinutesLoadedRef = useRef(false);
 
   const [lastSeenAnnouncementMs, setLastSeenAnnouncementMs] = useState<number>(0);
   const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState<boolean>(() =>
@@ -572,6 +580,9 @@ export default function App() {
         setNilaiKuConfigs([]);
         setNilaiKuGrades([]);
         setAcademicSupervisions([]);
+        setMeetingMinutes([]);
+        setMeetingMinutesLoading(false);
+        meetingMinutesLoadedRef.current = false;
         initialAppConfigLoadedRef.current = false;
         lastConfigVersionRef.current = DEFAULT_APP_CONFIG.configVersion;
         lastReloadTokenRef.current = DEFAULT_APP_CONFIG.forceReloadToken;
@@ -2946,6 +2957,43 @@ export default function App() {
   const isLibrarianUser = !isAdminUser && currentSpecialRole === 'pustakawan';
   const canAccessCirculation = isAdminUser || isPrincipalUser || isLibrarianUser;
   const canManageLibrary = isAdminUser || isLibrarianUser;
+  const canAccessMeetings = Boolean(
+    isBootstrappedAdminAccount ||
+      isAdminUser ||
+      (matchedTeacherAccount && matchedTeacherAccount.isActive)
+  );
+  const canManageAllMeetings = canEditSupervision;
+
+  const loadMeetingMinutes = useCallback(
+    async (force = false) => {
+      if (!firebaseUser || !canAccessMeetings) return;
+      if (!force && meetingMinutesLoadedRef.current) return;
+      meetingMinutesLoadedRef.current = true;
+      setMeetingMinutesLoading(true);
+      try {
+        const items = await listMeetingMinutesOnceFromFirestore(300);
+        setMeetingMinutes(items);
+      } catch (err) {
+        meetingMinutesLoadedRef.current = false;
+        handleListenerErrorRef.current(err, OperationType.LIST, 'meeting_minutes', false);
+      } finally {
+        setMeetingMinutesLoading(false);
+      }
+    },
+    [firebaseUser, canAccessMeetings]
+  );
+
+  // Lazy one-time fetch for Notulen Rapat (zero ongoing onSnapshot listener to preserve daily quota)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !canAccessMeetings) {
+      setMeetingMinutes([]);
+      meetingMinutesLoadedRef.current = false;
+      return;
+    }
+    if (activeTab === 'meetings') {
+      void loadMeetingMinutes(false);
+    }
+  }, [authReady, firebaseUser, canAccessMeetings, activeTab, loadMeetingMinutes]);
 
   // Tab-Scoped Listener: Academic Supervisions (Full for Kepala Sekolah/Operator/Admin Utama; Self-Only Recap for Registered Guru)
   useEffect(() => {
@@ -3133,6 +3181,7 @@ export default function App() {
   const handleOpenShortcutTab = (tab: AppTab) => {
     if ((tab === 'ptk' || tab === 'master-students') && !isAdminUser) return;
     if (tab === 'supervision' && !canAccessSupervision) return;
+    if (tab === 'meetings' && !canAccessMeetings) return;
     if (tab === 'library-circulation' && !canAccessCirculation) return;
     if (tab === 'library-assets' && !canManageLibrary) return;
     setActiveTab(tab);
@@ -3146,6 +3195,7 @@ export default function App() {
       tab === 'sarpras' ||
       tab === 'supervision' ||
       tab === 'letters' ||
+      tab === 'meetings' ||
       tab === 'documentation'
     ) {
       setAdministrasiSekolahOpen(true);
@@ -3575,8 +3625,10 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'supervision' && !canAccessSupervision) {
       setActiveTab('home');
+    } else if (activeTab === 'meetings' && !canAccessMeetings) {
+      setActiveTab('home');
     }
-  }, [activeTab, canAccessSupervision]);
+  }, [activeTab, canAccessSupervision, canAccessMeetings]);
 
   useEffect(() => {
     document.title = `${appConfig.appName} — ${settings.schoolName}`;
@@ -3843,6 +3895,7 @@ export default function App() {
                 activeTab === 'sarpras' ||
                 activeTab === 'supervision' ||
                 activeTab === 'letters' ||
+                activeTab === 'meetings' ||
                 activeTab === 'documentation'
                   ? 'bg-white/10 text-white'
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
@@ -3949,6 +4002,25 @@ export default function App() {
                   <Mail className={`h-4 w-4 shrink-0 ${activeTab === 'letters' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Administrasi Surat</span>
                 </button>
+
+                {canAccessMeetings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('meetings');
+                      setActiveCustomMenuId(null);
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                      activeTab === 'meetings'
+                        ? 'bg-white text-navy-900 shadow-sm'
+                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <FileText className={`h-4 w-4 shrink-0 ${activeTab === 'meetings' ? 'text-teal-700' : 'text-teal-300'}`} />
+                    <span className="truncate">Notulen Rapat</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -4435,6 +4507,7 @@ export default function App() {
                 activeTab === 'sarpras' ||
                 activeTab === 'supervision' ||
                 activeTab === 'letters' ||
+                activeTab === 'meetings' ||
                 activeTab === 'documentation' ||
                 activeTab === 'homeroom'
               ? 'border-b-2 border-teal-500/40'
@@ -4500,6 +4573,8 @@ export default function App() {
                   ? 'Supervisi Akademik'
                   : activeTab === 'letters'
                   ? 'Administrasi Surat'
+                  : activeTab === 'meetings'
+                  ? 'Notulen Rapat'
                   : activeTab === 'documentation'
                   ? 'Dokumentasi Kegiatan Sekolah'
                   : activeTab === 'homeroom'
@@ -4519,6 +4594,8 @@ export default function App() {
                   ? `Instrumen Penilaian & Rekapitulasi Supervisi Guru · ${settings.schoolName}`
                   : activeTab === 'letters'
                   ? `Arsip Surat Masuk, Keluar & Lainnya · ${settings.schoolName}`
+                  : activeTab === 'meetings'
+                  ? `Catatan Rapat, Pertemuan, Bimtek & Tindak Lanjut · ${settings.schoolName}`
                   : activeTab === 'documentation'
                   ? `Arsip Foto Terkompresi & Dokumen PDF Kegiatan · ${settings.schoolName}`
                   : activeTab === 'ptk'
@@ -4953,6 +5030,26 @@ export default function App() {
                 userEmail={firebaseUser.email || ''}
                 archivedByName={userProfile?.displayName || firebaseUser.displayName || 'Guru / Admin'}
                 isAdmin={isAdmin}
+                uid={uid}
+              />
+            )}
+
+            {activeTab === 'meetings' && canAccessMeetings && (
+              <MeetingMinutesView
+                minutes={meetingMinutes}
+                loading={meetingMinutesLoading}
+                onRefresh={() => void loadMeetingMinutes(true)}
+                onMinutesChange={setMeetingMinutes}
+                settings={settings}
+                teachersList={teachersList}
+                defaultNotetakerName={
+                  matchedTeacherAccount?.teacherName ||
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  ''
+                }
+                canManageAll={canManageAllMeetings}
                 uid={uid}
               />
             )}

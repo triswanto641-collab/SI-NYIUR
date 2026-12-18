@@ -110,6 +110,14 @@ service cloud.firestore {
       return hasAnyStaffRole(['pustakawan']);
     }
 
+    function isRegisteredSchoolMember() {
+      return isAdmin() || (
+        callerEmailLower() != ''
+        && exists(/databases/$(database)/documents/staff_roles/$(callerEmailLower()))
+        && get(/databases/$(database)/documents/staff_roles/$(callerEmailLower())).data.isActive == true
+      );
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'lastLoginAt'])
@@ -413,6 +421,83 @@ service cloud.firestore {
         && data.principalName is string && data.principalName.size() <= 120
         && data.principalNip is string && data.principalNip.size() <= 40
         && data.supervisorName is string && data.supervisorName.size() >= 1 && data.supervisorName.size() <= 120
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeetingFollowUpItem(item) {
+      return item is map
+        && item.keys().hasAll(['task', 'pic', 'dueDate', 'done'])
+        && item.keys().hasOnly(['task', 'pic', 'dueDate', 'done'])
+        && item.task is string && item.task.size() <= 200
+        && item.pic is string && item.pic.size() <= 100
+        && item.dueDate is string && item.dueDate.size() <= 10
+        && (item.dueDate == '' || item.dueDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && item.done is bool;
+    }
+
+    function isValidMeetingFollowUps(arr) {
+      return arr is list
+        && arr.size() <= 10
+        && (arr.size() < 1 || isValidMeetingFollowUpItem(arr[0]))
+        && (arr.size() < 2 || isValidMeetingFollowUpItem(arr[1]))
+        && (arr.size() < 3 || isValidMeetingFollowUpItem(arr[2]))
+        && (arr.size() < 4 || isValidMeetingFollowUpItem(arr[3]))
+        && (arr.size() < 5 || isValidMeetingFollowUpItem(arr[4]))
+        && (arr.size() < 6 || isValidMeetingFollowUpItem(arr[5]))
+        && (arr.size() < 7 || isValidMeetingFollowUpItem(arr[6]))
+        && (arr.size() < 8 || isValidMeetingFollowUpItem(arr[7]))
+        && (arr.size() < 9 || isValidMeetingFollowUpItem(arr[8]))
+        && (arr.size() < 10 || isValidMeetingFollowUpItem(arr[9]));
+    }
+
+    function isValidMeetingMinutes(data) {
+      return data.keys().hasAll([
+          'schoolId', 'category', 'academicYear', 'semester', 'meetingNumber',
+          'title', 'meetingDate', 'startTime', 'endTime', 'location',
+          'chairperson', 'notetakerName', 'participants', 'participantCount',
+          'agenda', 'discussionSummary', 'decisions', 'followUps', 'status',
+          'principalName', 'principalNip',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'category', 'academicYear', 'semester', 'meetingNumber',
+          'title', 'meetingDate', 'startTime', 'endTime', 'location',
+          'chairperson', 'notetakerName', 'participants', 'participantCount',
+          'agenda', 'discussionSummary', 'decisions', 'followUps', 'status',
+          'principalName', 'principalNip',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && data.category is string && data.category in [
+          'Rapat Guru',
+          'Rapat Komite / Wali Murid',
+          'Bimtek / Workshop',
+          'KKG / Pelatihan',
+          'Koordinasi / Briefing',
+          'Pertemuan Lainnya'
+        ]
+        && data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 30
+        && data.semester is string && data.semester in ['Ganjil', 'Genap']
+        && data.meetingNumber is string && data.meetingNumber.size() <= 60
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.meetingDate is string && data.meetingDate.size() == 10 && data.meetingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() <= 10
+        && data.location is string && data.location.size() <= 150
+        && data.chairperson is string && data.chairperson.size() <= 120
+        && data.notetakerName is string && data.notetakerName.size() <= 120
+        && data.participants is string && data.participants.size() <= 800
+        && data.participantCount is number && data.participantCount >= 0 && data.participantCount <= 2000
+        && data.agenda is string && data.agenda.size() <= 1500
+        && data.discussionSummary is string && data.discussionSummary.size() <= 4000
+        && data.decisions is string && data.decisions.size() <= 2500
+        && isValidMeetingFollowUps(data.followUps)
+        && data.status is string && data.status in ['Draf', 'Final']
+        && data.principalName is string && data.principalName.size() <= 120
+        && data.principalNip is string && data.principalNip.size() <= 40
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && isValidId(data.updatedBy)
@@ -2594,6 +2679,41 @@ service cloud.firestore {
         && canManageSupervision();
 
       allow delete: if isValidId(supervisionId) && (resource == null || isValidSchoolId(existing().schoolId)) && canManageSupervision();
+    }
+
+    // 39. Meeting Minutes ("Notulen Rapat") — Accessible to all active registered teachers & admins
+    match /meeting_minutes/{minuteId} {
+      allow get: if isValidId(minuteId)
+        && (resource == null || isValidSchoolId(existing().schoolId))
+        && isRegisteredSchoolMember();
+      allow list: if isValidSchoolId(existing().schoolId)
+        && isRegisteredSchoolMember();
+
+      allow create: if isValidId(minuteId)
+        && isValidMeetingMinutes(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isRegisteredSchoolMember();
+
+      allow update: if isValidId(minuteId)
+        && resource != null
+        && isValidMeetingMinutes(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isRegisteredSchoolMember()
+        && (canManageSupervision() || existing().createdBy == request.auth.uid);
+
+      allow delete: if isValidId(minuteId)
+        && (resource == null || isValidSchoolId(existing().schoolId))
+        && (
+          canManageSupervision()
+          || (resource != null && isRegisteredSchoolMember() && existing().createdBy == request.auth.uid)
+        );
     }
   }
 }

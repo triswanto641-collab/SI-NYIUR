@@ -71,7 +71,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'meetings' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -344,6 +344,7 @@ export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOptio
     requiresSupervision: true,
   },
   { tab: 'letters', label: 'Administrasi Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
+  { tab: 'meetings', label: 'Notulen Rapat', defaultIcon: 'NotebookPen', defaultTheme: 'teal' },
   { tab: 'documentation', label: 'Dokumentasi', defaultIcon: 'FolderArchive', defaultTheme: 'teal' },
   { tab: 'announcements', label: 'Pengumuman', defaultIcon: 'Megaphone', defaultTheme: 'amber' },
   { tab: 'library-books', label: 'Perpustakaan · Data Buku', defaultIcon: 'Library', defaultTheme: 'amber' },
@@ -2792,5 +2793,51 @@ export interface AcademicSupervisionItem {
   updatedAtMs?: number;
 }
 
+export const MEETING_CATEGORIES = [
+  'Rapat Guru',
+  'Rapat Komite / Wali Murid',
+  'Bimtek / Workshop',
+  'KKG / Pelatihan',
+  'Koordinasi / Briefing',
+  'Pertemuan Lainnya',
+] as const;
 
+export type MeetingCategory = (typeof MEETING_CATEGORIES)[number];
 
+export type MeetingStatus = 'Draf' | 'Final';
+
+export interface MeetingFollowUpItem {
+  task: string;
+  pic: string;
+  dueDate: string;
+  done: boolean;
+}
+
+export interface MeetingMinutesItem {
+  id: string;
+  schoolId: string;
+  category: MeetingCategory;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  meetingNumber: string;
+  title: string;
+  meetingDate: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  chairperson: string;
+  notetakerName: string;
+  participants: string;
+  participantCount: number;
+  agenda: string;
+  discussionSummary: string;
+  decisions: string;
+  followUps: MeetingFollowUpItem[];
+  status: MeetingStatus;
+  principalName: string;
+  principalNip: string;
+  createdBy?: string;
+  createdAtMs?: number;
+  updatedBy?: string;
+  updatedAtMs?: number;
+}
