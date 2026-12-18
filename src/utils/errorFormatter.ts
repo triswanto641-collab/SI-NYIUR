@@ -70,6 +70,9 @@ export function formatAppErrorMessage(err: unknown, fallback: string): string {
     if (pathHint.includes('meeting_minutes')) {
       return 'Izin akses Notulen Rapat ditolak oleh server. Pastikan akun Anda aktif di Pengaturan Sekolah > Akun Guru (dan hanya pembuat notulen atau Admin/Kepala Sekolah/Operator yang dapat mengubah atau menghapus notulen orang lain).';
     }
+    if (pathHint.includes('school_letter')) {
+      return 'Izin akses berkas Administrasi Surat ditolak oleh server. Penambahan, pengeditan, dan penghapusan surat hanya dapat dilakukan oleh Admin Sekolah.';
+    }
     return 'Izin akses data ditolak oleh server. Pastikan Anda sudah masuk dengan akun terdaftar yang memiliki hak akses.';
   }
 

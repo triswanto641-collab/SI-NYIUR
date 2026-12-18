@@ -151,6 +151,7 @@ export interface SchoolLetter {
   fileMimeType: string;
   fileSizeBytes: number;
   fileDataUrl: string;
+  fileChunkCount?: number;
   archivedByName: string;
   createdBy?: string;
   createdAtMs?: number;

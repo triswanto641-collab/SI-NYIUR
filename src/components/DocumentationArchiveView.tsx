@@ -284,13 +284,19 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
           files: [...prev.files, ...accepted],
         }));
         const compressedPhotoCount = accepted.filter((f) => f.fileKind === 'image').length;
-        if (compressedPhotoCount > 0) {
+        const compressedPdfCount = accepted.filter(
+          (f) => f.fileKind === 'pdf' && f.wasCompressed
+        ).length;
+        const parts: string[] = [];
+        if (compressedPhotoCount > 0) parts.push(`${compressedPhotoCount} foto`);
+        if (compressedPdfCount > 0) parts.push(`${compressedPdfCount} PDF`);
+        if (parts.length > 0) {
           showToast(
-            `${accepted.length} file ditambahkan (${compressedPhotoCount} foto otomatis dikompresi).`,
+            `${accepted.length} file ditambahkan (${parts.join(' & ')} otomatis dikompresi untuk hemat ruang).`,
             'success'
           );
         } else {
-          showToast(`${accepted.length} dokumen PDF siap diarsipkan.`, 'success');
+          showToast(`${accepted.length} dokumen siap diarsipkan.`, 'success');
         }
       }
       if (errors.length > 0) {
@@ -663,7 +669,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                     Arsip Dokumentasi Kegiatan Sekolah
                   </h2>
                   <p className="text-xs text-teal-100/90">
-                    {settings.schoolName} · Penyimpanan Foto Terkompresi &amp; Dokumen PDF Kegiatan
+                    {settings.schoolName} · Penyimpanan Foto &amp; Dokumen PDF Terkompresi Otomatis
                   </p>
                 </div>
               </div>
@@ -756,13 +762,13 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
             <div>
               <h3 className="text-base font-bold text-teal-950">Form Unggah Dokumentasi</h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                Lengkapi informasi kegiatan dan lampirkan beberapa foto atau PDF. Foto yang diunggah
-                dikompresi otomatis sebelum disimpan.
+                Lengkapi informasi kegiatan dan lampirkan beberapa foto atau PDF. Foto dan PDF yang
+                diunggah dikompresi otomatis sebelum disimpan untuk menghemat ruang.
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Kompresi Foto Otomatis Aktif</span>
+              <span>Kompresi Otomatis Foto &amp; PDF Aktif</span>
             </span>
           </div>
 
@@ -858,7 +864,7 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                   Unggah Foto &amp; Dokumen PDF <span className="text-rose-600">*</span>
                 </label>
                 <span className="text-[11px] text-slate-500">
-                  Maksimal {MAX_DOCUMENTATION_PHOTOS} foto per kegiatan · Foto otomatis dikompresi · PDF maks 680 KB/file
+                  Maksimal {MAX_DOCUMENTATION_PHOTOS} foto per kegiatan · Foto &amp; PDF otomatis dikompresi · PDF input maks 6 MB (hasil arsip ≤ 680 KB)
                 </span>
               </div>
 
@@ -1606,6 +1612,19 @@ export const DocumentationArchiveView: React.FC<DocumentationArchiveViewProps> =
                                 </p>
                                 <p className="text-[11px] tabular-nums text-slate-500">
                                   Dokumen PDF · {formatFileSize(pdf.compressedSizeBytes)}
+                                  {calcCompressionSavingsPercent(
+                                    pdf.originalSizeBytes,
+                                    pdf.compressedSizeBytes
+                                  ) > 0 && (
+                                    <span className="ml-1 font-medium text-emerald-700">
+                                      (hemat{' '}
+                                      {calcCompressionSavingsPercent(
+                                        pdf.originalSizeBytes,
+                                        pdf.compressedSizeBytes
+                                      )}
+                                      %)
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                             </div>

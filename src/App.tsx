@@ -1632,6 +1632,10 @@ export default function App() {
             fileMimeType: String(d.fileMimeType || ''),
             fileSizeBytes: typeof d.fileSizeBytes === 'number' ? d.fileSizeBytes : 0,
             fileDataUrl: String(d.fileDataUrl || ''),
+            fileChunkCount:
+              typeof d.fileChunkCount === 'number' && d.fileChunkCount > 0
+                ? Math.floor(d.fileChunkCount)
+                : 0,
             archivedByName: String(d.archivedByName || 'Guru / Admin'),
             createdBy: d.createdBy,
             createdAtMs,

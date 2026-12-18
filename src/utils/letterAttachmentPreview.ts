@@ -3,6 +3,65 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import * as XLSX from 'xlsx';
 
 export const MAX_LETTER_DATA_URL_LENGTH = 910000;
+export const LETTER_CHUNK_MAX_CHARS = 750000;
+export const MAX_LETTER_CHUNKS = 12;
+export const MAX_LETTER_RAW_FILE_BYTES = 6 * 1024 * 1024; // 6 MB exact original file limit
+
+export function inferMimeTypeFromFileName(fileName: string, fallbackMime = ''): string {
+  const cleanFallback = String(fallbackMime || '').trim();
+  if (cleanFallback && cleanFallback !== 'application/octet-stream') {
+    return cleanFallback.slice(0, 120);
+  }
+  const ext = String(fileName || '').toLowerCase().split('.').pop() || '';
+  switch (ext) {
+    case 'pdf':
+      return 'application/pdf';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'png':
+      return 'image/png';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'bmp':
+      return 'image/bmp';
+    case 'docx':
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case 'doc':
+      return 'application/msword';
+    case 'xlsx':
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    case 'xls':
+      return 'application/vnd.ms-excel';
+    case 'pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    case 'ppt':
+      return 'application/vnd.ms-powerpoint';
+    case 'csv':
+      return 'text/csv';
+    case 'txt':
+      return 'text/plain';
+    default:
+      return cleanFallback || 'application/octet-stream';
+  }
+}
+
+export function formatLetterFileSize(bytes: number): string {
+  const safe = Number(bytes) || 0;
+  if (safe <= 0) return '';
+  if (safe < 1024) return `${safe} B`;
+  if (safe < 1024 * 1024) return `${Math.max(1, Math.round(safe / 1024))} KB`;
+  return `${(safe / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
+
+export function hasStoredLetterAttachment(letter: {
+  fileDataUrl?: string;
+  fileChunkCount?: number;
+}): boolean {
+  return Boolean(letter.fileDataUrl || (letter.fileChunkCount && letter.fileChunkCount > 0));
+}
 
 const pdfThumbCache = new Map<string, string>();
 const pdfPagesCache = new Map<string, { pages: string[]; totalPages: number }>();
@@ -244,13 +303,13 @@ export async function renderAllPdfPagesAsImages(
     pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
     const pdf = await pdfjsLib.getDocument({ data: decoded.bytes }).promise;
     const totalPages = pdf.numPages || 0;
-    const maxPages = Math.min(totalPages, 12);
+    const maxPages = Math.min(totalPages, 25);
     const pages: string[] = [];
 
     for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
       const baseVp = page.getViewport({ scale: 1 });
-      const scale = Math.min(2.0, Math.max(1.1, 1100 / Math.max(1, baseVp.width)));
+      const scale = Math.min(2.2, Math.max(1.2, 1280 / Math.max(1, baseVp.width)));
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(viewport.width));

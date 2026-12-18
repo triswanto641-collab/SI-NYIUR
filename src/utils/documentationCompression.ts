@@ -1,9 +1,11 @@
 import type { DocumentationDraftFile } from '../types';
+import { compressPdfBytesToRealPdf } from './fileCompression';
 
 const MAX_FULL_IMAGE_DATA_URL_CHARS = 760000;
 const TARGET_FULL_IMAGE_DATA_URL_CHARS = 220000;
 const MAX_COVER_THUMBNAIL_CHARS = 55000;
 const MAX_PDF_DATA_URL_CHARS = 920000;
+const MAX_RAW_DOCUMENTATION_PDF_BYTES = 6 * 1024 * 1024;
 
 export const MAX_DOCUMENTATION_PHOTOS = 3;
 export const MAX_DOCUMENTATION_TOTAL_FILES = 20;
@@ -245,30 +247,46 @@ export async function processDocumentationFiles(
       }
     } else if (isPdfFile(file)) {
       try {
-        const pdfDataUrl = await readFileAsDataUrl(file);
-        if (!pdfDataUrl.startsWith('data:application/pdf;base64,')) {
-          errors.push(`File "${safeName}" bukan dokumen PDF yang valid.`);
-        } else if (pdfDataUrl.length > MAX_PDF_DATA_URL_CHARS) {
+        if (file.size > MAX_RAW_DOCUMENTATION_PDF_BYTES) {
           errors.push(
-            `PDF "${safeName}" (${formatFileSize(file.size)}) melebihi batas arsip 680 KB per file PDF.`
+            `PDF "${safeName}" (${formatFileSize(file.size)}) melebihi batas maksimal unggah 6 MB.`
           );
         } else {
-          const pdfBytes = estimateDataUrlBytes(pdfDataUrl) || file.size;
-          accepted.push({
-            localId: makeDraftLocalId(),
-            fileKind: 'pdf',
-            fileName: safeName,
-            fileMimeType: 'application/pdf',
-            originalSizeBytes: file.size,
-            compressedSizeBytes: pdfBytes,
-            fileDataUrl: pdfDataUrl,
-            thumbnailDataUrl: '',
-            storageUrl: '',
-            wasCompressed: false,
-          });
+          const rawBuffer = await file.arrayBuffer();
+          const rawBytes = new Uint8Array(rawBuffer);
+          const header = new TextDecoder('ascii', { fatal: false }).decode(rawBytes.slice(0, 8));
+          if (!header.startsWith('%PDF')) {
+            errors.push(`File "${safeName}" bukan dokumen PDF yang valid.`);
+          } else {
+            const pdfResult = await compressPdfBytesToRealPdf({
+              pdfBytes: rawBytes,
+              maxDataUrlChars: MAX_PDF_DATA_URL_CHARS,
+              maxPages: 12,
+              preset: 'documentation',
+            });
+
+            if (pdfResult.dataUrl.length > MAX_PDF_DATA_URL_CHARS) {
+              errors.push(
+                `PDF "${safeName}" (${formatFileSize(file.size)}) setelah dikompresi otomatis (${formatFileSize(pdfResult.compressedBytes)}) masih melebihi batas 680 KB per file.`
+              );
+            } else {
+              accepted.push({
+                localId: makeDraftLocalId(),
+                fileKind: 'pdf',
+                fileName: safeName,
+                fileMimeType: 'application/pdf',
+                originalSizeBytes: file.size,
+                compressedSizeBytes: pdfResult.compressedBytes,
+                fileDataUrl: pdfResult.dataUrl,
+                thumbnailDataUrl: '',
+                storageUrl: '',
+                wasCompressed: pdfResult.wasCompressed,
+              });
+            }
+          }
         }
       } catch (err) {
-        errors.push(err instanceof Error ? err.message : `Gagal membaca PDF "${safeName}".`);
+        errors.push(err instanceof Error ? err.message : `Gagal memproses PDF "${safeName}".`);
       }
     } else {
       errors.push(

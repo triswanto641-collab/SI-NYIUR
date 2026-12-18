@@ -688,7 +688,7 @@ service cloud.firestore {
           'schoolId', 'letterType', 'agendaNumber', 'letterNumber',
           'letterDate', 'archiveDate', 'senderOrRecipient', 'subject',
           'description', 'fileName', 'fileMimeType', 'fileSizeBytes',
-          'fileDataUrl', 'archivedByName',
+          'fileDataUrl', 'fileChunkCount', 'archivedByName',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -705,11 +705,29 @@ service cloud.firestore {
         && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 52428800
         && data.fileDataUrl is string && data.fileDataUrl.size() <= 940000
         && (data.fileDataUrl == '' || data.fileDataUrl.matches('^data:[a-zA-Z0-9.+/-]*(;[a-zA-Z0-9.=_+-]+)*;base64,[A-Za-z0-9+/=]+$'))
+        && (!('fileChunkCount' in data) || (data.fileChunkCount is int && data.fileChunkCount >= 0 && data.fileChunkCount <= 12))
         && data.archivedByName is string && data.archivedByName.size() >= 1 && data.archivedByName.size() <= 120
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolLetterChunk(data) {
+      return data.keys().hasAll([
+          'schoolId', 'letterId', 'chunkIndex', 'totalChunks', 'data', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolId', 'letterId', 'chunkIndex', 'totalChunks', 'data', 'createdBy', 'createdAt'
+        ])
+        && isValidSchoolId(data.schoolId)
+        && isValidId(data.letterId)
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 11
+        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 12
+        && data.chunkIndex < data.totalChunks
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 800000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidSchoolDocumentation(data) {
@@ -1941,6 +1959,32 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isValidId(letterId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
+    }
+
+    // 17b. School Letter Original File Chunks (Preserves Exact Original Files >665 KB up to 6 MB)
+    match /school_letter_chunks/{chunkId} {
+      allow get: if isValidId(chunkId) && isSignedIn() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow list: if isSignedIn() && isValidSchoolId(existing().schoolId);
+
+      allow create: if isValidId(chunkId)
+        && isAdmin()
+        && isValidSchoolLetterChunk(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && chunkId == incoming().letterId + '__' + string(incoming().chunkIndex);
+
+      allow update: if isValidId(chunkId)
+        && isAdmin()
+        && resource != null
+        && isValidSchoolLetterChunk(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().letterId == existing().letterId
+        && incoming().chunkIndex == existing().chunkIndex
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && chunkId == incoming().letterId + '__' + string(incoming().chunkIndex);
+
+      allow delete: if isValidId(chunkId) && isAdmin() && (resource == null || isValidSchoolId(existing().schoolId));
     }
 
     // 18. School Activity Documentation Archive Metadata

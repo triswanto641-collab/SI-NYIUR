@@ -1156,6 +1156,11 @@
           "type": "string",
           "maxLength": 940000
         },
+        "fileChunkCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
         "archivedByName": {
           "type": "string",
           "minLength": 1,
@@ -1201,6 +1206,58 @@
         "createdAt",
         "updatedBy",
         "updatedAt"
+      ]
+    },
+    "SchoolLetterChunk": {
+      "title": "SchoolLetterChunk",
+      "description": "Ordered base64 chunks storing exact original school letter attachments larger than a single Firestore document.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "pattern": "^sd_utama$",
+          "maxLength": 32
+        },
+        "letterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "totalChunks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800000
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolId",
+        "letterId",
+        "chunkIndex",
+        "totalChunks",
+        "data",
+        "createdBy",
+        "createdAt"
       ]
     },
     "SchoolDocumentation": {
@@ -3438,6 +3495,10 @@
     "/school_letters/{letterId}": {
       "schema": { "$ref": "#/entities/SchoolLetter" },
       "description": "Archived incoming, outgoing, and general letters stored inside the application."
+    },
+    "/school_letter_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SchoolLetterChunk" },
+      "description": "Ordered base64 chunks preserving exact original letter files (>665 KB up to 6 MB) for on-demand viewing and downloading."
     },
     "/school_documentations/{docId}": {
       "schema": { "$ref": "#/entities/SchoolDocumentation" },

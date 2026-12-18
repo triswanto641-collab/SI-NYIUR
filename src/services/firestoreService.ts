@@ -120,6 +120,7 @@ import {
   type SarprasRoom,
   type ScheduleDay,
   type SchoolDocumentation,
+  type SchoolLetter,
   type SchoolSettings,
   type SeniBranch,
   type StaffSpecialRole,
@@ -137,6 +138,11 @@ import type {
   LibraryBookImportRow,
 } from '../utils/excelLibraryParser';
 import type { SarprasImportRow } from '../utils/excelSarprasParser';
+import { decompressGzipDataUrlIfNeeded } from '../utils/fileCompression';
+import {
+  LETTER_CHUNK_MAX_CHARS,
+  MAX_LETTER_CHUNKS,
+} from '../utils/letterAttachmentPreview';
 
 function clampStr(value: string | undefined | null, max: number): string {
   return String(value ?? '').trim().slice(0, max);
@@ -2553,6 +2559,147 @@ function normalizeFileDataUrl(raw: string): string {
   return /^data:[a-zA-Z0-9.+/-]*(;[a-zA-Z0-9.=_+-]+)*;base64,[A-Za-z0-9+/=]+$/.test(trimmed) ? trimmed : '';
 }
 
+function normalizeChunkableDataUrl(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length > LETTER_CHUNK_MAX_CHARS * MAX_LETTER_CHUNKS) return '';
+  return /^data:[a-zA-Z0-9.+/-]*(;[a-zA-Z0-9.=_+-]+)*;base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+    ? trimmed
+    : '';
+}
+
+const letterOriginalDataUrlCache = new Map<string, string>();
+
+export function clearSchoolLetterOriginalCache(letterId?: string): void {
+  if (!letterId) {
+    letterOriginalDataUrlCache.clear();
+    return;
+  }
+  const prefix = `${letterId}_`;
+  for (const key of Array.from(letterOriginalDataUrlCache.keys())) {
+    if (key.startsWith(prefix)) {
+      letterOriginalDataUrlCache.delete(key);
+    }
+  }
+}
+
+function splitDataUrlIntoChunks(dataUrl: string): string[] {
+  const chunks: string[] = [];
+  for (let offset = 0; offset < dataUrl.length; offset += LETTER_CHUNK_MAX_CHARS) {
+    chunks.push(dataUrl.slice(offset, offset + LETTER_CHUNK_MAX_CHARS));
+  }
+  return chunks;
+}
+
+async function writeSchoolLetterChunks(params: {
+  letterId: string;
+  chunks: string[];
+  previousChunkCount: number;
+  uid: string;
+}): Promise<void> {
+  const { letterId, chunks, previousChunkCount, uid } = params;
+  const totalChunks = chunks.length;
+  for (let idx = 0; idx < totalChunks; idx++) {
+    const chunkId = `${letterId}__${idx}`;
+    const ref = doc(db, 'school_letter_chunks', chunkId);
+    const data = chunks[idx];
+    if (idx < previousChunkCount) {
+      try {
+        await resilientUpdateDoc(ref, {
+          totalChunks,
+          data,
+        });
+      } catch (err) {
+        if (isNotFoundFirestoreError(err)) {
+          await resilientSetDoc(ref, {
+            schoolId: SCHOOL_ID,
+            letterId,
+            chunkIndex: idx,
+            totalChunks,
+            data,
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      await resilientSetDoc(ref, {
+        schoolId: SCHOOL_ID,
+        letterId,
+        chunkIndex: idx,
+        totalChunks,
+        data,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }
+}
+
+async function deleteSchoolLetterChunksRange(
+  letterId: string,
+  fromIdx: number,
+  toExclusiveIdx: number
+): Promise<void> {
+  for (let idx = fromIdx; idx < toExclusiveIdx; idx++) {
+    const chunkId = `${letterId}__${idx}`;
+    try {
+      await resilientDeleteDoc(doc(db, 'school_letter_chunks', chunkId));
+    } catch {
+      // Ignore already-deleted or missing chunk cleanup errors
+    }
+  }
+}
+
+/**
+ * Loads the exact original attachment Data URL for a letter.
+ * Uses inline `fileDataUrl` immediately (0 reads), otherwise fetches ordered chunks
+ * from `school_letter_chunks` once and caches them in memory for the session.
+ */
+export async function loadSchoolLetterOriginalDataUrl(
+  letter: Pick<
+    SchoolLetter,
+    'id' | 'fileDataUrl' | 'fileMimeType' | 'fileChunkCount' | 'fileSizeBytes' | 'updatedAtMs'
+  >
+): Promise<string> {
+  if (letter.fileDataUrl) {
+    return decompressGzipDataUrlIfNeeded(letter.fileDataUrl, letter.fileMimeType);
+  }
+  const count = Math.max(0, Math.min(MAX_LETTER_CHUNKS, Math.floor(Number(letter.fileChunkCount) || 0)));
+  if (count <= 0) return '';
+
+  const cacheKey = `${letter.id}_${letter.fileSizeBytes || 0}_${count}_${letter.updatedAtMs || 0}`;
+  const cached = letterOriginalDataUrlCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const snaps = await Promise.all(
+      Array.from({ length: count }, (_, idx) =>
+        resilientGetDoc(doc(db, 'school_letter_chunks', `${letter.id}__${idx}`))
+      )
+    );
+    const parts: string[] = [];
+    for (let idx = 0; idx < snaps.length; idx++) {
+      const snap = snaps[idx];
+      if (!snap.exists()) {
+        throw new Error('Sebagian berkas lampiran tidak ditemukan di server. Silakan unggah ulang file surat.');
+      }
+      const chunkData = String(snap.data()?.data || '');
+      if (!chunkData) {
+        throw new Error('Isi berkas lampiran tidak lengkap di server. Silakan unggah ulang file surat.');
+      }
+      parts.push(chunkData);
+    }
+    const reassembled = decompressGzipDataUrlIfNeeded(parts.join(''), letter.fileMimeType);
+    letterOriginalDataUrlCache.set(cacheKey, reassembled);
+    return reassembled;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `school_letter_chunks/${letter.id}`);
+  }
+}
+
 export async function createSchoolLetterInFirestore(params: {
   letterType: LetterType;
   agendaNumber: string;
@@ -2566,9 +2713,11 @@ export async function createSchoolLetterInFirestore(params: {
   fileMimeType: string;
   fileSizeBytes: number;
   fileDataUrl: string;
+  chunkDataUrl?: string;
   archivedByName: string;
   uid: string;
 }): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const id = generateSafeId('srt');
   const path = `school_letters/${id}`;
   const safeLetterDate = /^\d{4}-\d{2}-\d{2}$/.test(params.letterDate)
@@ -2582,7 +2731,26 @@ export async function createSchoolLetterInFirestore(params: {
       ? Math.max(0, Math.min(52428800, Math.round(params.fileSizeBytes)))
       : 0;
 
+  let inlineDataUrl = normalizeFileDataUrl(params.fileDataUrl);
+  let fileChunkCount = 0;
+
   try {
+    const cleanChunkSource = params.chunkDataUrl ? normalizeChunkableDataUrl(params.chunkDataUrl) : '';
+    if (cleanChunkSource) {
+      const chunks = splitDataUrlIntoChunks(cleanChunkSource);
+      if (chunks.length > MAX_LETTER_CHUNKS) {
+        throw new Error('Ukuran berkas asli melebihi batas maksimal 6 MB.');
+      }
+      await writeSchoolLetterChunks({
+        letterId: id,
+        chunks,
+        previousChunkCount: 0,
+        uid: effectiveUid,
+      });
+      inlineDataUrl = '';
+      fileChunkCount = chunks.length;
+    }
+
     await resilientSetDoc(doc(db, 'school_letters', id), {
       schoolId: SCHOOL_ID,
       letterType: normalizeLetterType(params.letterType),
@@ -2596,15 +2764,19 @@ export async function createSchoolLetterInFirestore(params: {
       fileName: clampStr(params.fileName, 200),
       fileMimeType: clampStr(params.fileMimeType, 120),
       fileSizeBytes: safeSize,
-      fileDataUrl: normalizeFileDataUrl(params.fileDataUrl),
+      fileDataUrl: inlineDataUrl,
+      fileChunkCount,
       archivedByName: clampStr(params.archivedByName, 120) || 'Guru / Admin',
-      createdBy: params.uid,
+      createdBy: effectiveUid,
       createdAt: serverTimestamp(),
-      updatedBy: params.uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     });
     return id;
   } catch (error) {
+    if (fileChunkCount > 0) {
+      await deleteSchoolLetterChunksRange(id, 0, fileChunkCount);
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -2623,9 +2795,13 @@ export async function updateSchoolLetterInFirestore(params: {
   fileMimeType: string;
   fileSizeBytes: number;
   fileDataUrl: string;
+  fileChunkCount?: number;
+  previousChunkCount?: number;
+  chunkDataUrl?: string;
   archivedByName: string;
   uid: string;
 }): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid || params.uid;
   const path = `school_letters/${params.letterId}`;
   const safeLetterDate = /^\d{4}-\d{2}-\d{2}$/.test(params.letterDate)
     ? params.letterDate
@@ -2637,8 +2813,31 @@ export async function updateSchoolLetterInFirestore(params: {
     typeof params.fileSizeBytes === 'number' && Number.isFinite(params.fileSizeBytes)
       ? Math.max(0, Math.min(52428800, Math.round(params.fileSizeBytes)))
       : 0;
+  const prevChunks = Math.max(0, Math.min(MAX_LETTER_CHUNKS, Math.floor(Number(params.previousChunkCount) || 0)));
+
+  let inlineDataUrl = normalizeFileDataUrl(params.fileDataUrl);
+  let nextChunkCount = Math.max(0, Math.min(MAX_LETTER_CHUNKS, Math.floor(Number(params.fileChunkCount) || 0)));
 
   try {
+    if (params.chunkDataUrl) {
+      const cleanChunkSource = normalizeChunkableDataUrl(params.chunkDataUrl);
+      if (!cleanChunkSource) {
+        throw new Error('Format atau ukuran berkas asli tidak valid (maksimal 6 MB).');
+      }
+      const chunks = splitDataUrlIntoChunks(cleanChunkSource);
+      if (chunks.length > MAX_LETTER_CHUNKS) {
+        throw new Error('Ukuran berkas asli melebihi batas maksimal 6 MB.');
+      }
+      await writeSchoolLetterChunks({
+        letterId: params.letterId,
+        chunks,
+        previousChunkCount: prevChunks,
+        uid: effectiveUid,
+      });
+      inlineDataUrl = '';
+      nextChunkCount = chunks.length;
+    }
+
     await resilientUpdateDoc(doc(db, 'school_letters', params.letterId), {
       letterType: normalizeLetterType(params.letterType),
       agendaNumber: clampStr(params.agendaNumber, 40) || '001',
@@ -2651,20 +2850,34 @@ export async function updateSchoolLetterInFirestore(params: {
       fileName: clampStr(params.fileName, 200),
       fileMimeType: clampStr(params.fileMimeType, 120),
       fileSizeBytes: safeSize,
-      fileDataUrl: normalizeFileDataUrl(params.fileDataUrl),
+      fileDataUrl: inlineDataUrl,
+      fileChunkCount: nextChunkCount,
       archivedByName: clampStr(params.archivedByName, 120) || 'Guru / Admin',
-      updatedBy: params.uid,
+      updatedBy: effectiveUid,
       updatedAt: serverTimestamp(),
     });
+
+    if (prevChunks > nextChunkCount) {
+      await deleteSchoolLetterChunksRange(params.letterId, nextChunkCount, prevChunks);
+    }
+    clearSchoolLetterOriginalCache(params.letterId);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function deleteSchoolLetterInFirestore(letterId: string): Promise<void> {
+export async function deleteSchoolLetterInFirestore(
+  letterId: string,
+  fileChunkCount = 0
+): Promise<void> {
   const path = `school_letters/${letterId}`;
   try {
     await resilientDeleteDoc(doc(db, 'school_letters', letterId));
+    const safeCount = Math.max(0, Math.min(MAX_LETTER_CHUNKS, Math.floor(Number(fileChunkCount) || 0)));
+    if (safeCount > 0) {
+      await deleteSchoolLetterChunksRange(letterId, 0, safeCount);
+    }
+    clearSchoolLetterOriginalCache(letterId);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
