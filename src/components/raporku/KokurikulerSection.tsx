@@ -40,10 +40,7 @@ import {
   type StatusDimensi,
   type Student,
 } from '../../types';
-import {
-  callKokurikulerBatchNarrativeApi,
-  callKokurikulerNarrativeApi,
-} from '../../utils/modulApi';
+import { callKokurikulerBatchNarrativeApi } from '../../utils/modulApi';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
@@ -211,9 +208,6 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     Record<string, StudentKokurikulerDraft>
   >({});
   const [generatingBatchAi, setGeneratingBatchAi] = useState(false);
-  const [generatingSingleStudentId, setGeneratingSingleStudentId] = useState<string | null>(
-    null
-  );
   const [savingBatch, setSavingBatch] = useState(false);
 
   const hydratedContextRef = useRef<string>('');
@@ -221,20 +215,16 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
   const classConfigDirtyRef = useRef<boolean>(false);
   const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
   const aiAbortRef = useRef<AbortController | null>(null);
-  const singleAiAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       aiAbortRef.current?.abort();
-      singleAiAbortRef.current?.abort();
     };
   }, []);
 
   useEffect(() => {
     aiAbortRef.current?.abort();
-    singleAiAbortRef.current?.abort();
     setGeneratingBatchAi(false);
-    setGeneratingSingleStudentId(null);
   }, [academicYear, semester, activeClass]);
 
   const [confirmState, setConfirmState] = useState<{
@@ -736,8 +726,6 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
     }
 
     aiAbortRef.current?.abort();
-    singleAiAbortRef.current?.abort();
-    setGeneratingSingleStudentId(null);
     const controller = new AbortController();
     aiAbortRef.current = controller;
 
@@ -833,87 +821,6 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
         aiAbortRef.current = null;
       }
       setGeneratingBatchAi(false);
-    }
-  };
-
-  const handleGenerateSingleRowAi = async (stu: Student) => {
-    if (generatingBatchAi || generatingSingleStudentId !== null) return;
-
-    if (selectedClassActivities.length === 0) {
-      showToast('Tambahkan minimal satu Kegiatan Kokurikuler Aktif untuk kelas ini.', 'error');
-      return;
-    }
-    const d = draftsByStudent[stu.id];
-    const summary = summarizeStudentAssessments(d, selectedClassActivities);
-    if (!summary.hasAnyDimensions) {
-      showToast(`Klik minimal 1 dimensi untuk ${stu.name} terlebih dahulu.`, 'info');
-      return;
-    }
-
-    singleAiAbortRef.current?.abort();
-    const controller = new AbortController();
-    singleAiAbortRef.current = controller;
-
-    setGeneratingSingleStudentId(stu.id);
-    try {
-      const result = await callKokurikulerNarrativeApi(
-        {
-          studentName: stu.name,
-          className: activeClass,
-          semester,
-          academicYear,
-          activityName: selectedClassActivities.map((a) => a.activityName).join(', '),
-          activities: summary.activityAssessments.map((a) => ({
-            activityName: a.activityName,
-            strengthenedDimensions: a.strengthenedDimensions,
-            needsStrengtheningDimensions: a.needsStrengtheningDimensions,
-          })),
-          strengthenedDimensions: summary.strengthenedDimensions,
-          needsStrengtheningDimensions: summary.needsStrengtheningDimensions,
-        },
-        controller.signal
-      );
-
-      if (controller.signal.aborted) return;
-
-      dirtyStudentIdsRef.current.add(stu.id);
-      setDraftsByStudent((prev) => {
-        const cur = prev[stu.id] || makeEmptyStudentDraft();
-        return {
-          ...prev,
-          [stu.id]: {
-            ...cur,
-            narrative: result.narrative,
-          },
-        };
-      });
-      showToast(`Narasi terpadu AI untuk ${stu.name} diperbarui.`, 'success');
-    } catch (err) {
-      if (
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        controller.signal.aborted
-      ) {
-        return;
-      }
-      dirtyStudentIdsRef.current.add(stu.id);
-      const fallbackText = buildFallbackNarrative(stu, summary);
-      setDraftsByStudent((prev) => {
-        const cur = prev[stu.id] || makeEmptyStudentDraft();
-        return {
-          ...prev,
-          [stu.id]: {
-            ...cur,
-            narrative: fallbackText,
-          },
-        };
-      });
-      const reason = formatAppErrorMessage(err, 'Layanan Gemini AI sedang padat.');
-      showToast(`${reason} Narasi ${stu.name} disusun via template terpadu.`, 'info');
-    } finally {
-      if (singleAiAbortRef.current === controller) {
-        singleAiAbortRef.current = null;
-        setGeneratingSingleStudentId(null);
-      }
     }
   };
 
@@ -1723,7 +1630,6 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                         selectedClassActivities
                       );
                       const saved = savedRecordByStudentId[stu.id];
-                      const isSingleGenerating = generatingSingleStudentId === stu.id;
 
                       return (
                         <tr key={stu.id} className="align-top hover:bg-slate-50/60">
@@ -1796,39 +1702,16 @@ export const KokurikulerSection: React.FC<KokurikulerSectionProps> = ({
                             </div>
                           </td>
                           <td className="px-3 py-2.5">
-                            <div className="space-y-1.5">
-                              <textarea
-                                rows={3}
-                                maxLength={2500}
-                                value={draft.narrative}
-                                onChange={(e) =>
-                                  handleNarrativeChange(stu.id, e.target.value)
-                                }
-                                placeholder="Klik 'Generate Semua Narasi dengan AI' atau tulis manual satu paragraf terpadu di sini..."
-                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
-                              />
-                              <div className="flex justify-end">
-                                <button
-                                  type="button"
-                                  disabled={
-                                    generatingSingleStudentId !== null ||
-                                    generatingBatchAi ||
-                                    selectedClassActivities.length === 0
-                                  }
-                                  onClick={() => handleGenerateSingleRowAi(stu)}
-                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
-                                >
-                                  {isSingleGenerating ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <Sparkles className="h-3 w-3" />
-                                  )}
-                                  <span>
-                                    {isSingleGenerating ? 'Menyusun...' : 'Buat AI Baris Ini'}
-                                  </span>
-                                </button>
-                              </div>
-                            </div>
+                            <textarea
+                              rows={3}
+                              maxLength={2500}
+                              value={draft.narrative}
+                              onChange={(e) =>
+                                handleNarrativeChange(stu.id, e.target.value)
+                              }
+                              placeholder="Klik 'Generate Semua Narasi dengan AI' atau tulis manual satu paragraf terpadu di sini..."
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
+                            />
                           </td>
                         </tr>
                       );

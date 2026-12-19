@@ -267,6 +267,83 @@ async function loadFadedWatermarkDataUrl(src: string, alpha = 0.09): Promise<str
   }
 }
 
+// Center-crop any image data URL to exact 3:4 portrait pas-foto ratio
+async function cropImageDataUrlTo3x4(
+  src: string,
+  targetWidth = 360,
+  targetHeight = 480,
+  maxDataUrlLength = 120_000
+): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Berkas foto tidak valid atau rusak.'));
+    el.src = src;
+  });
+
+  const srcW = img.naturalWidth || img.width || 1;
+  const srcH = img.naturalHeight || img.height || 1;
+  const targetRatio = 3 / 4; // 0.75 exact portrait
+  const srcRatio = srcW / srcH;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+
+  if (srcRatio > targetRatio) {
+    // Wider than 3:4: crop left/right symmetrically
+    sw = srcH * targetRatio;
+    sx = (srcW - sw) / 2;
+  } else if (srcRatio < targetRatio) {
+    // Taller than 3:4: bias slightly upward so head/face stays framed
+    sh = srcW / targetRatio;
+    sy = Math.max(0, (srcH - sh) * 0.15);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Kanvas gambar tidak tersedia di browser ini.');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+  for (const quality of [0.88, 0.78, 0.66, 0.54]) {
+    const out = canvas.toDataURL('image/jpeg', quality);
+    if (out.length <= maxDataUrlLength) return out;
+  }
+
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = 240;
+  smallCanvas.height = 320;
+  const sctx = smallCanvas.getContext('2d');
+  if (!sctx) return canvas.toDataURL('image/jpeg', 0.5);
+  sctx.fillStyle = '#ffffff';
+  sctx.fillRect(0, 0, 240, 320);
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = 'high';
+  sctx.drawImage(canvas, 0, 0, 240, 320);
+  return smallCanvas.toDataURL('image/jpeg', 0.62);
+}
+
+async function cropAndCompressPasFoto3x4(file: File): Promise<string> {
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Gagal membaca berkas foto.'));
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca berkas foto.'));
+    reader.readAsDataURL(file);
+  });
+  return cropImageDataUrlTo3x4(rawDataUrl, 360, 480, 120_000);
+}
+
 interface CardRenderProps {
   student: KartuNisnStudent;
   logoSrc: string;
@@ -283,15 +360,15 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
   const barcodeSeed = (student.nisn || '').replace(/\s+/g, '') || student.id;
 
   return (
-    <div className="kartu-nisn-card relative flex h-[53.98mm] w-[85.6mm] shrink-0 flex-col overflow-hidden rounded-[2.6mm] border border-emerald-900/25 bg-white text-slate-900 shadow-sm">
+    <div className="kartu-nisn-card relative flex h-[53.98mm] w-[85.6mm] shrink-0 flex-col overflow-hidden rounded-[2.6mm] border border-red-950/30 bg-white text-slate-900 shadow-sm">
       {/* Decorative subtle right geometric tint & Tut Wuri Handayani watermark */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-[8mm] top-[15mm] h-[34mm] w-[34mm] rounded-full bg-emerald-50/90"
+        className="pointer-events-none absolute -right-[8mm] top-[15mm] h-[34mm] w-[34mm] rounded-full bg-red-50/90"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-[10mm] -left-[8mm] h-[24mm] w-[24mm] rounded-full bg-amber-100/50"
+        className="pointer-events-none absolute -bottom-[10mm] -left-[8mm] h-[24mm] w-[24mm] rounded-full bg-amber-100/55"
       />
       <img
         src={TUT_WURI_LOGO_URL}
@@ -300,9 +377,9 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
         className="pointer-events-none absolute right-[5mm] top-[14.5mm] z-0 h-[27mm] w-[27mm] object-contain opacity-[0.09] select-none"
       />
 
-      {/* Emerald Header Band */}
-      <div className="relative z-10 flex h-[12.2mm] items-center gap-[2.2mm] bg-[linear-gradient(120deg,#064e3b_0%,#047857_62%,#059669_100%)] px-[3mm] text-white">
-        <div className="flex h-[8.4mm] w-[8.4mm] shrink-0 items-center justify-center rounded-full border border-amber-300/80 bg-white p-[0.6mm]">
+      {/* Maroon / Merah Bata Header Band */}
+      <div className="relative z-10 flex h-[12.2mm] items-center gap-[2.2mm] bg-[linear-gradient(120deg,#6b0f1a_0%,#8b1e24_55%,#b4232c_100%)] px-[3mm] text-white">
+        <div className="flex h-[8.4mm] w-[8.4mm] shrink-0 items-center justify-center rounded-full border border-amber-300/90 bg-white p-[0.6mm]">
           <img
             src={logoSrc}
             alt="Logo Sekolah"
@@ -319,25 +396,25 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
         </div>
       </div>
 
-      {/* Yellow Accent Stripe */}
-      <div className="relative z-10 h-[1mm] w-full bg-[linear-gradient(90deg,#facc15_0%,#f59e0b_65%,#fbbf24_100%)]" />
+      {/* Gold Accent Stripe */}
+      <div className="relative z-10 h-[1mm] w-full bg-[linear-gradient(90deg,#facc15_0%,#eab308_55%,#f59e0b_100%)]" />
 
       {/* Student Identity Body */}
-      <div className="relative z-10 flex flex-1 items-center gap-[2.8mm] px-[3mm] pt-[1.8mm] pb-[0.8mm]">
-        {/* Photo / Initials Frame */}
-        <div className="flex h-[22mm] w-[16.8mm] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[1.8mm] border-[0.4mm] border-emerald-700/45 bg-[linear-gradient(160deg,#ecfdf5_0%,#d1fae5_100%)]">
+      <div className="relative z-10 flex flex-1 items-center gap-[2.5mm] px-[3mm] pt-[1.8mm] pb-[0.8mm]">
+        {/* Photo / Initials Frame — exact 3:4 portrait ratio (16.5mm x 22mm) */}
+        <div className="flex h-[22mm] w-[16.5mm] aspect-[3/4] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[1.8mm] border-[0.45mm] border-[#8b1e24]/55 bg-[linear-gradient(160deg,#fef2f2_0%,#fee2e2_100%)]">
           {photoSrc ? (
             <img
               src={photoSrc}
               alt={`Foto ${student.nama}`}
-              className="h-full w-full object-cover object-top"
+              className="h-full w-full object-cover object-[center_18%]"
             />
           ) : (
             <>
-              <span className="text-[11pt] font-extrabold tracking-tight text-emerald-900">
+              <span className="text-[11pt] font-extrabold tracking-tight text-[#7f1d1d]">
                 {getStudentInitials(student.nama)}
               </span>
-              <span className="mt-[0.8mm] rounded-full bg-emerald-800/15 px-[1.4mm] py-[0.2mm] text-[4.4pt] font-bold uppercase tracking-wider text-emerald-800">
+              <span className="mt-[0.8mm] rounded-full bg-[#7f1d1d]/12 px-[1.4mm] py-[0.2mm] text-[4.4pt] font-bold uppercase tracking-wider text-[#7f1d1d]">
                 Siswa
               </span>
             </>
@@ -345,9 +422,9 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
         </div>
 
         {/* Biodata */}
-        <div className="min-w-0 flex-1 space-y-[0.8mm] text-[6pt] leading-[1.22]">
+        <div className="min-w-0 flex-1 space-y-[0.8mm] text-[5.7pt] leading-[1.24]">
           <div>
-            <span className="block text-[4.6pt] font-bold uppercase tracking-wider text-emerald-800/85">
+            <span className="block text-[4.6pt] font-bold uppercase tracking-wider text-[#8b1e24]">
               Nama Lengkap
             </span>
             <p className="line-clamp-2 text-[7.3pt] font-extrabold uppercase leading-[1.15] text-slate-950">
@@ -355,28 +432,28 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
             </p>
           </div>
 
-          <div className="grid grid-cols-[11.2mm_2mm_1fr] items-baseline gap-y-[0.55mm] pt-[0.3mm]">
-            <span className="font-semibold text-slate-500">NISN</span>
+          <div className="grid grid-cols-[16mm_2mm_1fr] items-baseline gap-y-[0.55mm] pt-[0.3mm]">
+            <span className="whitespace-nowrap font-semibold text-slate-600">NISN</span>
             <span className="text-center font-semibold text-slate-500">:</span>
-            <span className="truncate font-mono text-[6.3pt] font-extrabold text-emerald-900 tabular-nums">
+            <span className="truncate font-mono text-[6.3pt] font-extrabold text-[#7f1d1d] tabular-nums">
               {displayNisn}
             </span>
 
-            <span className="font-semibold text-slate-500">TTL</span>
+            <span className="whitespace-nowrap font-semibold text-slate-600">TTL</span>
             <span className="text-center font-semibold text-slate-500">:</span>
-            <span className="truncate font-semibold text-slate-800">
+            <span className="truncate font-semibold text-slate-900">
               {student.ttl || '-'}
             </span>
 
-            <span className="font-semibold text-slate-500">Gender</span>
+            <span className="whitespace-nowrap font-semibold text-slate-600">Jenis Kelamin</span>
             <span className="text-center font-semibold text-slate-500">:</span>
-            <span className="truncate font-semibold text-slate-800">
+            <span className="truncate font-semibold text-slate-900">
               {student.jenisKelamin || '-'}
             </span>
 
-            <span className="font-semibold text-slate-500">Kelas</span>
+            <span className="whitespace-nowrap font-semibold text-slate-600">Kelas</span>
             <span className="text-center font-semibold text-slate-500">:</span>
-            <span className="truncate font-semibold text-slate-800">
+            <span className="truncate font-semibold text-slate-900">
               {student.kelas || '-'}
             </span>
           </div>
@@ -384,7 +461,7 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
       </div>
 
       {/* Deterministic Barcode Strip */}
-      <div className="relative z-10 mt-auto border-t border-emerald-900/10 bg-white/95 px-[3mm] pt-[0.8mm] pb-[1.6mm]">
+      <div className="relative z-10 mt-auto border-t border-red-900/15 bg-white/95 px-[3mm] pt-[0.8mm] pb-[1.6mm]">
         <div className="flex flex-col items-center">
           <NisnBarcodeSvg nisn={barcodeSeed} className="h-[6.8mm] w-full max-w-[66mm]" />
           <span className="mt-[0.3mm] font-mono text-[5.4pt] font-bold tracking-[0.22em] text-slate-700 tabular-nums">
@@ -393,8 +470,8 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
         </div>
       </div>
 
-      {/* Bottom Thin Emerald Trim */}
-      <div className="relative z-10 h-[1.1mm] w-full bg-emerald-800" />
+      {/* Bottom Thin Maroon Trim */}
+      <div className="relative z-10 h-[1.1mm] w-full bg-[#7f1d1d]" />
     </div>
   );
 };
@@ -409,11 +486,11 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
   printDateLabel,
 }) => {
   return (
-    <div className="kartu-nisn-card relative flex h-[53.98mm] w-[85.6mm] shrink-0 flex-col overflow-hidden rounded-[2.6mm] border border-emerald-900/25 bg-white text-slate-900 shadow-sm">
+    <div className="kartu-nisn-card relative flex h-[53.98mm] w-[85.6mm] shrink-0 flex-col overflow-hidden rounded-[2.6mm] border border-red-950/30 bg-white text-slate-900 shadow-sm">
       {/* Subtle Background Emblem & Tut Wuri Handayani Watermark */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-[7mm] -left-[7mm] h-[28mm] w-[28mm] rounded-full bg-emerald-50/90"
+        className="pointer-events-none absolute -bottom-[7mm] -left-[7mm] h-[28mm] w-[28mm] rounded-full bg-red-50/90"
       />
       <img
         src={TUT_WURI_LOGO_URL}
@@ -422,29 +499,29 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
         className="pointer-events-none absolute left-1/2 top-[29mm] z-0 h-[31mm] w-[31mm] -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.08] select-none"
       />
 
-      {/* Compact Emerald Top Header */}
-      <div className="relative z-10 flex h-[8.8mm] items-center justify-between gap-[2mm] bg-[linear-gradient(120deg,#064e3b_0%,#047857_65%,#059669_100%)] px-[3mm] text-white">
+      {/* Compact Maroon / Merah Bata Top Header */}
+      <div className="relative z-10 flex h-[8.8mm] items-center justify-between gap-[2mm] bg-[linear-gradient(120deg,#6b0f1a_0%,#8b1e24_60%,#b4232c_100%)] px-[3mm] text-white">
         <div className="flex min-w-0 items-center gap-[1.8mm]">
-          <div className="flex h-[5.8mm] w-[5.8mm] shrink-0 items-center justify-center rounded-full bg-white p-[0.4mm]">
+          <div className="flex h-[5.8mm] w-[5.8mm] shrink-0 items-center justify-center rounded-full border border-amber-300/70 bg-white p-[0.4mm]">
             <img src={logoSrc} alt="Logo Sekolah" className="h-full w-full object-contain" />
           </div>
           <p className="truncate text-[6.3pt] font-extrabold uppercase tracking-wide">
             {SCHOOL_DISPLAY_NAME}
           </p>
         </div>
-        <span className="shrink-0 rounded bg-amber-400 px-[1.5mm] py-[0.4mm] text-[4.8pt] font-extrabold uppercase tracking-wider text-emerald-950">
+        <span className="shrink-0 rounded bg-amber-400 px-[1.5mm] py-[0.4mm] text-[4.8pt] font-extrabold uppercase tracking-wider text-[#6b0f1a]">
           Kartu NISN
         </span>
       </div>
 
-      {/* Yellow Accent Stripe */}
-      <div className="relative z-10 h-[0.9mm] w-full bg-[linear-gradient(90deg,#facc15_0%,#f59e0b_65%,#fbbf24_100%)]" />
+      {/* Gold Accent Stripe */}
+      <div className="relative z-10 h-[0.9mm] w-full bg-[linear-gradient(90deg,#facc15_0%,#eab308_55%,#f59e0b_100%)]" />
 
       {/* Address & Rules */}
       <div className="relative z-10 flex flex-1 flex-col justify-between px-[3.2mm] pt-[1.8mm] pb-[1.5mm]">
         <div className="space-y-[1.4mm]">
-          <div className="rounded-[1.4mm] border border-emerald-200 bg-emerald-50/75 px-[2.2mm] py-[1.2mm]">
-            <p className="text-[4.8pt] font-bold uppercase tracking-wider text-emerald-800">
+          <div className="rounded-[1.4mm] border border-red-200 bg-red-50/75 px-[2.2mm] py-[1.2mm]">
+            <p className="text-[4.8pt] font-bold uppercase tracking-wider text-[#8b1e24]">
               Alamat Sekolah
             </p>
             <p className="mt-[0.2mm] text-[5.7pt] font-bold leading-[1.25] text-slate-900">
@@ -453,7 +530,7 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
           </div>
 
           <div className="px-[0.4mm]">
-            <p className="text-[4.9pt] font-bold uppercase tracking-wider text-emerald-900">
+            <p className="text-[4.9pt] font-bold uppercase tracking-wider text-[#7f1d1d]">
               Ketentuan Penggunaan
             </p>
             <ol className="mt-[0.4mm] list-decimal space-y-[0.35mm] pl-[2.8mm] text-[5.2pt] leading-[1.28] text-slate-700">
@@ -470,7 +547,7 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
             <p className="text-[4.7pt] font-semibold uppercase tracking-wide text-slate-500">
               NISN Siswa
             </p>
-            <p className="font-mono text-[7.4pt] font-extrabold leading-tight tracking-wide text-emerald-900 tabular-nums">
+            <p className="font-mono text-[7.4pt] font-extrabold leading-tight tracking-wide text-[#7f1d1d] tabular-nums">
               {student.nisn || '-'}
             </p>
             <p className="text-[4.5pt] text-slate-500">
@@ -511,7 +588,7 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
       </div>
 
       {/* Bottom Accent Trim */}
-      <div className="relative z-10 h-[1.1mm] w-full bg-emerald-800" />
+      <div className="relative z-10 h-[1.1mm] w-full bg-[#7f1d1d]" />
     </div>
   );
 };
@@ -533,23 +610,23 @@ function drawPdfCardFront(params: {
 
   // Card white background & border
   doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(6, 78, 59);
+  doc.setDrawColor(107, 15, 26);
   doc.setLineWidth(0.25);
   doc.roundedRect(x, y, W, H, 2.4, 2.4, 'FD');
 
   // Subtle decorative tint circle & Tut Wuri Handayani watermark
-  doc.setFillColor(236, 253, 245);
+  doc.setFillColor(254, 242, 242);
   doc.circle(x + W - 12, y + 26, 11, 'F');
   if (watermarkDataUrl) {
     drawImageDataUrlInPdf(doc, watermarkDataUrl, x + W - 32, y + 14.5, 27, 27);
   }
 
-  // Emerald header
-  doc.setFillColor(4, 120, 87);
+  // Maroon / Merah Bata header
+  doc.setFillColor(139, 30, 36);
   doc.roundedRect(x, y, W, 12.2, 2.4, 2.4, 'F');
   doc.rect(x, y + 9.2, W, 3, 'F');
 
-  // Yellow stripe
+  // Gold stripe
   doc.setFillColor(250, 204, 21);
   doc.rect(x, y + 12.2, W, 1.0, 'F');
 
@@ -571,34 +648,34 @@ function drawPdfCardFront(params: {
   doc.setFontSize(5.0);
   doc.text('KARTU IDENTITAS PESERTA DIDIK • NISN', x + 13.4, y + 8.6);
 
-  // Photo / initials frame
+  // Photo / initials frame — exact 3:4 portrait ratio (16.5mm x 22.0mm)
   const px = x + 3.0;
   const py = y + 15.2;
-  const pw = 16.8;
+  const pw = 16.5;
   const ph = 22.0;
-  doc.setFillColor(236, 253, 245);
-  doc.setDrawColor(4, 120, 87);
-  doc.setLineWidth(0.3);
+  doc.setFillColor(254, 242, 242);
+  doc.setDrawColor(139, 30, 36);
+  doc.setLineWidth(0.32);
   doc.roundedRect(px, py, pw, ph, 1.6, 1.6, 'FD');
 
   if (photoDataUrl) {
     drawImageDataUrlInPdf(doc, photoDataUrl, px + 0.3, py + 0.3, pw - 0.6, ph - 0.6);
   } else {
-    doc.setTextColor(6, 78, 59);
+    doc.setTextColor(127, 29, 29);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.text(getStudentInitials(student.nama), px + pw / 2, py + ph / 2 + 1, {
       align: 'center',
     });
     doc.setFontSize(4.4);
-    doc.setTextColor(5, 150, 105);
+    doc.setTextColor(153, 27, 27);
     doc.text('SISWA', px + pw / 2, py + ph / 2 + 5.2, { align: 'center' });
   }
 
   // Student biodata
-  const tx = px + pw + 2.8;
+  const tx = px + pw + 2.5;
   const maxTextW = W - (tx - x) - 2.8;
-  doc.setTextColor(6, 95, 70);
+  doc.setTextColor(139, 30, 36);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(4.5);
   doc.text('NAMA LENGKAP', tx, y + 17.0);
@@ -613,28 +690,28 @@ function drawPdfCardFront(params: {
   const rows: Array<[string, string, boolean]> = [
     ['NISN', displayNisn, true],
     ['TTL', student.ttl || '-', false],
-    ['Gender', student.jenisKelamin || '-', false],
+    ['Jenis Kelamin', student.jenisKelamin || '-', false],
     ['Kelas', student.kelas || '-', false],
   ];
 
   rows.forEach(([label, val, highlight], idx) => {
     const ry = metaStartY + idx * 3.1;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.5);
-    doc.setTextColor(100, 116, 139);
+    doc.setFontSize(5.4);
+    doc.setTextColor(71, 85, 105);
     doc.text(label, tx, ry);
-    doc.text(':', tx + 11.4, ry, { align: 'center' });
+    doc.text(':', tx + 16.0, ry, { align: 'center' });
 
     doc.setFont(highlight ? 'courier' : 'helvetica', 'bold');
-    doc.setFontSize(highlight ? 6.0 : 5.5);
-    if (highlight) doc.setTextColor(6, 78, 59);
-    else doc.setTextColor(30, 41, 59);
-    const clipped = doc.splitTextToSize(val, maxTextW - 13.0)[0] || val;
-    doc.text(clipped, tx + 12.8, ry);
+    doc.setFontSize(highlight ? 6.0 : 5.4);
+    if (highlight) doc.setTextColor(127, 29, 29);
+    else doc.setTextColor(15, 23, 42);
+    const clipped = doc.splitTextToSize(val, maxTextW - 17.8)[0] || val;
+    doc.text(clipped, tx + 17.4, ry);
   });
 
   // Separator line above barcode
-  doc.setDrawColor(209, 250, 229);
+  doc.setDrawColor(254, 202, 202);
   doc.setLineWidth(0.2);
   doc.line(x + 3, y + 40.2, x + W - 3, y + 40.2);
 
@@ -660,8 +737,8 @@ function drawPdfCardFront(params: {
     align: 'center',
   });
 
-  // Bottom emerald trim
-  doc.setFillColor(6, 95, 70);
+  // Bottom maroon trim
+  doc.setFillColor(127, 29, 29);
   doc.rect(x, y + H - 1.1, W, 1.1, 'F');
 }
 
@@ -696,7 +773,7 @@ function drawPdfCardBack(params: {
 
   // Card background
   doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(6, 78, 59);
+  doc.setDrawColor(107, 15, 26);
   doc.setLineWidth(0.25);
   doc.roundedRect(x, y, W, H, 2.4, 2.4, 'FD');
 
@@ -706,11 +783,11 @@ function drawPdfCardBack(params: {
   }
 
   // Header
-  doc.setFillColor(4, 120, 87);
+  doc.setFillColor(139, 30, 36);
   doc.roundedRect(x, y, W, 8.8, 2.4, 2.4, 'F');
   doc.rect(x, y + 5.8, W, 3, 'F');
 
-  // Yellow stripe
+  // Gold stripe
   doc.setFillColor(250, 204, 21);
   doc.rect(x, y + 8.8, W, 0.9, 'F');
 
@@ -729,17 +806,17 @@ function drawPdfCardBack(params: {
   // Badge KARTU NISN
   doc.setFillColor(250, 204, 21);
   doc.roundedRect(x + W - 18.2, y + 2.3, 15.2, 4.2, 1.0, 1.0, 'F');
-  doc.setTextColor(6, 78, 59);
+  doc.setTextColor(107, 15, 26);
   doc.setFontSize(4.7);
   doc.text('KARTU NISN', x + W - 10.6, y + 5.1, { align: 'center' });
 
   // Address box
-  doc.setFillColor(236, 253, 245);
-  doc.setDrawColor(167, 243, 208);
+  doc.setFillColor(254, 242, 242);
+  doc.setDrawColor(254, 202, 202);
   doc.setLineWidth(0.2);
   doc.roundedRect(x + 3.2, y + 11.4, W - 6.4, 8.8, 1.2, 1.2, 'FD');
 
-  doc.setTextColor(6, 95, 70);
+  doc.setTextColor(139, 30, 36);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(4.6);
   doc.text('ALAMAT SEKOLAH', x + 5.2, y + 14.3);
@@ -751,7 +828,7 @@ function drawPdfCardBack(params: {
   doc.text(addrLines, x + 5.2, y + 17.2);
 
   // Rules
-  doc.setTextColor(6, 78, 59);
+  doc.setTextColor(127, 29, 29);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(4.8);
   doc.text('KETENTUAN PENGGUNAAN', x + 3.6, y + 23.2);
@@ -768,7 +845,7 @@ function drawPdfCardBack(params: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(4.5);
   doc.text('NISN SISWA', x + 3.6, y + 42.8);
-  doc.setTextColor(6, 78, 59);
+  doc.setTextColor(127, 29, 29);
   doc.setFont('courier', 'bold');
   doc.setFontSize(7.4);
   doc.text(student.nisn || '-', x + 3.6, y + 46.1);
@@ -809,8 +886,8 @@ function drawPdfCardBack(params: {
     align: 'center',
   });
 
-  // Bottom emerald trim
-  doc.setFillColor(6, 95, 70);
+  // Bottom maroon trim
+  doc.setFillColor(127, 29, 29);
   doc.rect(x, y + H - 1.1, W, 1.1, 'F');
 }
 
@@ -1076,18 +1153,13 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       return;
     }
     try {
-      const { dataUrl } = await compressSchoolMediaImage(file, {
-        maxWidth: 260,
-        maxHeight: 340,
-        maxDataUrlLength: 90_000,
-        preserveTransparency: false,
-      });
+      const dataUrl = await cropAndCompressPasFoto3x4(file);
       setStudentPhotos((prev) => {
         const next = { ...prev, [uploadingPhotoForId]: dataUrl };
         safeWriteLocal(STORAGE_KEY_PHOTOS, JSON.stringify(next));
         return next;
       });
-      showToast('Foto siswa berhasil dipasang pada kartu.', 'success');
+      showToast('Pas foto siswa (rasio 3:4) berhasil dipasang pada kartu.', 'success');
     } catch {
       showToast('Gagal memproses foto siswa.', 'error');
     } finally {
@@ -1106,6 +1178,21 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
         loadSchoolLogoDataUrl(settings),
         loadFadedWatermarkDataUrl(TUT_WURI_LOGO_URL, 0.09),
       ]);
+
+      // Normalize every photo to exact 3:4 pas-foto ratio so PDF frames have zero stretching/letterboxing
+      const croppedPhotoMap: Record<string, string> = {};
+      await Promise.all(
+        cardsToDisplay.map(async (stu) => {
+          const raw = studentPhotos[stu.id];
+          if (!raw) return;
+          try {
+            croppedPhotoMap[stu.id] = await cropImageDataUrlTo3x4(raw, 360, 480, 120_000);
+          } catch {
+            croppedPhotoMap[stu.id] = raw;
+          }
+        })
+      );
+
       const doc = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
@@ -1131,7 +1218,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       };
 
       const drawPageHeader = (subtitle: string) => {
-        doc.setTextColor(6, 78, 59);
+        doc.setTextColor(127, 29, 29);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9.5);
         doc.text(`${SCHOOL_DISPLAY_NAME} — KARTU NISN (CR80: 85,6 × 53,98 mm)`, pageW / 2, 10, {
@@ -1153,7 +1240,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
-        doc.setTextColor(6, 95, 70);
+        doc.setTextColor(139, 30, 36);
         doc.text('SISI DEPAN', leftX + cardW / 2, centerY - 3.5, { align: 'center' });
         drawCutRect(leftX, centerY);
         drawPdfCardFront({
@@ -1163,12 +1250,12 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
           student: stu,
           logoDataUrl,
           watermarkDataUrl,
-          photoDataUrl: studentPhotos[stu.id],
+          photoDataUrl: croppedPhotoMap[stu.id],
         });
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
-        doc.setTextColor(6, 95, 70);
+        doc.setTextColor(139, 30, 36);
         doc.text('SISI BELAKANG', rightX + cardW / 2, centerY - 3.5, { align: 'center' });
         drawCutRect(rightX, centerY);
         drawPdfCardBack({
@@ -1207,7 +1294,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               student: stu,
               logoDataUrl,
               watermarkDataUrl,
-              photoDataUrl: studentPhotos[stu.id],
+              photoDataUrl: croppedPhotoMap[stu.id],
             });
             const rightX = startX + cardW + gapX;
             drawCutRect(rightX, cy);
@@ -1255,7 +1342,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 student: stu,
                 logoDataUrl,
                 watermarkDataUrl,
-                photoDataUrl: studentPhotos[stu.id],
+                photoDataUrl: croppedPhotoMap[stu.id],
               });
             } else {
               drawPdfCardBack({
@@ -1325,11 +1412,11 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
         }}
       />
 
-      {/* Emerald Header Banner */}
-      <div className="no-print overflow-hidden rounded-2xl border border-emerald-700/30 bg-[linear-gradient(128deg,#064e3b_0%,#047857_56%,#059669_100%)] p-5 text-white shadow-sm sm:p-6">
+      {/* Maroon / Merah Bata Header Banner */}
+      <div className="no-print overflow-hidden rounded-2xl border border-red-900/30 bg-[linear-gradient(128deg,#6b0f1a_0%,#8b1e24_56%,#b4232c_100%)] p-5 text-white shadow-sm sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-white/15 text-amber-300">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300/70 bg-white/15 text-amber-300">
               <IdCard className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -1337,11 +1424,11 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 <h2 className="text-base font-bold text-white sm:text-lg">
                   Cetak Kartu NISN Siswa
                 </h2>
-                <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-950">
+                <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#6b0f1a]">
                   CR80 · 85,6 × 53,98 mm
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-emerald-100/95">
+              <p className="mt-0.5 text-xs text-red-50/95">
                 {SCHOOL_DISPLAY_NAME} · Terhubung otomatis dengan data siswa &amp; biodata <strong>Model 8355</strong>
               </p>
             </div>
@@ -1351,7 +1438,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
             <button
               type="button"
               onClick={() => setShowSignaturePanel((prev) => !prev)}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300/50 bg-amber-400/20 px-3 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300/60 bg-amber-400/20 px-3 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
             >
               <FileSignature className="h-4 w-4" />
               <span>TTD Bercap</span>
@@ -1376,7 +1463,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               type="button"
               disabled={exportingPdf || cardsToDisplay.length === 0}
               onClick={() => void handleSavePdf()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-400 px-4 text-xs font-extrabold text-emerald-950 shadow-xs transition-colors hover:bg-amber-300 disabled:opacity-60"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-400 px-4 text-xs font-extrabold text-[#6b0f1a] shadow-xs transition-colors hover:bg-amber-300 disabled:opacity-60"
             >
               {exportingPdf ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1400,10 +1487,10 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
 
       {/* Upload Stamped Principal Signature Panel */}
       {showSignaturePanel && (
-        <div className="no-print rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-emerald-100 pb-3">
+        <div className="no-print rounded-2xl border border-red-200 bg-white p-4 shadow-xs sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-red-100 pb-3">
             <div>
-              <h3 className="text-sm font-bold text-emerald-950">
+              <h3 className="text-sm font-bold text-[#6b0f1a]">
                 Tanda Tangan Bercap Plt. Kepala Sekolah
               </h3>
               <p className="mt-0.5 text-xs text-slate-600">
@@ -1431,7 +1518,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   maxLength={60}
                   value={principalMeta.title}
                   onChange={(e) => setPrincipalMeta((prev) => ({ ...prev, title: e.target.value }))}
-                  className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                  className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
                 />
               </div>
               <div>
@@ -1443,7 +1530,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   maxLength={80}
                   value={principalMeta.name}
                   onChange={(e) => setPrincipalMeta((prev) => ({ ...prev, name: e.target.value }))}
-                  className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                  className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
                 />
               </div>
               <div>
@@ -1456,10 +1543,10 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   value={principalMeta.nip}
                   onChange={(e) => setPrincipalMeta((prev) => ({ ...prev, nip: e.target.value }))}
                   placeholder={settings?.principalNip || 'Contoh: 19780512 200501 2 010'}
-                  className="h-9 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                  className="h-9 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
                 />
                 {settings?.principalNip && !principalMeta.nip.trim() && (
-                  <p className="mt-1 text-[11px] text-emerald-700">
+                  <p className="mt-1 text-[11px] text-[#8b1e24]">
                     Otomatis mengikuti NIP di Pengaturan Sekolah ({settings.principalNip}).
                   </p>
                 )}
@@ -1468,7 +1555,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 <button
                   type="button"
                   onClick={() => sigInputRef.current?.click()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#8b1e24] px-3.5 text-xs font-semibold text-white hover:bg-[#6b0f1a]"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>{customSignature ? 'Ganti TTD Bercap' : 'Upload TTD Bercap'}</span>
@@ -1514,8 +1601,8 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center md:col-span-6">
-              <p className="text-[11px] font-semibold text-emerald-900">
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-red-300 bg-red-50/40 p-4 text-center md:col-span-6">
+              <p className="text-[11px] font-semibold text-[#7f1d1d]">
                 Pratinjau pada Sisi Belakang Kartu
               </p>
               <div className="mt-2 w-[210px] rounded-lg border border-slate-200 bg-white px-3 py-2">
@@ -1550,11 +1637,11 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       {showManualForm && (
         <form
           onSubmit={handleAddManualStudent}
-          className="no-print rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs sm:p-5"
+          className="no-print rounded-2xl border border-red-200 bg-white p-4 shadow-xs sm:p-5"
         >
-          <div className="mb-3 flex items-center justify-between border-b border-emerald-100 pb-3">
+          <div className="mb-3 flex items-center justify-between border-b border-red-100 pb-3">
             <div>
-              <h3 className="text-sm font-bold text-emerald-950">
+              <h3 className="text-sm font-bold text-[#6b0f1a]">
                 Tambah Data Kartu Siswa Manual (Cepat)
               </h3>
               <p className="text-xs text-slate-500">
@@ -1581,7 +1668,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 value={manualNama}
                 onChange={(e) => setManualNama(e.target.value)}
                 placeholder="Contoh: Budi Santoso"
-                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
               />
             </div>
 
@@ -1594,7 +1681,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 value={manualNisn}
                 onChange={(e) => setManualNisn(e.target.value)}
                 placeholder="Contoh: 0151234567"
-                className="h-9 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                className="h-9 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
               />
             </div>
 
@@ -1607,7 +1694,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 value={manualTtl}
                 onChange={(e) => setManualTtl(e.target.value)}
                 placeholder="Jelu Air, 12 Mei 2015"
-                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
               />
             </div>
 
@@ -1618,7 +1705,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               <select
                 value={manualGender}
                 onChange={(e) => setManualGender(e.target.value as 'Laki-laki' | 'Perempuan')}
-                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
               >
                 <option value="Laki-laki">Laki-laki</option>
                 <option value="Perempuan">Perempuan</option>
@@ -1633,7 +1720,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 value={manualKelas}
                 onChange={(e) => setManualKelas(e.target.value)}
                 placeholder="Kelas 5"
-                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
               />
               <datalist id="kartu-nisn-class-options">
                 {classOptions.map((cls) => (
@@ -1653,7 +1740,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
             </button>
             <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#8b1e24] px-4 text-xs font-semibold text-white hover:bg-[#6b0f1a]"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Tambahkan ke Daftar Cetak</span>
@@ -1673,7 +1760,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama, NISN, atau kelas..."
-              className="h-10 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+              className="h-10 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
             />
           </div>
 
@@ -1683,7 +1770,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               aria-label="Pilih Kelas dari Model 8355"
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
             >
               <option value="ALL">Semua Kelas ({combinedStudents.length})</option>
               {classOptions.map((cls) => (
@@ -1710,8 +1797,8 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   onClick={() => setSideMode(opt.id)}
                   className={`flex-1 rounded-md text-xs font-semibold transition-colors ${
                     sideMode === opt.id
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-emerald-900'
+                      ? 'bg-[#8b1e24] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#6b0f1a]'
                   }`}
                 >
                   {opt.label}
@@ -1728,7 +1815,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 onClick={() => setViewMode('bulk')}
                 className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md text-xs font-semibold transition-colors ${
                   viewMode === 'bulk'
-                    ? 'bg-white text-emerald-900 shadow-xs'
+                    ? 'bg-white text-[#7f1d1d] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="Mode Massal (Grid A4)"
@@ -1741,7 +1828,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 onClick={() => setViewMode('single')}
                 className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md text-xs font-semibold transition-colors ${
                   viewMode === 'single'
-                    ? 'bg-white text-emerald-900 shadow-xs'
+                    ? 'bg-white text-[#7f1d1d] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="Mode 1 Siswa Terpilih"
@@ -1760,7 +1847,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
             <select
               value={selectedStudent?.id || ''}
               onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="h-9 min-w-[240px] flex-1 rounded-lg border border-emerald-200 bg-emerald-50/40 px-3 text-sm font-semibold text-emerald-950 focus:border-emerald-700 focus:outline-none sm:max-w-sm"
+              className="h-9 min-w-[240px] flex-1 rounded-lg border border-red-200 bg-red-50/40 px-3 text-sm font-semibold text-[#6b0f1a] focus:border-[#8b1e24] focus:outline-none sm:max-w-sm"
             >
               {filteredStudents.map((stu) => (
                 <option key={stu.id} value={stu.id}>
@@ -1775,10 +1862,11 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   setUploadingPhotoForId(selectedStudent.id);
                   photoInputRef.current?.click();
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-[#7f1d1d] hover:bg-red-50"
+                title="Otomatis dipotong dengan rasio pas-foto 3:4"
               >
                 <ImagePlus className="h-3.5 w-3.5" />
-                <span>{studentPhotos[selectedStudent.id] ? 'Ganti Foto Siswa' : 'Pasang Foto Siswa'}</span>
+                <span>{studentPhotos[selectedStudent.id] ? 'Ganti Pas Foto (3:4)' : 'Pasang Pas Foto (3:4)'}</span>
               </button>
             )}
           </div>
@@ -1788,7 +1876,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600 tabular-nums">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
-              Menampilkan <strong className="text-emerald-900">{cardsToDisplay.length}</strong> dari{' '}
+              Menampilkan <strong className="text-[#7f1d1d]">{cardsToDisplay.length}</strong> dari{' '}
               <strong>{filteredStudents.length}</strong> siswa
             </span>
             <span className="text-slate-300">·</span>
@@ -1803,7 +1891,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 <span className="text-slate-300">·</span>
                 <span>
                   Data Model 8355 lengkap:{' '}
-                  <strong className="text-emerald-700">{model8355CompleteCount}</strong> siswa
+                  <strong className="text-[#8b1e24]">{model8355CompleteCount}</strong> siswa
                 </span>
               </>
             )}
@@ -1817,7 +1905,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
             )}
           </div>
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
-            <Layers className="h-3.5 w-3.5 text-emerald-700" />
+            <Layers className="h-3.5 w-3.5 text-[#8b1e24]" />
             <span>
               {viewMode === 'bulk'
                 ? sideMode === 'both'
@@ -1844,7 +1932,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
         <div className="kartu-nisn-print-sheet rounded-2xl border border-slate-200 bg-slate-100/80 p-4 sm:p-6">
           {/* Print Header */}
           <div className="print-only mb-[4mm] text-center">
-            <p className="text-[10pt] font-bold text-emerald-950">
+            <p className="text-[10pt] font-bold text-[#6b0f1a]">
               {SCHOOL_DISPLAY_NAME} — KARTU NISN SISWA (CR80: 85,6 × 53,98 mm)
             </p>
             <p className="text-[8pt] text-slate-600">
@@ -1856,7 +1944,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
             <div className="flex flex-col items-center gap-6">
               <div className="flex flex-wrap items-start justify-center gap-6">
                 <div className="flex flex-col items-center gap-2">
-                  <span className="no-print text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                  <span className="no-print text-[11px] font-bold uppercase tracking-wider text-[#7f1d1d]">
                     Sisi Depan (CR80)
                   </span>
                   <div className="kartu-nisn-cut-cell rounded-[3.2mm] border border-dashed border-slate-400 bg-white/70 p-[1.5mm]">
@@ -1874,7 +1962,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 </div>
 
                 <div className="flex flex-col items-center gap-2">
-                  <span className="no-print text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                  <span className="no-print text-[11px] font-bold uppercase tracking-wider text-[#7f1d1d]">
                     Sisi Belakang (CR80)
                   </span>
                   <div className="kartu-nisn-cut-cell rounded-[3.2mm] border border-dashed border-slate-400 bg-white/70 p-[1.5mm]">
@@ -1915,7 +2003,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                             setSelectedStudentId(stu.id);
                             setViewMode('single');
                           }}
-                          className="flex h-6 items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 text-[10px] font-semibold text-emerald-900 shadow-sm hover:bg-emerald-50"
+                          className="flex h-6 items-center gap-1 rounded-md border border-red-200 bg-white px-2 text-[10px] font-semibold text-[#7f1d1d] shadow-sm hover:bg-red-50"
                           title="Fokus 1 Siswa"
                         >
                           <User className="h-3 w-3" />
@@ -1927,7 +2015,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                             photoInputRef.current?.click();
                           }}
                           className="flex h-6 items-center rounded-md border border-slate-200 bg-white px-1.5 text-slate-700 shadow-sm hover:bg-slate-50"
-                          title="Pasang Foto Siswa"
+                          title="Pasang Pas Foto Siswa (Crop Otomatis 3:4)"
                         >
                           <ImagePlus className="h-3 w-3" />
                         </button>
