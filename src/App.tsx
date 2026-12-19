@@ -33,6 +33,7 @@ import {
   FolderArchive,
   GraduationCap,
   Home,
+  IdCard,
   Layers,
   Library,
   LogOut,
@@ -99,6 +100,9 @@ const MeetingMinutesView = lazy(() =>
 );
 const Model8355View = lazy(() =>
   import('./components/Model8355View').then((m) => ({ default: m.Model8355View }))
+);
+const KartuNisn = lazy(() =>
+  import('./components/KartuNisn').then((m) => ({ default: m.KartuNisn }))
 );
 const ModulKuView = lazy(() =>
   import('./components/ModulKuView').then((m) => ({ default: m.ModulKuView }))
@@ -3195,6 +3199,7 @@ export default function App() {
       setDataMasterOpen(true);
     } else if (
       tab === 'model8355' ||
+      tab === 'kartu-nisn' ||
       tab === 'schedules' ||
       tab === 'sarpras' ||
       tab === 'supervision' ||
@@ -3895,6 +3900,7 @@ export default function App() {
               className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
                 administrasiSekolahOpen ||
                 activeTab === 'model8355' ||
+                activeTab === 'kartu-nisn' ||
                 activeTab === 'schedules' ||
                 activeTab === 'sarpras' ||
                 activeTab === 'supervision' ||
@@ -3935,6 +3941,23 @@ export default function App() {
                 >
                   <FileSpreadsheet className={`h-4 w-4 shrink-0 ${activeTab === 'model8355' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Model 8355</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('kartu-nisn');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'kartu-nisn'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <IdCard className={`h-4 w-4 shrink-0 ${activeTab === 'kartu-nisn' ? 'text-emerald-700' : 'text-emerald-300'}`} />
+                  <span className="truncate">Kartu NISN</span>
                 </button>
 
                 <button
@@ -4507,6 +4530,7 @@ export default function App() {
               : activeTab === 'ptk' || activeTab === 'master-students'
               ? 'border-b-2 border-indigo-500/40'
               : activeTab === 'model8355' ||
+                activeTab === 'kartu-nisn' ||
                 activeTab === 'schedules' ||
                 activeTab === 'sarpras' ||
                 activeTab === 'supervision' ||
@@ -4569,6 +4593,8 @@ export default function App() {
                   ? 'RaporKu'
                   : activeTab === 'model8355'
                   ? 'Model 8355'
+                  : activeTab === 'kartu-nisn'
+                  ? 'Kartu NISN'
                   : activeTab === 'schedules'
                   ? 'Jadwal Pelajaran'
                   : activeTab === 'sarpras'
@@ -4592,6 +4618,8 @@ export default function App() {
               <p className="truncate text-xs text-slate-500">
                 {activeTab === 'schedules'
                   ? `${activeClass}${activeTeacher?.name ? ` · Wali Kelas: ${activeTeacher.name}` : ` · ${settings.schoolName}`}`
+                  : activeTab === 'kartu-nisn'
+                  ? `Cetak Kartu Identitas Siswa CR80 dari Data Model 8355 · ${settings.schoolName}`
                   : activeTab === 'sarpras'
                   ? `${activeSarprasRoom} · ${settings.schoolName}`
                   : activeTab === 'supervision'
@@ -4969,6 +4997,16 @@ export default function App() {
                       }
                     : undefined
                 }
+              />
+            )}
+
+            {activeTab === 'kartu-nisn' && (
+              <KartuNisn
+                allStudents={allStudents}
+                model8355ByStudent={model8355ByStudent}
+                settings={settings}
+                availableClasses={availableClasses}
+                activeClass={activeClass}
               />
             )}
 

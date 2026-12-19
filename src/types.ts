@@ -71,7 +71,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'meetings' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'kartu-nisn' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'meetings' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -335,6 +335,7 @@ export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOptio
   { tab: 'nilaiku', label: 'NilaiKu', defaultIcon: 'ClipboardList', defaultTheme: 'emerald' },
   { tab: 'raporku', label: 'RaporKu', defaultIcon: 'Award', defaultTheme: 'emerald' },
   { tab: 'model8355', label: 'Model 8355', defaultIcon: 'FileSpreadsheet', defaultTheme: 'teal' },
+  { tab: 'kartu-nisn', label: 'Kartu NISN', defaultIcon: 'FileCheck2', defaultTheme: 'emerald' },
   { tab: 'schedules', label: 'Jadwal Pelajaran', defaultIcon: 'CalendarDays', defaultTheme: 'teal' },
   { tab: 'sarpras', label: 'Sarpras', defaultIcon: 'Boxes', defaultTheme: 'teal' },
   {

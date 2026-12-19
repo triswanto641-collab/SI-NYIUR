@@ -352,6 +352,79 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 24px !important;
   }
+
+  /* Kartu NISN CR80 A4 Portrait Print Rules */
+  @page kartu-nisn {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  .kartu-nisn-print-sheet {
+    page: kartu-nisn;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .kartu-nisn-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 88.6mm) !important;
+    gap: 6mm !important;
+    justify-content: center !important;
+    width: 100% !important;
+  }
+
+  .kartu-nisn-cut-cell {
+    border: 0.35mm dashed #64748b !important;
+    padding: 1.2mm !important;
+    border-radius: 2.8mm !important;
+    background: #ffffff !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    box-sizing: border-box !important;
+  }
+
+  .kartu-nisn-card {
+    width: 85.6mm !important;
+    height: 53.98mm !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .kartu-nisn-card * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+/* Preview modal support for Kartu NISN */
+.print-fallback-preview .kartu-nisn-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, auto) !important;
+  gap: 5mm !important;
+  justify-content: center !important;
+}
+
+.print-fallback-preview .kartu-nisn-cut-cell {
+  border: 1px dashed #64748b !important;
+  padding: 1.2mm !important;
+  background: #ffffff !important;
+}
+
+.print-fallback-preview .kartu-nisn-card {
+  width: 85.6mm !important;
+  height: 53.98mm !important;
+  box-shadow: none !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
