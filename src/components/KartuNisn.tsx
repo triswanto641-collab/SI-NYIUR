@@ -317,14 +317,6 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
             Kartu Identitas Peserta Didik • NISN
           </p>
         </div>
-        <div className="shrink-0 rounded-[1.2mm] border border-amber-300/70 bg-amber-400/20 px-[1.5mm] py-[0.7mm] text-center">
-          <span className="block text-[4.5pt] font-bold uppercase tracking-wider text-amber-200">
-            Kelas
-          </span>
-          <span className="block text-[6.1pt] font-extrabold leading-none text-white">
-            {student.kelas.replace(/^Kelas\s+/i, '') || '-'}
-          </span>
-        </div>
       </div>
 
       {/* Yellow Accent Stripe */}
@@ -363,25 +355,29 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
             </p>
           </div>
 
-          <div className="grid grid-cols-[13mm_1fr] gap-y-[0.55mm] pt-[0.3mm]">
+          <div className="grid grid-cols-[11.2mm_2mm_1fr] items-baseline gap-y-[0.55mm] pt-[0.3mm]">
             <span className="font-semibold text-slate-500">NISN</span>
+            <span className="text-center font-semibold text-slate-500">:</span>
             <span className="truncate font-mono text-[6.3pt] font-extrabold text-emerald-900 tabular-nums">
-              : {displayNisn}
+              {displayNisn}
             </span>
 
             <span className="font-semibold text-slate-500">TTL</span>
+            <span className="text-center font-semibold text-slate-500">:</span>
             <span className="truncate font-semibold text-slate-800">
-              : {student.ttl || '-'}
+              {student.ttl || '-'}
             </span>
 
             <span className="font-semibold text-slate-500">Gender</span>
+            <span className="text-center font-semibold text-slate-500">:</span>
             <span className="truncate font-semibold text-slate-800">
-              : {student.jenisKelamin || '-'}
+              {student.jenisKelamin || '-'}
             </span>
 
             <span className="font-semibold text-slate-500">Kelas</span>
+            <span className="text-center font-semibold text-slate-500">:</span>
             <span className="truncate font-semibold text-slate-800">
-              : {student.kelas || '-'}
+              {student.kelas || '-'}
             </span>
           </div>
         </div>
@@ -474,7 +470,7 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
             <p className="text-[4.7pt] font-semibold uppercase tracking-wide text-slate-500">
               NISN Siswa
             </p>
-            <p className="font-mono text-[6pt] font-bold text-emerald-900 tabular-nums">
+            <p className="font-mono text-[7.4pt] font-extrabold leading-tight tracking-wide text-emerald-900 tabular-nums">
               {student.nisn || '-'}
             </p>
             <p className="text-[4.5pt] text-slate-500">
@@ -502,12 +498,14 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
                 </span>
               )}
             </div>
-            <p className="border-t border-slate-700 pt-[0.25mm] text-[5.1pt] font-extrabold leading-tight text-slate-950">
-              {principalName}
-            </p>
-            <p className="mt-[0.15mm] font-mono text-[4.2pt] font-semibold leading-none text-slate-700 tabular-nums">
-              {principalNip ? `NIP. ${principalNip}` : 'NIP. -'}
-            </p>
+            <div className="flex flex-col items-center">
+              <p className="inline-block whitespace-nowrap border-t border-slate-700 px-[0.8mm] pt-[0.3mm] text-[5pt] font-extrabold leading-tight text-slate-950">
+                {principalName}
+              </p>
+              <p className="mt-[0.2mm] whitespace-nowrap text-[5pt] font-semibold leading-tight text-slate-700 tabular-nums">
+                {principalNip ? `NIP. ${principalNip}` : 'NIP. -'}
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -573,20 +571,6 @@ function drawPdfCardFront(params: {
   doc.setFontSize(5.0);
   doc.text('KARTU IDENTITAS PESERTA DIDIK • NISN', x + 13.4, y + 8.6);
 
-  // Class pill in header
-  doc.setFillColor(6, 78, 59);
-  doc.setDrawColor(252, 211, 77);
-  doc.setLineWidth(0.2);
-  doc.roundedRect(x + W - 12.8, y + 2.4, 9.8, 7.4, 1.2, 1.2, 'FD');
-  doc.setTextColor(254, 240, 138);
-  doc.setFontSize(4.2);
-  doc.text('KELAS', x + W - 7.9, y + 4.8, { align: 'center' });
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(6.2);
-  doc.text(student.kelas.replace(/^Kelas\s+/i, '') || '-', x + W - 7.9, y + 8.1, {
-    align: 'center',
-  });
-
   // Photo / initials frame
   const px = x + 3.0;
   const py = y + 15.2;
@@ -639,13 +623,14 @@ function drawPdfCardFront(params: {
     doc.setFontSize(5.5);
     doc.setTextColor(100, 116, 139);
     doc.text(label, tx, ry);
+    doc.text(':', tx + 11.4, ry, { align: 'center' });
 
     doc.setFont(highlight ? 'courier' : 'helvetica', 'bold');
     doc.setFontSize(highlight ? 6.0 : 5.5);
     if (highlight) doc.setTextColor(6, 78, 59);
     else doc.setTextColor(30, 41, 59);
-    const clipped = doc.splitTextToSize(`: ${val}`, maxTextW - 12.2)[0] || `: ${val}`;
-    doc.text(clipped, tx + 11.8, ry);
+    const clipped = doc.splitTextToSize(val, maxTextW - 13.0)[0] || val;
+    doc.text(clipped, tx + 12.8, ry);
   });
 
   // Separator line above barcode
@@ -782,10 +767,10 @@ function drawPdfCardBack(params: {
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(4.5);
-  doc.text('NISN SISWA', x + 3.6, y + 43.2);
+  doc.text('NISN SISWA', x + 3.6, y + 42.8);
   doc.setTextColor(6, 78, 59);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(5.9);
+  doc.setFontSize(7.4);
   doc.text(student.nisn || '-', x + 3.6, y + 46.1);
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
@@ -808,17 +793,18 @@ function drawPdfCardBack(params: {
     drawImageDataUrlInPdf(doc, signatureDataUrl, sigCenterX - 13, y + 36.2, 26, 9.6);
   }
 
-  doc.setDrawColor(51, 65, 85);
-  doc.setLineWidth(0.25);
-  doc.line(sigCenterX - 16.5, y + 46.2, sigCenterX + 16.5, y + 46.2);
-  doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(4.9);
+  const nameLineHalf = Math.min(18, Math.max(7, (doc.getTextWidth(principalName) + 1.6) / 2));
+  doc.setDrawColor(51, 65, 85);
+  doc.setLineWidth(0.25);
+  doc.line(sigCenterX - nameLineHalf, y + 46.2, sigCenterX + nameLineHalf, y + 46.2);
+  doc.setTextColor(15, 23, 42);
   doc.text(principalName, sigCenterX, y + 48.5, { align: 'center' });
 
   doc.setTextColor(51, 65, 85);
-  doc.setFont('courier', 'bold');
-  doc.setFontSize(4.2);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(4.9);
   doc.text(principalNip ? `NIP. ${principalNip}` : 'NIP. -', sigCenterX, y + 50.8, {
     align: 'center',
   });
@@ -1532,7 +1518,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               <p className="text-[11px] font-semibold text-emerald-900">
                 Pratinjau pada Sisi Belakang Kartu
               </p>
-              <div className="mt-2 w-[190px] rounded-lg border border-slate-200 bg-white px-3 py-2">
+              <div className="mt-2 w-[210px] rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <p className="text-[10px] text-slate-600">Jelu Air, {printDateLabel}</p>
                 <p className="text-[10px] font-bold text-slate-900">{principalMeta.title}</p>
                 <div className="flex h-12 items-center justify-center">
@@ -1546,12 +1532,14 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                     <span className="text-[10px] italic text-slate-400">Belum ada gambar TTD bercap</span>
                   )}
                 </div>
-                <p className="border-t border-slate-700 pt-0.5 text-[11px] font-bold text-slate-950">
-                  {principalMeta.name}
-                </p>
-                <p className="mt-0.5 font-mono text-[9.5px] font-semibold text-slate-700 tabular-nums">
-                  {effectivePrincipalNip ? `NIP. ${effectivePrincipalNip}` : 'NIP. -'}
-                </p>
+                <div className="flex flex-col items-center">
+                  <p className="inline-block whitespace-nowrap border-t border-slate-700 px-1 pt-0.5 text-[11px] font-bold text-slate-950">
+                    {principalMeta.name}
+                  </p>
+                  <p className="mt-0.5 whitespace-nowrap text-[11px] font-semibold text-slate-700 tabular-nums">
+                    {effectivePrincipalNip ? `NIP. ${effectivePrincipalNip}` : 'NIP. -'}
+                  </p>
+                </div>
               </div>
             </div>
           </div>

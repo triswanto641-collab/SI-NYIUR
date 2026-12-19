@@ -11,7 +11,6 @@ import {
   FileCheck2,
   FilePlus2,
   FileSpreadsheet,
-  FlaskConical,
   Lock,
   Plus,
   Printer,
@@ -746,31 +745,26 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Banner Penjelasan Tahap Uji Coba */}
+      {/* Banner Penjelasan KisiSoal */}
       <div
         role="note"
-        className="no-print rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 via-amber-50/70 to-sky-50/60 p-4 shadow-xs sm:px-5"
+        className="no-print rounded-2xl border border-sky-200 bg-gradient-to-r from-sky-50 via-white to-sky-50/60 p-4 shadow-xs sm:px-5"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-white text-amber-600 shadow-xs">
-              <FlaskConical className="h-5 w-5" />
+            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-sky-700 shadow-xs">
+              <FileCheck2 className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-md border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-900">
-                  Tahap Uji Coba
-                </span>
-                <h2 className="text-sm font-bold text-navy-900 sm:text-base">
-                  KisiSoal — Penyusun Kisi-Kisi &amp; Naskah Soal Guru
-                </h2>
-              </div>
+              <h2 className="text-sm font-bold text-navy-900 sm:text-base">
+                KisiSoal — Penyusun Kisi-Kisi &amp; Naskah Soal Guru
+              </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-700 sm:text-sm">
-                Fitur ini masih berada pada <strong>Tahap Uji Coba</strong>. Guru dapat menyusun
-                kisi-kisi beserta naskah soal (PR, Latihan, Ulangan Harian, Penilaian Tengah
-                Semester, hingga Sumatif Akhir Semester) sesuai pembelajaran dan materi yang
-                diajarkan, dengan pilihan bentuk soal <strong>Pilihan Ganda, Isian, Essay</strong>,
-                serta pengaturan <strong>tingkat kesulitan (Mudah, Sedang, Sulit)</strong>.
+                Guru dapat menyusun kisi-kisi beserta naskah soal (PR, Latihan, Ulangan Harian,
+                Penilaian Tengah Semester, hingga Sumatif Akhir Semester) sesuai pembelajaran dan
+                materi yang diajarkan, dengan pilihan bentuk soal{' '}
+                <strong>Pilihan Ganda, Isian, Essay</strong>, serta pengaturan{' '}
+                <strong>tingkat kesulitan (Mudah, Sedang, Sulit)</strong>.
               </p>
             </div>
           </div>

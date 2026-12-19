@@ -4637,7 +4637,7 @@ export default function App() {
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
                   : activeTab === 'kisisoal'
-                  ? `Penyusun Kisi-Kisi & Soal (Tahap Uji Coba) · ${settings.schoolName}`
+                  ? `Penyusun Kisi-Kisi & Soal · ${settings.schoolName}`
                   : activeTab === 'nilaiku'
                   ? `Penginputan Nilai Siswa · ${settings.schoolName}`
                   : activeTab === 'jurnalku'
