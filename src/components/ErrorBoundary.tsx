@@ -1,13 +1,15 @@
 import React from 'react';
 import { signOut } from 'firebase/auth';
 import { auth, firebaseConfig, FIRESTORE_DATABASE_ID } from '../firebase';
-import { performHardAutoRefresh } from '../utils/autoRefresh';
+import { canTriggerChunkRetry, performHardAutoRefresh } from '../utils/autoRefresh';
 import { formatAppErrorMessage } from '../utils/errorFormatter';
+import { isDynamicImportError } from '../utils/lazyWithRetry';
 
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
   isQuotaError: boolean;
+  isChunkError: boolean;
   resetting: boolean;
 }
 
@@ -21,13 +23,17 @@ export class ErrorBoundary extends React.Component<
       hasError: false,
       message: '',
       isQuotaError: false,
+      isChunkError: false,
       resetting: false,
     };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     const raw = error?.message || 'Terjadi kesalahan pada aplikasi.';
-    const readable = formatAppErrorMessage(error, 'Terjadi kesalahan pada aplikasi.');
+    const isChunkError = isDynamicImportError(error);
+    const readable = isChunkError
+      ? 'Halaman yang dipilih gagal dimuat karena pembaruan aplikasi atau gangguan koneksi sesaat. Silakan muat ulang halaman.'
+      : formatAppErrorMessage(error, 'Terjadi kesalahan pada aplikasi.');
     const lowerRaw = raw.toLowerCase();
     const isQuotaError =
       lowerRaw.includes('quota exceeded') ||
@@ -38,12 +44,16 @@ export class ErrorBoundary extends React.Component<
       hasError: true,
       message: readable,
       isQuotaError,
+      isChunkError,
       resetting: false,
     };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('Application ErrorBoundary:', error, info);
+    if (isDynamicImportError(error) && canTriggerChunkRetry()) {
+      void performHardAutoRefresh({ delayMs: 0, unregisterSw: true });
+    }
   }
 
   handleResetAndRecover = async () => {
@@ -65,7 +75,11 @@ export class ErrorBoundary extends React.Component<
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
         <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-bold text-navy-900">Terjadi Kendala Koneksi atau Izin Data</h2>
+          <h2 className="text-lg font-bold text-navy-900">
+            {this.state.isChunkError
+              ? 'Modul Halaman Perlu Dimuat Ulang'
+              : 'Terjadi Kendala Koneksi atau Izin Data'}
+          </h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">{this.state.message}</p>
           {this.state.isQuotaError && (
             <p className="mt-3 text-xs leading-relaxed text-amber-800">

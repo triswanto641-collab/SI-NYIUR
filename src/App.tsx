@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
@@ -56,79 +56,80 @@ import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useToast } from './components/Toast';
 import { performHardAutoRefresh } from './utils/autoRefresh';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const AdministrasiSuratView = lazy(() =>
+const AdministrasiSuratView = lazyWithRetry(() =>
   import('./components/AdministrasiSuratView').then((m) => ({ default: m.AdministrasiSuratView }))
 );
-const AnnouncementsView = lazy(() =>
+const AnnouncementsView = lazyWithRetry(() =>
   import('./components/AnnouncementsView').then((m) => ({ default: m.AnnouncementsView }))
 );
-const CustomMenuView = lazy(() =>
+const CustomMenuView = lazyWithRetry(() =>
   import('./components/CustomMenuView').then((m) => ({ default: m.CustomMenuView }))
 );
-const DailyAttendanceView = lazy(() =>
+const DailyAttendanceView = lazyWithRetry(() =>
   import('./components/DailyAttendanceView').then((m) => ({ default: m.DailyAttendanceView }))
 );
-const DocumentationArchiveView = lazy(() =>
+const DocumentationArchiveView = lazyWithRetry(() =>
   import('./components/DocumentationArchiveView').then((m) => ({
     default: m.DocumentationArchiveView,
   }))
 );
-const HomeroomSettingsView = lazy(() =>
+const HomeroomSettingsView = lazyWithRetry(() =>
   import('./components/HomeroomSettingsView').then((m) => ({ default: m.HomeroomSettingsView }))
 );
-const JurnalKuView = lazy(() =>
+const JurnalKuView = lazyWithRetry(() =>
   import('./components/JurnalKuView').then((m) => ({ default: m.JurnalKuView }))
 );
-const KisiSoalView = lazy(() =>
+const KisiSoalView = lazyWithRetry(() =>
   import('./components/KisiSoalView').then((m) => ({ default: m.KisiSoalView }))
 );
-const LessonSchedulesView = lazy(() =>
+const LessonSchedulesView = lazyWithRetry(() =>
   import('./components/LessonSchedulesView').then((m) => ({ default: m.LessonSchedulesView }))
 );
-const LibraryView = lazy(() =>
+const LibraryView = lazyWithRetry(() =>
   import('./components/LibraryView').then((m) => ({ default: m.LibraryView }))
 );
-const MasterPtkView = lazy(() =>
+const MasterPtkView = lazyWithRetry(() =>
   import('./components/MasterPtkView').then((m) => ({ default: m.MasterPtkView }))
 );
-const MasterStudentsView = lazy(() =>
+const MasterStudentsView = lazyWithRetry(() =>
   import('./components/MasterStudentsView').then((m) => ({ default: m.MasterStudentsView }))
 );
-const MeetingMinutesView = lazy(() =>
+const MeetingMinutesView = lazyWithRetry(() =>
   import('./components/MeetingMinutesView').then((m) => ({ default: m.MeetingMinutesView }))
 );
-const Model8355View = lazy(() =>
+const Model8355View = lazyWithRetry(() =>
   import('./components/Model8355View').then((m) => ({ default: m.Model8355View }))
 );
-const KartuNisn = lazy(() =>
+const KartuNisn = lazyWithRetry(() =>
   import('./components/KartuNisn').then((m) => ({ default: m.KartuNisn }))
 );
-const ModulKuView = lazy(() =>
+const ModulKuView = lazyWithRetry(() =>
   import('./components/ModulKuView').then((m) => ({ default: m.ModulKuView }))
 );
-const NilaiKuView = lazy(() =>
+const NilaiKuView = lazyWithRetry(() =>
   import('./components/NilaiKuView').then((m) => ({ default: m.NilaiKuView }))
 );
-const RaporKuView = lazy(() =>
+const RaporKuView = lazyWithRetry(() =>
   import('./components/RaporKuView').then((m) => ({ default: m.RaporKuView }))
 );
-const RecapView = lazy(() =>
+const RecapView = lazyWithRetry(() =>
   import('./components/RecapView').then((m) => ({ default: m.RecapView }))
 );
-const SarprasView = lazy(() =>
+const SarprasView = lazyWithRetry(() =>
   import('./components/SarprasView').then((m) => ({ default: m.SarprasView }))
 );
-const SettingsView = lazy(() =>
+const SettingsView = lazyWithRetry(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
-const StudentCasesView = lazy(() =>
+const StudentCasesView = lazyWithRetry(() =>
   import('./components/StudentCasesView').then((m) => ({ default: m.StudentCasesView }))
 );
-const StudentsView = lazy(() =>
+const StudentsView = lazyWithRetry(() =>
   import('./components/StudentsView').then((m) => ({ default: m.StudentsView }))
 );
-const SupervisiAkademikView = lazy(() =>
+const SupervisiAkademikView = lazyWithRetry(() =>
   import('./components/SupervisiAkademikView').then((m) => ({ default: m.SupervisiAkademikView }))
 );
 import {
@@ -3670,7 +3671,7 @@ export default function App() {
 
   if (!authReady || authVerificationLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#e9eef5] bg-[linear-gradient(155deg,#e6ecf4_0%,#eef2f7_52%,#e2e8f2_100%)]">
+      <div className="flex min-h-screen items-center justify-center bg-[#d7dce3] bg-[linear-gradient(155deg,#d3d8e0_0%,#dce0e6_52%,#cdd3dc_100%)]">
         <div className="text-center">
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-navy-900 border-t-transparent" />
           <p className="mt-3 text-sm font-medium text-slate-600">
@@ -4520,7 +4521,7 @@ export default function App() {
       {/* Main Workspace */}
       <div
         id="app-main-col"
-        className="flex min-w-0 flex-1 flex-col bg-[#e9eef5] bg-[linear-gradient(155deg,#e6ecf4_0%,#eef2f7_52%,#e2e8f2_100%)] lg:overflow-hidden print:bg-white"
+        className="flex min-w-0 flex-1 flex-col bg-[#d7dce3] bg-[linear-gradient(155deg,#d3d8e0_0%,#dce0e6_52%,#cdd3dc_100%)] lg:overflow-hidden print:bg-white"
       >
         {/* Top Bar (3-Zone Contract) */}
         <header

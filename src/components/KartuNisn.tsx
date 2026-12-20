@@ -379,13 +379,11 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
 
       {/* Maroon / Merah Bata Header Band */}
       <div className="relative z-10 flex h-[12.2mm] items-center gap-[2.2mm] bg-[linear-gradient(120deg,#6b0f1a_0%,#8b1e24_55%,#b4232c_100%)] px-[3mm] text-white">
-        <div className="flex h-[8.4mm] w-[8.4mm] shrink-0 items-center justify-center rounded-full border border-amber-300/90 bg-white p-[0.6mm]">
-          <img
-            src={logoSrc}
-            alt="Logo Sekolah"
-            className="h-full w-full object-contain"
-          />
-        </div>
+        <img
+          src={logoSrc}
+          alt="Logo Sekolah"
+          className="h-[8.6mm] w-[8.6mm] shrink-0 object-contain"
+        />
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-[7.6pt] font-extrabold tracking-wide text-white">
             {SCHOOL_DISPLAY_NAME}
@@ -502,9 +500,11 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
       {/* Compact Maroon / Merah Bata Top Header */}
       <div className="relative z-10 flex h-[8.8mm] items-center justify-between gap-[2mm] bg-[linear-gradient(120deg,#6b0f1a_0%,#8b1e24_60%,#b4232c_100%)] px-[3mm] text-white">
         <div className="flex min-w-0 items-center gap-[1.8mm]">
-          <div className="flex h-[5.8mm] w-[5.8mm] shrink-0 items-center justify-center rounded-full border border-amber-300/70 bg-white p-[0.4mm]">
-            <img src={logoSrc} alt="Logo Sekolah" className="h-full w-full object-contain" />
-          </div>
+          <img
+            src={logoSrc}
+            alt="Logo Sekolah"
+            className="h-[6mm] w-[6mm] shrink-0 object-contain"
+          />
           <p className="truncate text-[6.3pt] font-extrabold uppercase tracking-wide">
             {SCHOOL_DISPLAY_NAME}
           </p>
@@ -630,11 +630,9 @@ function drawPdfCardFront(params: {
   doc.setFillColor(250, 204, 21);
   doc.rect(x, y + 12.2, W, 1.0, 'F');
 
-  // School logo badge
-  doc.setFillColor(255, 255, 255);
-  doc.circle(x + 7.2, y + 6.1, 4.2, 'F');
+  // School logo (direct, without circular badge)
   if (logoDataUrl) {
-    drawImageDataUrlInPdf(doc, logoDataUrl, x + 3.6, y + 2.5, 7.2, 7.2);
+    drawImageDataUrlInPdf(doc, logoDataUrl, x + 3.2, y + 1.9, 8.4, 8.4);
   }
 
   // Header text
@@ -791,11 +789,9 @@ function drawPdfCardBack(params: {
   doc.setFillColor(250, 204, 21);
   doc.rect(x, y + 8.8, W, 0.9, 'F');
 
-  // Logo mini
-  doc.setFillColor(255, 255, 255);
-  doc.circle(x + 5.9, y + 4.4, 2.8, 'F');
+  // Logo mini (direct, without circular badge)
   if (logoDataUrl) {
-    drawImageDataUrlInPdf(doc, logoDataUrl, x + 3.4, y + 1.9, 5.0, 5.0);
+    drawImageDataUrlInPdf(doc, logoDataUrl, x + 3.1, y + 1.5, 5.8, 5.8);
   }
 
   doc.setTextColor(255, 255, 255);
