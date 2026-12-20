@@ -1298,7 +1298,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
     const aoa = [
       [`DAFTAR NILAI MATA PELAJARAN - ${activeSubject.toUpperCase()}`],
-      [`${settings.schoolName} | Kelas: ${effectiveClass} | Semester: ${semester} | Tahun Ajaran: ${academicYear} | KKM: ${kkm} | Nilai Akhir: Formatif 20%, Sumatif LM 30%, SAS 50%`],
+      [`${settings.schoolName} | Kelas: ${effectiveClass} | Semester: ${semester} | Tahun Ajaran: ${academicYear} | KKM: ${kkm} | Nilai Akhir: (Rata² Formatif × 0,2) + (Rata² Sumatif LM × 0,3) + (SAS × 0,5)`],
       [],
       row1,
       row2,
@@ -1426,9 +1426,12 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               <span className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Perhitungan Nilai Akhir Otomatis
               </span>
-              <div className="flex min-h-10 items-center gap-2 rounded-lg border border-emerald-200/90 bg-emerald-50/50 px-3 py-1.5 text-[11px] font-semibold leading-snug text-emerald-950">
+              <div
+                title="(Rata² Formatif × 0,2) + (Rata² Sumatif Lingkup Materi × 0,3) + (SAS Akhir Semester × 0,5)"
+                className="flex min-h-10 items-center gap-2 rounded-lg border border-emerald-200/90 bg-emerald-50/50 px-3 py-1.5 text-[11px] font-semibold leading-snug text-emerald-950"
+              >
                 <Calculator className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-                <span>Nilai Formatif 20%, Sumatif Lingkup Materi 30%, SAS 50%</span>
+                <span>(Rata² Formatif × 0,2) + (Rata² Sumatif LM × 0,3) + (SAS × 0,5)</span>
               </div>
             </div>
 
@@ -1817,7 +1820,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   </th>
                   <th
                     rowSpan={3}
-                    title="Nilai Akhir otomatis: Nilai Formatif 20%, Sumatif Lingkup Materi 30%, SAS 50%"
+                    title="(Rata² Formatif × 0,2) + (Rata² Sumatif Lingkup Materi × 0,3) + (SAS Akhir Semester × 0,5)"
                     className="w-32 border-r border-slate-200 bg-navy-50 px-2.5 py-2.5 text-center text-navy-900"
                   >
                     <div>Nilai Akhir</div>

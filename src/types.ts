@@ -2602,24 +2602,11 @@ export function computeNilaiKuSummary(params: {
     };
   }
 
-  // Fixed official final grade formula:
-  // Rata² Formatif 20% + Rata² Sumatif Lingkup Materi 30% + SAS 50%.
-  // If any component is empty, normalize across filled component weights.
-  let weightedSum = 0;
-  let activeWeight = 0;
-  if (avgFormative !== null) {
-    weightedSum += avgFormative * 20;
-    activeWeight += 20;
-  }
-  if (avgSummativeLm !== null) {
-    weightedSum += avgSummativeLm * 30;
-    activeWeight += 30;
-  }
-  if (sasVal !== null) {
-    weightedSum += sasVal * 50;
-    activeWeight += 50;
-  }
-  const finalScore = activeWeight > 0 ? roundScore2(weightedSum / activeWeight) : null;
+  // Fixed exact final grade formula:
+  // (Rata² Formatif × 0,2) + (Rata² Sumatif Lingkup Materi × 0,3) + (SAS × 0,5)
+  const finalScore = roundScore2(
+    (avgFormative ?? 0) * 0.2 + (avgSummativeLm ?? 0) * 0.3 + (sasVal ?? 0) * 0.5
+  );
 
   return {
     avgFormative,
