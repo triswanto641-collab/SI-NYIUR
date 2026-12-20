@@ -2503,9 +2503,9 @@ export function createDefaultNilaiKuColumns(): {
         title: 'LM 1',
       },
     ],
-    calculationMode: 'rata_terisi',
-    formativeWeight: 40,
-    summativeWeight: 60,
+    calculationMode: 'bobot_komponen',
+    formativeWeight: 20,
+    summativeWeight: 80,
   };
 }
 
@@ -2524,13 +2524,14 @@ export function computeNilaiKuSummary(params: {
   summativeUnits: NilaiKuSummativeUnit[];
   formativeScores: NilaiKuFormativeScoreItem[];
   summativeUnitScores: NilaiKuSummativeScoreItem[];
-  stsScore: number | null;
+  stsScore?: number | null;
   sasScore: number | null;
   calculationMode: NilaiKuCalculationMode;
   formativeWeight: number;
   summativeWeight: number;
 }): {
   avgFormative: number | null;
+  avgSummativeLm: number | null;
   avgSummative: number | null;
   finalScore: number | null;
   filledCount: number;
@@ -2552,59 +2553,77 @@ export function computeNilaiKuSummary(params: {
     }
   });
 
-  const summativeVals: number[] = [];
+  const summativeLmVals: number[] = [];
   params.summativeUnitScores.forEach((item) => {
     if (
       validSumUnitIds.has(item.unitId) &&
       typeof item.score === 'number' &&
       Number.isFinite(item.score)
     ) {
-      summativeVals.push(Math.max(0, Math.min(100, item.score)));
+      summativeLmVals.push(Math.max(0, Math.min(100, item.score)));
     }
   });
-  if (typeof params.stsScore === 'number' && Number.isFinite(params.stsScore)) {
-    summativeVals.push(Math.max(0, Math.min(100, params.stsScore)));
-  }
-  if (typeof params.sasScore === 'number' && Number.isFinite(params.sasScore)) {
-    summativeVals.push(Math.max(0, Math.min(100, params.sasScore)));
-  }
+
+  const sasVal =
+    typeof params.sasScore === 'number' && Number.isFinite(params.sasScore)
+      ? Math.max(0, Math.min(100, params.sasScore))
+      : null;
 
   const avgFormative =
     formativeVals.length > 0
       ? roundScore2(formativeVals.reduce((s, v) => s + v, 0) / formativeVals.length)
       : null;
-  const avgSummative =
-    summativeVals.length > 0
-      ? roundScore2(summativeVals.reduce((s, v) => s + v, 0) / summativeVals.length)
+  const avgSummativeLm =
+    summativeLmVals.length > 0
+      ? roundScore2(summativeLmVals.reduce((s, v) => s + v, 0) / summativeLmVals.length)
       : null;
 
-  const filledCount = formativeVals.length + summativeVals.length;
+  // Individual Sumatif Lingkup Materi scores only average into avgSummativeLm;
+  // avgSummative combines Rata² Sumatif Lingkup Materi with SAS (not raw per-LM scores).
+  const summativeComponentVals: number[] = [];
+  if (avgSummativeLm !== null) summativeComponentVals.push(avgSummativeLm);
+  if (sasVal !== null) summativeComponentVals.push(sasVal);
+
+  const avgSummative =
+    summativeComponentVals.length > 0
+      ? roundScore2(
+          summativeComponentVals.reduce((s, v) => s + v, 0) / summativeComponentVals.length
+        )
+      : null;
+
+  const filledCount = formativeVals.length + summativeLmVals.length + (sasVal !== null ? 1 : 0);
   if (filledCount === 0) {
-    return { avgFormative: null, avgSummative: null, finalScore: null, filledCount: 0 };
+    return {
+      avgFormative: null,
+      avgSummativeLm: null,
+      avgSummative: null,
+      finalScore: null,
+      filledCount: 0,
+    };
   }
 
-  let finalScore: number | null = null;
-  if (params.calculationMode === 'bobot_komponen') {
-    if (avgFormative !== null && avgSummative !== null) {
-      const fw = Math.max(0, Number.isFinite(params.formativeWeight) ? params.formativeWeight : 40);
-      const sw = Math.max(0, Number.isFinite(params.summativeWeight) ? params.summativeWeight : 60);
-      const totalW = fw + sw;
-      finalScore =
-        totalW > 0
-          ? roundScore2((avgFormative * fw + avgSummative * sw) / totalW)
-          : roundScore2((avgFormative + avgSummative) / 2);
-    } else if (avgFormative !== null) {
-      finalScore = avgFormative;
-    } else if (avgSummative !== null) {
-      finalScore = avgSummative;
-    }
-  } else {
-    const allVals = [...formativeVals, ...summativeVals];
-    finalScore = roundScore2(allVals.reduce((s, v) => s + v, 0) / allVals.length);
+  // Fixed official final grade formula:
+  // Rata² Formatif 20% + Rata² Sumatif Lingkup Materi 30% + SAS 50%.
+  // If any component is empty, normalize across filled component weights.
+  let weightedSum = 0;
+  let activeWeight = 0;
+  if (avgFormative !== null) {
+    weightedSum += avgFormative * 20;
+    activeWeight += 20;
   }
+  if (avgSummativeLm !== null) {
+    weightedSum += avgSummativeLm * 30;
+    activeWeight += 30;
+  }
+  if (sasVal !== null) {
+    weightedSum += sasVal * 50;
+    activeWeight += 50;
+  }
+  const finalScore = activeWeight > 0 ? roundScore2(weightedSum / activeWeight) : null;
 
   return {
     avgFormative,
+    avgSummativeLm,
     avgSummative,
     finalScore,
     filledCount,

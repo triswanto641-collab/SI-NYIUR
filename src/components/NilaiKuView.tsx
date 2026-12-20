@@ -33,7 +33,6 @@ import {
   getTingkatFromClassName,
   SENI_BRANCH_OPTIONS,
   type ClassName,
-  type NilaiKuCalculationMode,
   type NilaiKuConfig,
   type NilaiKuFormativeScoreItem,
   type NilaiKuFormativeUnit,
@@ -66,7 +65,6 @@ interface NilaiKuViewProps {
 interface StudentRowDraft {
   formative: Record<string, string>; // key: `${unitId}::${tpId}`
   summativeUnits: Record<string, string>; // key: unitId
-  sts: string;
   sas: string;
 }
 
@@ -74,7 +72,6 @@ function makeEmptyRowDraft(): StudentRowDraft {
   return {
     formative: {},
     summativeUnits: {},
-    sts: '',
     sas: '',
   };
 }
@@ -131,7 +128,6 @@ function buildDraftFromGradeRecord(rec: NilaiKuGradeRecord): StudentRowDraft {
   return {
     formative,
     summativeUnits,
-    sts: rec.stsScore !== null && Number.isFinite(rec.stsScore) ? String(rec.stsScore) : '',
     sas: rec.sasScore !== null && Number.isFinite(rec.sasScore) ? String(rec.sasScore) : '',
   };
 }
@@ -160,10 +156,9 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
   const [summativeUnits, setSummativeUnits] = useState<NilaiKuSummativeUnit[]>(
     () => createDefaultNilaiKuColumns().summativeUnits
   );
-  const [calculationMode, setCalculationMode] =
-    useState<NilaiKuCalculationMode>('rata_terisi');
-  const [formativeWeight, setFormativeWeight] = useState<number>(40);
-  const [summativeWeight, setSummativeWeight] = useState<number>(60);
+  const calculationMode = 'bobot_komponen' as const;
+  const formativeWeight = 20;
+  const summativeWeight = 80;
   const [kkmInput, setKkmInput] = useState<string>('75');
 
   const [drafts, setDrafts] = useState<Record<string, StudentRowDraft>>({});
@@ -387,9 +382,6 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       if (activeNilaiKuConfig) {
         setFormativeUnits(cloneUnits(activeNilaiKuConfig.formativeUnits));
         setSummativeUnits(cloneUnits(activeNilaiKuConfig.summativeUnits));
-        setCalculationMode(activeNilaiKuConfig.calculationMode || 'rata_terisi');
-        setFormativeWeight(activeNilaiKuConfig.formativeWeight ?? 40);
-        setSummativeWeight(activeNilaiKuConfig.summativeWeight ?? 60);
         setKkmInput(
           String(
             typeof activeNilaiKuConfig.kkm === 'number' && Number.isFinite(activeNilaiKuConfig.kkm)
@@ -401,9 +393,6 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         const defaults = createDefaultNilaiKuColumns();
         setFormativeUnits(defaults.formativeUnits);
         setSummativeUnits(defaults.summativeUnits);
-        setCalculationMode(defaults.calculationMode);
-        setFormativeWeight(defaults.formativeWeight);
-        setSummativeWeight(defaults.summativeWeight);
         setKkmInput(String(fallbackKkm));
       }
     }
@@ -451,10 +440,9 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       {
         formativeScores: NilaiKuFormativeScoreItem[];
         summativeUnitScores: NilaiKuSummativeScoreItem[];
-        stsScore: number | null;
         sasScore: number | null;
         avgFormative: number | null;
-        avgSummative: number | null;
+        avgSummativeLm: number | null;
         finalScore: number | null;
         filledCount: number;
         hasInvalidCell: boolean;
@@ -491,10 +479,6 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         }
       });
 
-      if (d.sts.trim() !== '') hasAnyDraftText = true;
-      const parsedSts = parseScoreInput(d.sts);
-      if (!parsedSts.valid) hasInvalidCell = true;
-
       if (d.sas.trim() !== '') hasAnyDraftText = true;
       const parsedSas = parseScoreInput(d.sas);
       if (!parsedSas.valid) hasInvalidCell = true;
@@ -504,7 +488,6 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         summativeUnits,
         formativeScores,
         summativeUnitScores,
-        stsScore: parsedSts.value,
         sasScore: parsedSas.value,
         calculationMode,
         formativeWeight,
@@ -514,10 +497,9 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       map[stu.id] = {
         formativeScores,
         summativeUnitScores,
-        stsScore: parsedSts.value,
         sasScore: parsedSas.value,
         avgFormative: summary.avgFormative,
-        avgSummative: summary.avgSummative,
+        avgSummativeLm: summary.avgSummativeLm,
         finalScore: summary.finalScore,
         filledCount: summary.filledCount,
         hasInvalidCell,
@@ -621,7 +603,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
   const handleExamScoreChange = (
     studentId: string,
-    field: 'sts' | 'sas',
+    field: 'sas',
     value: string
   ) => {
     dirtyStudentIdsRef.current.add(studentId);
@@ -1032,7 +1014,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
           existingRecord.studentName === cleanStudentName &&
           existingRecord.nis === cleanNis &&
           existingRecord.nisn === cleanNisn &&
-          normScore(existingRecord.stsScore) === normScore(s.stsScore) &&
+          normScore(existingRecord.stsScore) === null &&
           normScore(existingRecord.sasScore) === normScore(s.sasScore) &&
           normScore(existingRecord.finalScore) === normScore(s.finalScore) &&
           sameFormativeScores(existingRecord.formativeScores || [], s.formativeScores) &&
@@ -1045,7 +1027,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         student: stu,
         formativeScores: s.formativeScores,
         summativeUnitScores: s.summativeUnitScores,
-        stsScore: s.stsScore,
+        stsScore: null,
         sasScore: s.sasScore,
         finalScore: s.finalScore,
         existingRecord,
@@ -1138,7 +1120,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       title: 'Hapus Nilai Siswa',
       message: (
         <span>
-          Hapus semua nilai Formatif, Sumatif, STS, dan SAS milik{' '}
+          Hapus semua nilai Formatif, Sumatif Lingkup Materi, dan SAS milik{' '}
           <strong>{stu.name}</strong> pada mata pelajaran{' '}
           <strong>{activeSubject}</strong> ({effectiveClass})?
         </span>
@@ -1229,7 +1211,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       return;
     }
 
-    const totalCols = 3 + totalFormativeTpCols + 1 + summativeUnits.length + 3 + 1;
+    const totalCols = 3 + totalFormativeTpCols + 1 + summativeUnits.length + 2 + 1;
     const row1: (string | number)[] = new Array(totalCols).fill('');
     const row2: (string | number)[] = new Array(totalCols).fill('');
     const row3: (string | number)[] = new Array(totalCols).fill('');
@@ -1266,30 +1248,23 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     cursor += 1;
 
     const sumStartCol = cursor;
-    const sumEndCol = sumStartCol + summativeUnits.length + 2; // LM + STS + SAS + Rata2
+    const sumEndCol = sumStartCol + summativeUnits.length + 1; // LM + Rata2 LM + SAS
     row1[sumStartCol] = 'Penilaian Sumatif';
     merges.push({ s: { r: 3, c: sumStartCol }, e: { r: 3, c: sumEndCol } });
 
     const lmSumStart = cursor;
-    const lmSumEnd = cursor + summativeUnits.length - 1;
-    row2[lmSumStart] = 'Lingkup Materi';
+    const lmSumEnd = cursor + summativeUnits.length; // includes Rata2 Sumatif LM
+    row2[lmSumStart] = 'Sumatif Lingkup Materi';
     if (lmSumEnd > lmSumStart) {
       merges.push({ s: { r: 4, c: lmSumStart }, e: { r: 4, c: lmSumEnd } });
     }
     summativeUnits.forEach((u, idx) => {
       row3[lmSumStart + idx] = u.title;
     });
-    cursor += summativeUnits.length;
-
-    row2[cursor] = 'Sumatif Tengah Semester (STS)';
-    merges.push({ s: { r: 4, c: cursor }, e: { r: 5, c: cursor } });
-    cursor += 1;
+    row3[lmSumEnd] = 'Rata2 Sumatif Lingkup Materi';
+    cursor += summativeUnits.length + 1;
 
     row2[cursor] = 'Sumatif Akhir Semester (SAS)';
-    merges.push({ s: { r: 4, c: cursor }, e: { r: 5, c: cursor } });
-    cursor += 1;
-
-    row2[cursor] = 'Rata-rata Sumatif';
     merges.push({ s: { r: 4, c: cursor }, e: { r: 5, c: cursor } });
     cursor += 1;
 
@@ -1313,11 +1288,9 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         const parsed = parseScoreInput(d.summativeUnits[u.id]);
         cells.push(parsed.valid && parsed.value !== null ? parsed.value : '');
       });
-      const parsedSts = parseScoreInput(d.sts);
+      cells.push(s?.avgSummativeLm !== null && s?.avgSummativeLm !== undefined ? s.avgSummativeLm : '');
       const parsedSas = parseScoreInput(d.sas);
-      cells.push(parsedSts.valid && parsedSts.value !== null ? parsedSts.value : '');
       cells.push(parsedSas.valid && parsedSas.value !== null ? parsedSas.value : '');
-      cells.push(s?.avgSummative !== null && s?.avgSummative !== undefined ? s.avgSummative : '');
       cells.push(s?.finalScore !== null && s?.finalScore !== undefined ? s.finalScore : '');
 
       return cells;
@@ -1325,7 +1298,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
     const aoa = [
       [`DAFTAR NILAI MATA PELAJARAN - ${activeSubject.toUpperCase()}`],
-      [`${settings.schoolName} | Kelas: ${effectiveClass} | Semester: ${semester} | Tahun Ajaran: ${academicYear} | KKM: ${kkm}`],
+      [`${settings.schoolName} | Kelas: ${effectiveClass} | Semester: ${semester} | Tahun Ajaran: ${academicYear} | KKM: ${kkm} | Nilai Akhir: Formatif 20%, Sumatif LM 30%, SAS 50%`],
       [],
       row1,
       row2,
@@ -1366,7 +1339,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                 NilaiKu — Administrasi Penilaian Formatif &amp; Sumatif
               </h2>
               <p className="mt-0.5 text-xs text-sky-100/90">
-                Kelola nilai per mata pelajaran dan kelas mencakup Penilaian Formatif (Lingkup Materi &amp; TP) serta Penilaian Sumatif (Lingkup Materi, STS, SAS) dengan Nilai Akhir otomatis.
+                Kelola nilai per mata pelajaran dan kelas mencakup Penilaian Formatif (Lingkup Materi &amp; TP) serta Penilaian Sumatif (Lingkup Materi &amp; SAS) dengan Nilai Akhir otomatis (Formatif 20%, Sumatif Lingkup Materi 30%, SAS 50%).
               </p>
             </div>
 
@@ -1450,25 +1423,12 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
             </div>
 
             <div className="md:col-span-3">
-              <label
-                htmlFor="nilaiku-calc-mode"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Perhitungan Nilai Akhir Otomatis
-              </label>
-              <div className="flex items-center gap-2">
-                <select
-                  id="nilaiku-calc-mode"
-                  value={calculationMode}
-                  onChange={(e) => {
-                    dirtyConfigRef.current = true;
-                    setCalculationMode(e.target.value as NilaiKuCalculationMode);
-                  }}
-                  className="h-10 w-full rounded-lg border border-emerald-200/90 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-sky-700 focus:outline-none"
-                >
-                  <option value="rata_terisi">Rata-rata Semua Nilai Terisi</option>
-                  <option value="bobot_komponen">Bobot Formatif &amp; Sumatif (%)</option>
-                </select>
+              </span>
+              <div className="flex min-h-10 items-center gap-2 rounded-lg border border-emerald-200/90 bg-emerald-50/50 px-3 py-1.5 text-[11px] font-semibold leading-snug text-emerald-950">
+                <Calculator className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                <span>Nilai Formatif 20%, Sumatif Lingkup Materi 30%, SAS 50%</span>
               </div>
             </div>
 
@@ -1509,53 +1469,6 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               )}
             </div>
           </div>
-
-          {/* Optional Weight Config when Bobot Mode is Active */}
-          {calculationMode === 'bobot_komponen' && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 text-xs text-slate-700">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-950">
-                <Calculator className="h-3.5 w-3.5 text-emerald-700" />
-                Proporsi Bobot:
-              </span>
-              <label className="inline-flex items-center gap-1.5">
-                <span>Formatif</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={formativeWeight}
-                  onChange={(e) => {
-                    dirtyConfigRef.current = true;
-                    const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                    setFormativeWeight(val);
-                    setSummativeWeight(Math.max(0, 100 - val));
-                  }}
-                  className="h-8 w-16 rounded-md border border-emerald-200 bg-white px-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-950 focus:border-sky-700 focus:outline-none"
-                />
-                <span>%</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5">
-                <span>Sumatif (LM + STS + SAS)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={summativeWeight}
-                  onChange={(e) => {
-                    dirtyConfigRef.current = true;
-                    const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                    setSummativeWeight(val);
-                    setFormativeWeight(Math.max(0, 100 - val));
-                  }}
-                  className="h-8 w-16 rounded-md border border-emerald-200 bg-white px-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-950 focus:border-sky-700 focus:outline-none"
-                />
-                <span>%</span>
-              </label>
-              <span className="text-[11px] text-slate-500">
-                Jika salah satu komponen belum diisi, Nilai Akhir otomatis menyesuaikan komponen yang sudah terisi.
-              </span>
-            </div>
-          )}
 
           {/* Action Toolbar & Clean Typographic Metadata */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-emerald-100 pt-4">
@@ -1818,7 +1731,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
               <p className="text-[11px] leading-relaxed text-slate-500">
                 Selain Lingkup Materi Sumatif di atas, tabel otomatis menyediakan kolom{' '}
-                <strong>Sumatif Tengah Semester (STS)</strong>,{' '}
+                <strong>Rata² Sumatif Lingkup Materi</strong>,{' '}
                 <strong>Sumatif Akhir Semester (SAS)</strong>, dan{' '}
                 <strong>Nilai Akhir</strong> yang langsung dihitung otomatis dari nilai yang sudah diinput.
               </p>
@@ -1897,18 +1810,22 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                     </div>
                   </th>
                   <th
-                    colSpan={summativeUnits.length + 3}
+                    colSpan={summativeUnits.length + 2}
                     className="border-r border-slate-200 bg-emerald-50/70 px-3 py-2 text-center text-emerald-900"
                   >
                     Penilaian Sumatif
                   </th>
                   <th
                     rowSpan={3}
-                    className="w-28 border-r border-slate-200 bg-navy-50 px-3 py-2.5 text-center text-navy-900"
+                    title="Nilai Akhir otomatis: Nilai Formatif 20%, Sumatif Lingkup Materi 30%, SAS 50%"
+                    className="w-32 border-r border-slate-200 bg-navy-50 px-2.5 py-2.5 text-center text-navy-900"
                   >
                     <div>Nilai Akhir</div>
                     <div className="mt-0.5 text-[10px] font-normal text-slate-500">
                       Otomatis
+                    </div>
+                    <div className="mt-0.5 text-[9px] font-semibold leading-tight text-navy-700">
+                      20% F · 30% LM · 50% SAS
                     </div>
                   </th>
                   <th
@@ -1967,11 +1884,11 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   </th>
 
                   <th
-                    colSpan={summativeUnits.length}
+                    colSpan={summativeUnits.length + 1}
                     className="border-r border-slate-200 bg-emerald-50/35 px-2 py-1.5 text-center"
                   >
                     <div className="inline-flex items-center gap-1.5">
-                      <span className="font-bold text-slate-800">Lingkup Materi</span>
+                      <span className="font-bold text-slate-800">Sumatif Lingkup Materi</span>
                       <button
                         type="button"
                         onClick={handleAddSummativeUnit}
@@ -1986,29 +1903,11 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
                   <th
                     rowSpan={2}
-                    title="Sumatif Tengah Semester"
-                    className="w-20 border-r border-slate-200 bg-emerald-50/35 px-2 py-2 text-center text-slate-800"
-                  >
-                    <div>STS</div>
-                    <div className="text-[10px] font-normal text-slate-500">Tengah Sem.</div>
-                  </th>
-
-                  <th
-                    rowSpan={2}
                     title="Sumatif Akhir Semester"
                     className="w-20 border-r border-slate-200 bg-emerald-50/35 px-2 py-2 text-center text-slate-800"
                   >
                     <div>SAS</div>
                     <div className="text-[10px] font-normal text-slate-500">Akhir Sem.</div>
-                  </th>
-
-                  <th
-                    rowSpan={2}
-                    title="Rata-rata Penilaian Sumatif yang sudah diisi"
-                    className="w-20 border-r border-slate-200 bg-emerald-50/60 px-2 py-2 text-center text-emerald-900"
-                  >
-                    <div>Rata²</div>
-                    <div className="text-[10px] font-normal text-emerald-700">Sumatif</div>
                   </th>
                 </tr>
 
@@ -2063,6 +1962,16 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                       </div>
                     </th>
                   ))}
+
+                  <th
+                    title="Rata-rata Sumatif Lingkup Materi yang sudah diisi"
+                    className="w-24 min-w-[88px] border-r border-slate-200 bg-emerald-50/55 px-1.5 py-1.5 text-center text-emerald-900"
+                  >
+                    <div className="text-[10px] font-bold leading-tight">Rata² Sumatif</div>
+                    <div className="text-[9.5px] font-medium leading-tight text-emerald-700">
+                      Lingkup Materi
+                    </div>
+                  </th>
                 </tr>
               </thead>
 
@@ -2176,14 +2085,19 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                         );
                       })}
 
-                      {/* STS */}
-                      {(['sts', 'sas'] as const).map((field) => {
-                        const raw = d[field];
+                      {/* Rata2 Sumatif Lingkup Materi */}
+                      <td className="border-r border-slate-200 bg-emerald-50/30 px-2 py-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-900">
+                        {formatNilaiKuScore(summary?.avgSummativeLm)}
+                      </td>
+
+                      {/* SAS */}
+                      {(() => {
+                        const raw = d.sas;
                         const parsed = parseScoreInput(raw);
                         const isInvalid = !parsed.valid;
                         const belowKkm = parsed.valid && parsed.value !== null && parsed.value < kkm;
                         return (
-                          <td key={`${stu.id}_${field}`} className="border-r border-slate-200 px-1.5 py-2 text-center">
+                          <td key={`${stu.id}_sas`} className="border-r border-slate-200 px-1.5 py-2 text-center">
                             <input
                               type="number"
                               min={0}
@@ -2191,10 +2105,10 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                               step="any"
                               value={raw}
                               onChange={(e) =>
-                                handleExamScoreChange(stu.id, field, e.target.value)
+                                handleExamScoreChange(stu.id, 'sas', e.target.value)
                               }
                               placeholder="-"
-                              aria-label={`${stu.name} - ${field.toUpperCase()}`}
+                              aria-label={`${stu.name} - SAS`}
                               className={`h-8 w-16 rounded-md border px-1.5 text-center font-mono text-xs font-semibold tabular-nums focus:outline-none ${
                                 isInvalid
                                   ? 'border-rose-400 bg-rose-50 text-rose-700 focus:border-rose-500'
@@ -2210,12 +2124,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                             )}
                           </td>
                         );
-                      })}
-
-                      {/* Rata2 Sumatif */}
-                      <td className="border-r border-slate-200 bg-emerald-50/25 px-2 py-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-900">
-                        {formatNilaiKuScore(summary?.avgSummative)}
-                      </td>
+                      })()}
 
                       {/* Nilai Akhir (Auto-Computed) */}
                       <td
