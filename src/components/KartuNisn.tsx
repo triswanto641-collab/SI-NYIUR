@@ -35,6 +35,7 @@ export interface KartuNisnStudent {
   ttl: string;
   jenisKelamin: string;
   kelas: string;
+  alamat?: string;
   isManual?: boolean;
   isFallback?: boolean;
   hasModel8355?: boolean;
@@ -67,6 +68,7 @@ const FALLBACK_SAMPLE_STUDENTS: KartuNisnStudent[] = [
     ttl: 'Jelu Air, 14 Maret 2015',
     jenisKelamin: 'Laki-laki',
     kelas: 'Kelas 5',
+    alamat: 'Desa Jelu Air, Kec. Jawai Selatan',
     isFallback: true,
   },
   {
@@ -76,6 +78,7 @@ const FALLBACK_SAMPLE_STUDENTS: KartuNisnStudent[] = [
     ttl: 'Sambas, 22 Juli 2015',
     jenisKelamin: 'Perempuan',
     kelas: 'Kelas 5',
+    alamat: 'Dusun Nyiur Melambai, Desa Jelu Air',
     isFallback: true,
   },
   {
@@ -85,6 +88,7 @@ const FALLBACK_SAMPLE_STUDENTS: KartuNisnStudent[] = [
     ttl: 'Jawai Selatan, 08 Januari 2016',
     jenisKelamin: 'Laki-laki',
     kelas: 'Kelas 4',
+    alamat: 'Desa Jelu Air, Kec. Jawai Selatan',
     isFallback: true,
   },
   {
@@ -94,6 +98,7 @@ const FALLBACK_SAMPLE_STUDENTS: KartuNisnStudent[] = [
     ttl: 'Jelu Air, 19 November 2016',
     jenisKelamin: 'Perempuan',
     kelas: 'Kelas 4',
+    alamat: 'Jl. Pendidikan, Desa Jelu Air',
     isFallback: true,
   },
 ];
@@ -430,10 +435,10 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
             </p>
           </div>
 
-          <div className="grid grid-cols-[16mm_2mm_1fr] items-baseline gap-y-[0.55mm] pt-[0.3mm]">
+          <div className="grid grid-cols-[16mm_2mm_1fr] items-start gap-y-[0.55mm] pt-[0.3mm]">
             <span className="whitespace-nowrap font-semibold text-slate-600">NISN</span>
             <span className="text-center font-semibold text-slate-500">:</span>
-            <span className="truncate font-mono text-[6.3pt] font-extrabold text-[#7f1d1d] tabular-nums">
+            <span className="truncate font-mono text-[6.3pt] font-extrabold leading-[1.15] text-[#7f1d1d] tabular-nums">
               {displayNisn}
             </span>
 
@@ -449,10 +454,10 @@ const KartuNisnFront: React.FC<CardRenderProps> = ({ student, logoSrc, photoSrc 
               {student.jenisKelamin || '-'}
             </span>
 
-            <span className="whitespace-nowrap font-semibold text-slate-600">Kelas</span>
+            <span className="whitespace-nowrap font-semibold text-slate-600">Alamat</span>
             <span className="text-center font-semibold text-slate-500">:</span>
-            <span className="truncate font-semibold text-slate-900">
-              {student.kelas || '-'}
+            <span className="line-clamp-2 font-semibold leading-[1.18] text-slate-900">
+              {student.alamat || '-'}
             </span>
           </div>
         </div>
@@ -685,14 +690,14 @@ function drawPdfCardFront(params: {
   doc.text(nameLines, tx, y + 20.1);
   const metaStartY = nameLines.length > 1 ? y + 25.4 : y + 23.8;
 
-  const rows: Array<[string, string, boolean]> = [
-    ['NISN', displayNisn, true],
-    ['TTL', student.ttl || '-', false],
-    ['Jenis Kelamin', student.jenisKelamin || '-', false],
-    ['Kelas', student.kelas || '-', false],
+  const rows: Array<{ label: string; val: string; highlight?: boolean; maxLines?: number }> = [
+    { label: 'NISN', val: displayNisn, highlight: true },
+    { label: 'TTL', val: student.ttl || '-' },
+    { label: 'Jenis Kelamin', val: student.jenisKelamin || '-' },
+    { label: 'Alamat', val: student.alamat || '-', maxLines: 2 },
   ];
 
-  rows.forEach(([label, val, highlight], idx) => {
+  rows.forEach(({ label, val, highlight, maxLines = 1 }, idx) => {
     const ry = metaStartY + idx * 3.1;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.4);
@@ -701,11 +706,17 @@ function drawPdfCardFront(params: {
     doc.text(':', tx + 16.0, ry, { align: 'center' });
 
     doc.setFont(highlight ? 'courier' : 'helvetica', 'bold');
-    doc.setFontSize(highlight ? 6.0 : 5.4);
+    doc.setFontSize(highlight ? 6.0 : maxLines > 1 ? 5.1 : 5.4);
     if (highlight) doc.setTextColor(127, 29, 29);
     else doc.setTextColor(15, 23, 42);
-    const clipped = doc.splitTextToSize(val, maxTextW - 17.8)[0] || val;
-    doc.text(clipped, tx + 17.4, ry);
+    const lines = doc.splitTextToSize(val, maxTextW - 17.8).slice(0, maxLines);
+    if (lines.length > 1) {
+      lines.forEach((line: string, lineIdx: number) => {
+        doc.text(line, tx + 17.4, ry + lineIdx * 2.25);
+      });
+    } else {
+      doc.text(lines[0] || val, tx + 17.4, ry);
+    }
   });
 
   // Separator line above barcode
@@ -918,6 +929,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
   const [manualTtl, setManualTtl] = useState('');
   const [manualGender, setManualGender] = useState<'Laki-laki' | 'Perempuan'>('Laki-laki');
   const [manualKelas, setManualKelas] = useState<string>(availableClasses[0] || 'Kelas 1');
+  const [manualAlamat, setManualAlamat] = useState('');
 
   // Optional per-student photo overrides (localStorage)
   const [studentPhotos, setStudentPhotos] = useState<Record<string, string>>(() =>
@@ -995,6 +1007,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
         ttl: formatTtlFromModel8355(ext),
         jenisKelamin: formatGenderFromModel8355(ext),
         kelas: stu.className || '-',
+        alamat: (ext?.address || '').trim() || '-',
         hasModel8355: Boolean(ext),
       };
     });
@@ -1032,7 +1045,8 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       return (
         s.nama.toLowerCase().includes(q) ||
         s.nisn.toLowerCase().includes(q) ||
-        s.kelas.toLowerCase().includes(q)
+        s.kelas.toLowerCase().includes(q) ||
+        (s.alamat || '').toLowerCase().includes(q)
       );
     });
   }, [combinedStudents, classFilter, searchQuery]);
@@ -1086,6 +1100,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       ttl: manualTtl.trim() || '-',
       jenisKelamin: manualGender,
       kelas: manualKelas.trim() || 'Kelas 1',
+      alamat: manualAlamat.trim() || '-',
       isManual: true,
     };
 
@@ -1097,6 +1112,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
     setManualNama('');
     setManualNisn('');
     setManualTtl('');
+    setManualAlamat('');
     setShowManualForm(false);
     showToast(`Kartu manual "${cleanNama}" berhasil ditambahkan.`, 'success');
   };
@@ -1723,6 +1739,17 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   <option key={cls} value={cls} />
                 ))}
               </datalist>
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-1">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Alamat</label>
+              <input
+                type="text"
+                value={manualAlamat}
+                onChange={(e) => setManualAlamat(e.target.value)}
+                placeholder="Desa Jelu Air, Kec. Jawai Selatan"
+                className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-[#8b1e24] focus:outline-none focus:ring-2 focus:ring-[#8b1e24]/15"
+              />
             </div>
           </div>
 
