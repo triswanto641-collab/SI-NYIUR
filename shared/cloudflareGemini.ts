@@ -1430,5 +1430,3 @@ export async function handleKisiSoalGenerateRequest(
     );
   }
 }
-
-
