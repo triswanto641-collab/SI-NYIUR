@@ -1791,7 +1791,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   </th>
                   <th
                     rowSpan={3}
-                    className="sticky left-12 z-40 min-w-[210px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-left"
+                    className="sticky left-12 z-40 w-px whitespace-nowrap border-b border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-left"
                   >
                     Nama Siswa
                   </th>
@@ -2001,7 +2001,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                       <td className="sticky left-0 z-10 w-12 min-w-[48px] max-w-[48px] border-b border-r border-slate-200 bg-white px-2.5 py-2 text-center font-mono text-xs font-semibold tabular-nums text-slate-600 group-hover:bg-slate-50">
                         {idx + 1}
                       </td>
-                      <td className="sticky left-12 z-10 border-b border-r border-slate-200 bg-white px-3 py-2 group-hover:bg-slate-50">
+                      <td className="sticky left-12 z-10 w-px whitespace-nowrap border-b border-r border-slate-200 bg-white px-3 py-2 group-hover:bg-slate-50">
                         <p className="font-semibold text-slate-900">{stu.name}</p>
                         <p className="font-mono text-[10px] tabular-nums text-slate-400">
                           {stu.nisn || stu.nis || '-'}
