@@ -4,7 +4,7 @@ import { MONTH_NAMES } from '../types';
 import { INDONESIAN_DAY_NAMES } from '../utils/holidays';
 
 interface LiveClockProps {
-  variant?: 'header' | 'sidebar';
+  variant?: 'header' | 'sidebar' | 'pill';
 }
 
 function getIndonesianZoneLabel(date: Date): string {
@@ -65,6 +65,32 @@ export const LiveClock: React.FC<LiveClockProps> = ({ variant = 'header' }) => {
           )}
         </div>
         <p className="mt-1 truncate text-[11px] text-blue-200/80">{dateText}</p>
+      </div>
+    );
+  }
+
+  if (variant === 'pill') {
+    return (
+      <div
+        className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-slate-200/80 bg-white px-4 text-navy-900 shadow-[0_6px_20px_-6px_rgba(15,41,74,0.1)]"
+        title={`${dateText} | ${timeText} ${zone}`}
+        aria-label={`Tanggal dan jam saat ini ${dateText}, pukul ${timeText} ${zone}`}
+      >
+        <Clock className="h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+        <span className="hidden text-xs font-medium text-slate-600 sm:inline">
+          {dateText}
+        </span>
+        <span aria-hidden="true" className="hidden text-slate-300 sm:inline">
+          |
+        </span>
+        <span className="font-mono text-xs font-bold tracking-wide tabular-nums text-navy-950 sm:text-[13px]">
+          {timeText}
+        </span>
+        {zone && (
+          <span className="font-mono text-[11px] font-semibold text-slate-500">
+            {zone}
+          </span>
+        )}
       </div>
     );
   }

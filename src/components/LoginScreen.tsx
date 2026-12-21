@@ -4,6 +4,7 @@ import {
   Building2,
   Database,
   Layers,
+  Loader2,
   LogIn,
   ShieldCheck,
   User,
@@ -40,6 +41,32 @@ const APP_PILLARS: ReadonlyArray<{
   { label: 'Manajemen Sekolah', Icon: Building2 },
   { label: 'Administrasi Kelas', Icon: BookOpenCheck },
   { label: 'Sistem Terintegrasi', Icon: Layers },
+];
+
+const INITIATOR_APPS: ReadonlyArray<{
+  name: string;
+  title: string;
+  logoUrl: string;
+  alt: string;
+}> = [
+  {
+    name: 'SI-NYIUR',
+    title: 'SI-NYIUR',
+    logoUrl: DEVELOPER_APP_SINYIUR_LOGO_URL,
+    alt: 'Logo Aplikasi SI-NYIUR',
+  },
+  {
+    name: 'Didik.In',
+    title: 'Didik.In',
+    logoUrl: DEVELOPER_APP_DIDIKIN_LOGO_URL,
+    alt: 'Logo Aplikasi Didik.In',
+  },
+  {
+    name: 'Kelas Saku',
+    title: 'CO-PILOT KELAS SAKU',
+    logoUrl: DEVELOPER_APP_KELASSAKU_LOGO_URL,
+    alt: 'Logo Aplikasi CO-PILOT KELAS SAKU',
+  },
 ];
 
 const SHORT_MONTH_NAMES = [
@@ -109,67 +136,80 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="grid min-h-screen grid-cols-1 lg:grid-cols-12">
-      {/* Sisi Kiri: Panel Identitas & Visual SI-NYIUR */}
-      <aside className="relative flex flex-col justify-between gap-10 overflow-hidden bg-navy-950 bg-[linear-gradient(142deg,#071932_0%,#0E305A_38%,#155E8E_72%,#1C7D73_100%)] px-6 py-8 text-white sm:px-10 sm:py-10 lg:col-span-6 lg:px-12 lg:py-12">
-        {/* Aksen gradasi khas logo SI-NYIUR: biru cerah, hijau daun, dan sentuhan kuning lembut */}
+    <div className="grid min-h-screen grid-cols-1 font-sans lg:grid-cols-[3fr_2fr]">
+      {/* Sisi Kiri (60% Desktop): Branding & Informasi */}
+      <aside className="relative order-2 flex flex-col justify-between gap-10 overflow-hidden bg-[#061830] bg-[linear-gradient(142deg,#041124_0%,#0A2547_38%,#0D4B6A_72%,#0D736B_100%)] px-6 py-9 text-white sm:px-10 sm:py-11 lg:order-1 lg:min-h-screen lg:px-14 lg:py-12">
+        {/* Ambient lighting orbs */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-20 h-80 w-80 rounded-full bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.26)_0%,rgba(250,204,21,0.14)_48%,transparent_72%)]"
+          className="pointer-events-none absolute -top-28 -right-24 h-96 w-96 rounded-full bg-[radial-gradient(circle_at_center,rgba(45,212,191,0.22)_0%,rgba(56,189,248,0.08)_46%,transparent_72%)]"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -right-10 h-96 w-96 rounded-full bg-[radial-gradient(circle_at_center,rgba(74,222,128,0.24)_0%,rgba(250,204,21,0.14)_45%,transparent_72%)]"
+          className="pointer-events-none absolute -bottom-32 -left-20 h-[28rem] w-[28rem] rounded-full bg-[radial-gradient(circle_at_center,rgba(14,165,233,0.16)_0%,rgba(16,185,129,0.12)_48%,transparent_74%)]"
         />
 
-        {/* Sentuhan motif IT: grid digital & jalur sirkuit geometris halus */}
+        {/* Minimalist circuit lines & smooth abstract waves */}
         <svg
           aria-hidden="true"
-          viewBox="0 0 800 800"
+          viewBox="0 0 900 900"
           preserveAspectRatio="xMidYMid slice"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.13]"
         >
           <defs>
-            <pattern id="sinyiur-it-grid" width="48" height="48" patternUnits="userSpaceOnUse">
-              <path
-                d="M 48 0 L 0 0 0 48"
-                fill="none"
-                stroke="rgba(186,230,253,0.45)"
-                strokeWidth="0.75"
-              />
-              <circle cx="0" cy="0" r="1.4" fill="rgba(186,230,253,0.65)" />
+            <pattern id="sinyiur-login-dots" width="42" height="42" patternUnits="userSpaceOnUse">
+              <circle cx="1.5" cy="1.5" r="1" fill="rgba(186,230,253,0.65)" />
             </pattern>
           </defs>
-          <rect width="800" height="800" fill="url(#sinyiur-it-grid)" />
-          {/* Jalur sirkuit / konektivitas digital halus */}
-          <g fill="none" stroke="rgba(167,243,208,0.65)" strokeWidth="1.25">
-            <path d="M520 96 H640 L676 132 H760" />
-            <circle cx="520" cy="96" r="4" />
-            <circle cx="760" cy="132" r="3.5" />
-            <path d="M460 192 H568 L600 224 V312" />
-            <circle cx="460" cy="192" r="3.5" />
-            <circle cx="600" cy="312" r="4" />
-            <path d="M40 624 H168 L208 664 H360" />
-            <circle cx="40" cy="624" r="3.5" />
-            <circle cx="360" cy="664" r="4" />
-            <path d="M490 672 H612 L652 632 H768" />
-            <circle cx="490" cy="672" r="4" />
-            <circle cx="768" cy="632" r="3.5" />
+          <rect width="900" height="900" fill="url(#sinyiur-login-dots)" />
+          <g fill="none" stroke="rgba(153,246,228,0.7)" strokeWidth="1.25">
+            <path d="M580 112 H712 L748 148 H856" />
+            <circle cx="580" cy="112" r="3.5" />
+            <circle cx="856" cy="148" r="3" />
+            <path d="M520 220 H636 L668 252 V348" />
+            <circle cx="520" cy="220" r="3" />
+            <circle cx="668" cy="348" r="3.5" />
+            <path d="M36 690 H164 L204 730 H348" />
+            <circle cx="36" cy="690" r="3" />
+            <circle cx="348" cy="730" r="3.5" />
+            <path d="M570 760 H696 L732 724 H864" />
+            <circle cx="570" cy="760" r="3.5" />
+            <circle cx="864" cy="724" r="3" />
           </g>
         </svg>
 
-        {/* Pojok Atas: Logo Tut Wuri Handayani, Pemda, Logo Sekolah & Nama Sekolah dalam 1 kotak abu-abu samar */}
-        <div className="relative z-10">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1200 320"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-48 w-full opacity-25 sm:h-64"
+        >
+          <path
+            d="M0,192 C200,120 380,260 620,196 C840,136 1020,210 1200,148 L1200,320 L0,320 Z"
+            fill="rgba(45,212,191,0.18)"
+          />
+          <path
+            d="M0,236 C240,180 460,290 740,224 C950,174 1080,236 1200,204 L1200,320 L0,320 Z"
+            fill="rgba(56,189,248,0.16)"
+          />
+          <path
+            d="M0,272 C280,230 560,310 860,256 C1020,228 1120,260 1200,248 L1200,320 L0,320 Z"
+            fill="rgba(255,255,255,0.06)"
+          />
+        </svg>
+
+        {/* Header Kiri Atas: Glassmorphism Pill Badge Sekolah */}
+        <header className="relative z-10">
           <div
             aria-label="Logo Tut Wuri Handayani, Pemerintah Kabupaten Sambas, dan SD NEGERI 06 NYIUR MELAMBAI"
-            className="inline-flex w-fit max-w-full flex-wrap items-center gap-2.5 rounded-2xl border border-white/20 bg-slate-300/20 px-3.5 py-2 shadow-xs backdrop-blur-sm sm:flex-nowrap sm:gap-3"
+            className="inline-flex w-fit max-w-full flex-wrap items-center gap-3 rounded-full border border-white/20 bg-white/10 px-4 py-2 shadow-[0_8px_32px_rgba(0,0,0,0.16)] backdrop-blur-md sm:flex-nowrap"
           >
             <div className="flex shrink-0 items-center gap-2">
               <img
                 src={TUT_WURI_LOGO_URL}
                 alt="Logo Tut Wuri Handayani"
-                width={34}
-                height={34}
+                width={32}
+                height={32}
                 referrerPolicy="no-referrer"
                 decoding="async"
                 className="h-7 w-7 object-contain drop-shadow-xs sm:h-8 sm:w-8"
@@ -177,8 +217,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <img
                 src={PEMDA_SAMBAS_LOGO_URL}
                 alt="Logo Pemerintah Kabupaten Sambas"
-                width={34}
-                height={34}
+                width={32}
+                height={32}
                 referrerPolicy="no-referrer"
                 decoding="async"
                 className="h-7 w-7 object-contain drop-shadow-xs sm:h-8 sm:w-8"
@@ -186,158 +226,113 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <img
                 src={LOGIN_SCHOOL_LOGO_URL}
                 alt="Logo SD NEGERI 06 NYIUR MELAMBAI"
-                width={34}
-                height={34}
+                width={32}
+                height={32}
                 referrerPolicy="no-referrer"
                 decoding="async"
                 className="h-7 w-7 object-contain drop-shadow-xs sm:h-8 sm:w-8"
               />
             </div>
 
-            <span aria-hidden="true" className="hidden h-6 w-px shrink-0 bg-white/25 sm:inline-block" />
+            <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-white/25 sm:inline-block" />
 
-            <p className="font-display whitespace-nowrap text-xs font-bold tracking-tight text-white sm:text-sm xl:text-[15px]">
+            <p className="font-display whitespace-nowrap text-xs font-bold tracking-wide text-white sm:text-sm">
               SD NEGERI 06 NYIUR MELAMBAI
             </p>
           </div>
-        </div>
+        </header>
 
-        {/* Konten Utama Identitas, Visi & 4 Pilar Aplikasi */}
-        <div className="relative z-10 my-auto max-w-2xl py-4">
-          <div className="inline-block rounded-none border border-white/15 bg-white/[0.06] px-3.5 py-1.5 backdrop-blur-xs">
-            <p className="text-sm font-semibold tracking-wide text-emerald-200 sm:text-base">
+        {/* Konten Utama (Tengah) */}
+        <div className="relative z-10 my-auto max-w-2xl py-2 lg:py-6">
+          <div className="inline-flex items-center rounded-full border border-teal-200/25 bg-white/10 px-4 py-1.5 backdrop-blur-sm">
+            <span className="text-xs font-semibold tracking-wide text-teal-100 sm:text-sm">
               Sistem Informasi &amp; Produktivitas Guru
-            </p>
+            </span>
           </div>
 
-          <h1 className="font-editorial mt-3.5 text-[1.45rem] font-bold leading-[1.22] tracking-tight text-white sm:text-[1.85rem] lg:text-[1.65rem] xl:text-[2rem] 2xl:text-[2.2rem]">
-            <span className="block sm:whitespace-nowrap">
-              Kelola Administrasi &amp; Pembelajaran
-            </span>
-            <span className="mt-1 block text-emerald-200">
-              Lebih Cepat &amp; Terpadu
-            </span>
+          <h1 className="font-display mt-5 text-[1.85rem] font-extrabold leading-[1.16] tracking-tight text-white [text-wrap:balance] sm:text-[2.45rem] lg:text-[2.25rem] xl:text-[2.85rem]">
+            <span className="block">Kelola Administrasi &amp; Pembelajaran</span>
+            <span className="mt-1.5 block text-teal-300">Lebih Cepat &amp; Terpadu</span>
           </h1>
 
-          <p className="mt-4 max-w-xl text-xs leading-relaxed text-sky-100/90 sm:text-sm">
-            <span className="block">Platform digital terintegrasi untuk mendukung kinerja</span>
-            <span className="block">Kepala Sekolah, Guru dan Tenaga Administrasi</span>
-            <span className="block">di era Kurikulum Merdeka</span>
+          <p className="mt-5 max-w-xl text-sm leading-relaxed text-sky-100/85 sm:text-[15px]">
+            Platform digital terintegrasi untuk mendukung kinerja Kepala Sekolah, Guru dan Tenaga
+            Administrasi di era Kurikulum Merdeka.
           </p>
 
-          {/* 4 Pilar Utama Aplikasi */}
-          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {/* 4 Kartu Fitur (Glassmorphism) */}
+          <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-3.5">
             {APP_PILLARS.map(({ label, Icon }) => (
               <div
                 key={label}
-                className="flex flex-col items-start gap-2 rounded-xl border border-white/15 bg-white/[0.08] px-3 py-2.5 backdrop-blur-xs"
+                className="group flex flex-col items-start gap-3 rounded-2xl border border-white/15 bg-white/[0.08] p-4 backdrop-blur-md transition-all duration-200 hover:border-white/30 hover:bg-white/[0.13]"
               >
-                <Icon className="h-4 w-4 shrink-0 text-emerald-200" />
-                <span className="text-xs font-semibold leading-snug text-white">{label}</span>
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-teal-200 transition-colors duration-200 group-hover:bg-teal-300/20 group-hover:text-teal-100">
+                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                </span>
+                <span className="text-xs font-semibold leading-snug text-white/95 sm:text-[13px]">
+                  {label}
+                </span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Bagian Bawah: Informasi Versi, Inisiator & Update Terakhir */}
-        <div className="relative z-10 flex flex-col gap-2.5 border-t border-white/15 pt-4">
-          <div>
-            <span className="block font-mono text-xs font-semibold tracking-wide tabular-nums text-amber-200/95 sm:text-sm">
+        {/* Footer Kiri Bawah */}
+        <footer className="relative z-10 flex flex-col gap-3 border-t border-white/15 pt-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1">
+            <p className="font-mono text-xs font-semibold tracking-wide tabular-nums text-teal-200 sm:text-[13px]">
               Versi {APP_VERSION}
-            </span>
-            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-sky-100/90 sm:text-sm">
-              <span>Inisiator</span>
-              <User className="h-3.5 w-3.5 shrink-0 text-emerald-200" aria-hidden="true" />
+            </p>
+            <div className="flex items-center gap-1.5 text-xs text-sky-100/90 sm:text-sm">
+              <User className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
+              <span className="text-sky-100/80">Inisiator:</span>
               <span className="font-semibold tracking-wide text-white">TRISWANTO, S.I.P.</span>
             </div>
           </div>
 
-          <div className="self-end inline-flex flex-wrap items-center justify-end gap-x-1 gap-y-0.5 rounded-md border border-white/15 bg-white/[0.07] px-2 py-0.5 text-right text-[10px] leading-tight backdrop-blur-xs">
+          <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[11px] leading-tight backdrop-blur-sm">
             <span className="text-sky-100/80">Update Terakhir:</span>
             <span className="font-semibold tabular-nums text-white">{lastUpdatedText}</span>
           </div>
-        </div>
+        </footer>
       </aside>
 
-      {/* Sisi Kanan: Panel Login Terfokus dengan Sentuhan Warna Abu-abu & Nuansa IT */}
-      <section className="relative flex flex-col justify-between overflow-hidden bg-slate-200/75 bg-[linear-gradient(160deg,#e2e8f0_0%,#f1f5f9_55%,#dfe6ef_100%)] px-5 py-6 sm:px-10 sm:py-8 lg:col-span-6 lg:px-12">
-        {/* Latar belakang nuansa IT (grid halus, node konektivitas, dan jalur sirkuit ringan) */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 800 800"
-          preserveAspectRatio="xMidYMid slice"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-90"
-        >
-          <defs>
-            <pattern
-              id="sinyiur-right-it-grid"
-              width="44"
-              height="44"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 44 0 L 0 0 0 44"
-                fill="none"
-                stroke="rgba(15,41,74,0.055)"
-                strokeWidth="0.75"
-              />
-              <circle cx="0" cy="0" r="1.35" fill="rgba(14,116,144,0.14)" />
-            </pattern>
-          </defs>
-          <rect width="800" height="800" fill="url(#sinyiur-right-it-grid)" />
-          <g fill="none" stroke="rgba(15,41,74,0.095)" strokeWidth="1.25">
-            <path d="M24 112 H152 L192 152 V240" />
-            <circle cx="24" cy="112" r="3.5" fill="rgba(14,116,144,0.15)" />
-            <circle cx="192" cy="240" r="3.5" />
-            <path d="M72 590 H210 L256 544 H352" />
-            <circle cx="72" cy="590" r="3.5" />
-            <circle cx="352" cy="544" r="3.5" fill="rgba(16,185,129,0.22)" />
-            <path d="M510 664 H648 L688 624 H780" />
-            <circle cx="510" cy="664" r="3.5" />
-            <circle cx="780" cy="624" r="3.5" fill="rgba(14,116,144,0.18)" />
-            <path d="M620 430 H710 L746 394 V290" />
-            <circle cx="620" cy="430" r="3" />
-            <circle cx="746" cy="290" r="3.5" />
-          </g>
-        </svg>
-
-        {/* Aksen bulat-bulat dekoratif di pojok kanan atas */}
+      {/* Sisi Kanan (40% Desktop): Portal Login */}
+      <section className="relative order-1 flex flex-col justify-between overflow-hidden bg-[#F8FAFC] px-5 py-6 sm:px-8 sm:py-8 lg:order-2 lg:min-h-screen lg:px-10">
+        {/* Subtle grid pattern background */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 right-0 h-72 w-72 overflow-hidden"
-        >
-          <div className="absolute -top-20 -right-20 h-60 w-60 rounded-full border border-navy-900/10 bg-navy-900/[0.045]" />
-          <div className="absolute -top-8 -right-8 h-40 w-40 rounded-full border border-sky-600/15 bg-sky-400/10" />
-          <div className="absolute top-6 right-24 h-12 w-12 rounded-full border border-emerald-600/20 bg-emerald-400/15" />
-          <div className="absolute top-24 right-8 h-8 w-8 rounded-full border border-navy-800/15 bg-white/55" />
-          <div className="absolute top-5 right-40 h-4 w-4 rounded-full bg-amber-400/35" />
-          <div className="absolute top-16 right-40 h-2.5 w-2.5 rounded-full bg-navy-800/20" />
-          <div className="absolute top-36 right-20 h-3.5 w-3.5 rounded-full bg-sky-500/25" />
-          <div className="absolute top-36 right-5 h-5 w-5 rounded-full bg-emerald-500/20" />
-        </div>
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(15,41,74,0.045)_1px,transparent_1px),linear-gradient(to_bottom,rgba(15,41,74,0.045)_1px,transparent_1px)] bg-[size:32px_32px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.25)_0%,rgba(248,250,252,0.88)_78%,#F8FAFC_100%)]"
+        />
 
-        {/* Top Utility Strip */}
-        <header className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2">
+        {/* Pojok Kanan Atas: Info Inisiator + Widget Jam Real-Time */}
+        <header className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => setAboutModalOpen(true)}
             title="Sambutan & Biodata Inisiator"
             aria-label="Tampilkan Sambutan dan Biodata Inisiator"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-300/90 bg-white/90 text-xs font-extrabold leading-none text-navy-900 shadow-xs backdrop-blur-xs transition-colors hover:border-navy-900 hover:bg-navy-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-xs font-extrabold leading-none text-navy-900 shadow-[0_4px_14px_-4px_rgba(15,41,74,0.12)] transition-all duration-150 hover:border-navy-900 hover:bg-navy-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700"
           >
             !
           </button>
+
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <LiveClock variant="header" />
+            <LiveClock variant="pill" />
             <OfflineIndicator />
           </div>
         </header>
 
-        {/* Formulir / Tombol Masuk */}
-        <main className="relative z-10 mx-auto my-8 w-full max-w-md">
-          <div className="rounded-2xl border border-slate-300/80 bg-white p-6 shadow-sm sm:p-8">
+        {/* Kartu Login Utama (Tengah) */}
+        <main className="relative z-10 mx-auto my-8 w-full max-w-[432px] lg:my-6">
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-7 shadow-[0_24px_60px_-20px_rgba(15,41,74,0.14),0_6px_20px_-8px_rgba(15,41,74,0.06)] sm:p-9">
             <div className="flex flex-col items-center text-center">
-              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border border-slate-100 bg-white p-1.5 shadow-[0_10px_28px_-10px_rgba(15,41,74,0.18)]">
                 <img
                   src={APP_LOGO_URL}
                   alt="Logo Aplikasi SI-NYIUR"
@@ -348,13 +343,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 />
               </div>
 
-              <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-navy-700">
-                Portal Resmi Aplikasi Sekolah
+              <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.14em] text-navy-700/85">
+                PORTAL RESMI APLIKASI SEKOLAH
               </p>
-              <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-navy-900 sm:text-2xl [text-wrap:balance]">
+              <h2 className="mt-1.5 font-display text-[1.4rem] font-extrabold tracking-tight text-navy-950 [text-wrap:balance] sm:text-[1.6rem]">
                 Masuk ke Aplikasi SI-NYIUR
               </h2>
-              <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
+              <p className="mt-2.5 max-w-[34ch] text-[13px] leading-relaxed text-slate-500">
                 Kepala Sekolah, Guru, Admin Sekolah dapat masuk otomatis menggunakan akun yang sudah
                 terdaftar.
               </p>
@@ -363,7 +358,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             {errorMessage && (
               <div
                 role="alert"
-                className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                className="mt-5 rounded-xl border border-rose-200 border-l-4 border-l-rose-500 bg-rose-50/90 px-4 py-3 text-left text-xs font-medium leading-relaxed text-rose-800"
               >
                 {errorMessage}
               </div>
@@ -372,7 +367,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             {!errorMessage && infoMessage && (
               <div
                 role="status"
-                className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800"
+                className="mt-5 rounded-xl border border-amber-200/80 border-l-4 border-l-amber-400 bg-amber-50/95 px-4 py-3 text-left text-xs font-medium leading-relaxed text-amber-900"
               >
                 {infoMessage}
               </div>
@@ -383,94 +378,68 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 type="button"
                 onClick={handleLogin}
                 disabled={loading}
-                className="inline-flex h-12 w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-xl bg-navy-900 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-12 w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-xl bg-[linear-gradient(135deg,#0B2545_0%,#0F3560_52%,#0E5A78_100%)] px-6 text-sm font-semibold text-white shadow-[0_12px_26px_-10px_rgba(15,41,74,0.52)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_30px_-10px_rgba(15,41,74,0.58)] hover:brightness-110 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-65 disabled:hover:translate-y-0 sm:h-[52px]"
               >
-                <LogIn className="h-4 w-4 shrink-0" />
+                {loading ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
                 <span>{loading ? 'Menghubungkan ke Google...' : 'Masuk'}</span>
               </button>
-              <p className="mt-2.5 text-center text-xs text-slate-500">
+              <p className="mt-3 text-center text-xs text-slate-500">
                 Menggunakan akun Google atau belajar.id
               </p>
             </div>
 
-            <div className="mt-5 border-t border-slate-100 pt-4">
-              <div className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50 px-3.5 py-2 text-center text-xs font-medium text-slate-600">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+            <div className="mt-6 flex flex-col items-center border-t border-slate-100 pt-5">
+              <div className="inline-flex items-center justify-center gap-2 rounded-full border border-emerald-200/80 bg-emerald-50/80 px-4 py-1.5 text-xs font-medium text-emerald-800">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
                 <span>Data tersimpan aman di cloud</span>
               </div>
-              <p className="mt-3 text-center text-[11px] font-medium tabular-nums tracking-wide text-slate-500">
+              <p className="mt-3.5 text-center text-[11px] font-medium tracking-wide tabular-nums text-slate-400">
                 © 2026 SI-NYIUR
               </p>
             </div>
           </div>
         </main>
 
-        {/* Footer Aplikasi Inisiator (Tengah Bawah Bilah Kanan dalam 1 Kotak Tanpa Sudut) */}
-        <footer className="relative z-10 flex w-full justify-center text-xs text-slate-600">
+        {/* Bagian Bawah Kartu Login: Aplikasi Inisiator */}
+        <footer className="relative z-10 flex w-full flex-col items-center gap-2 text-center">
+          <span className="text-[11px] font-semibold tracking-wide text-slate-500">
+            Aplikasi Inisiator
+          </span>
           <div
             aria-label="Aplikasi Inisiator: SI-NYIUR, Didik.In, dan Kelas Saku"
-            className="flex flex-col items-center gap-1.5"
+            className="inline-flex items-center justify-center gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-2 shadow-[0_6px_20px_-8px_rgba(15,41,74,0.08)] backdrop-blur-sm sm:gap-4"
           >
-            <span className="text-[10px] font-semibold tracking-wide text-slate-600">
-              Aplikasi Inisiator
-            </span>
-            <div className="inline-flex items-center justify-center gap-3.5 rounded-none border border-slate-300/80 bg-white/80 px-3.5 py-1.5 shadow-xs backdrop-blur-xs">
-              <div className="flex flex-col items-center gap-0.5" title="SI-NYIUR">
-                <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-none border border-slate-300/80 bg-white p-0.5 sm:h-7 sm:w-7">
-                  <img
-                    src={DEVELOPER_APP_SINYIUR_LOGO_URL}
-                    alt="Logo Aplikasi SI-NYIUR"
-                    width={28}
-                    height={28}
-                    decoding="async"
-                    className="h-full w-full object-contain"
-                  />
+            {INITIATOR_APPS.map((app, index) => (
+              <React.Fragment key={app.name}>
+                {index > 0 && <span aria-hidden="true" className="h-7 w-px bg-slate-200" />}
+                <div
+                  className="flex flex-col items-center gap-1"
+                  title={app.title}
+                >
+                  <div className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-lg border border-slate-200/70 bg-white p-0.5 shadow-2xs sm:h-8 sm:w-8">
+                    <img
+                      src={app.logoUrl}
+                      alt={app.alt}
+                      width={30}
+                      height={30}
+                      loading={app.name === 'Kelas Saku' ? 'eager' : undefined}
+                      decoding="async"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <span className="whitespace-nowrap text-[10px] font-semibold tracking-tight text-slate-600">
+                    {app.name}
+                  </span>
                 </div>
-                <span className="text-[9px] font-semibold tracking-tight text-slate-700">
-                  SI-NYIUR
-                </span>
-              </div>
-
-              <span aria-hidden="true" className="h-6 w-px bg-slate-300/75" />
-
-              <div className="flex flex-col items-center gap-0.5" title="Didik.In">
-                <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-none border border-slate-300/80 bg-white p-0.5 sm:h-7 sm:w-7">
-                  <img
-                    src={DEVELOPER_APP_DIDIKIN_LOGO_URL}
-                    alt="Logo Aplikasi Didik.In"
-                    width={28}
-                    height={28}
-                    decoding="async"
-                    className="h-full w-full object-contain"
-                  />
-                </div>
-                <span className="text-[9px] font-semibold tracking-tight text-slate-700">
-                  Didik.In
-                </span>
-              </div>
-
-              <span aria-hidden="true" className="h-6 w-px bg-slate-300/75" />
-
-              <div className="flex flex-col items-center gap-0.5" title="CO-PILOT KELAS SAKU">
-                <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-none border border-slate-300/80 bg-white p-0.5 sm:h-7 sm:w-7">
-                  <img
-                    src={DEVELOPER_APP_KELASSAKU_LOGO_URL}
-                    alt="Logo Aplikasi CO-PILOT KELAS SAKU"
-                    width={28}
-                    height={28}
-                    loading="eager"
-                    decoding="async"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                    className="h-full w-full object-contain"
-                  />
-                </div>
-                <span className="whitespace-nowrap text-[9px] font-semibold tracking-tight text-slate-700">
-                  Kelas Saku
-                </span>
-              </div>
-            </div>
+              </React.Fragment>
+            ))}
           </div>
         </footer>
       </section>
