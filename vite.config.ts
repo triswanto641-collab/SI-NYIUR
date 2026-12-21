@@ -68,7 +68,7 @@ export default defineConfig(() => {
             /^\/registerSW\.js$/,
             /^\/dev-sw\.js/,
           ],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           globIgnores: [
             'assets/aistudio/image_*.png',
             'assets/aistudio/512x512_*.png',

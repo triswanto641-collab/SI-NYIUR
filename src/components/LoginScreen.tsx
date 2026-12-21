@@ -68,6 +68,36 @@ const INITIATOR_APPS: ReadonlyArray<{
   },
 ];
 
+const MERDEKA_LOGOS: ReadonlyArray<{
+  src: string;
+  alt: string;
+  title: string;
+  width: number;
+  height: number;
+}> = [
+  {
+    src: '/assets/aistudio/Logo_Merdeka_Belajar_merah_solid-07_27985e76.png',
+    alt: 'Logo Merdeka Belajar',
+    title: 'Merdeka Belajar',
+    width: 167,
+    height: 96,
+  },
+  {
+    src: '/assets/aistudio/Kurikulum_Merdeka_f9641a8c.png',
+    alt: 'Logo Kurikulum Merdeka',
+    title: 'Kurikulum Merdeka',
+    width: 258,
+    height: 96,
+  },
+  {
+    src: '/assets/aistudio/merdeka-mengajar_89b39028.webp',
+    alt: 'Logo Merdeka Mengajar',
+    title: 'Merdeka Mengajar',
+    width: 247,
+    height: 96,
+  },
+];
+
 const SHORT_MONTH_NAMES = [
   'Jan',
   'Feb',
@@ -309,7 +339,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.25)_0%,rgba(248,250,252,0.88)_78%,#F8FAFC_100%)]"
         />
 
-        {/* Pojok Atas: Info Inisiator + Indikator Offline */}
+        {/* Pojok Atas: Info Inisiator + Logo Merdeka & Indikator Offline */}
         <header className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
@@ -323,6 +353,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           <div className="flex flex-wrap items-center justify-end gap-2">
             <OfflineIndicator />
+            <div
+              aria-label="Merdeka Belajar, Kurikulum Merdeka, dan Merdeka Mengajar"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-2.5 py-1.5 shadow-[0_6px_18px_-8px_rgba(15,41,74,0.1)] backdrop-blur-sm sm:gap-2.5 sm:px-3"
+            >
+              {MERDEKA_LOGOS.map((logo, idx) => (
+                <React.Fragment key={logo.title}>
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="h-4 w-px shrink-0 bg-slate-200/90 sm:h-5" />
+                  )}
+                  <img
+                    src={logo.src}
+                    alt={logo.alt}
+                    title={logo.title}
+                    width={logo.width}
+                    height={logo.height}
+                    decoding="async"
+                    className="h-5 w-auto shrink-0 object-contain sm:h-6"
+                  />
+                </React.Fragment>
+              ))}
+            </div>
           </div>
         </header>
 
