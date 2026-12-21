@@ -20,7 +20,6 @@ import {
   PEMDA_SAMBAS_LOGO_URL,
   TUT_WURI_LOGO_URL,
 } from '../types';
-import { LiveClock } from './LiveClock';
 import { OfflineIndicator } from './OfflineIndicator';
 
 const DeveloperAboutModal = lazy(() =>
@@ -310,7 +309,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.25)_0%,rgba(248,250,252,0.88)_78%,#F8FAFC_100%)]"
         />
 
-        {/* Pojok Kanan Atas: Info Inisiator + Widget Jam Real-Time */}
+        {/* Pojok Atas: Info Inisiator + Indikator Offline */}
         <header className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
@@ -323,7 +322,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <LiveClock variant="pill" />
             <OfflineIndicator />
           </div>
         </header>

@@ -311,6 +311,60 @@ function clearLastActivityMs(uid?: string | null): void {
   }
 }
 
+interface CachedVerifiedSession {
+  uid: string;
+  email: string;
+  grantedExplicitAdmin: boolean;
+  teacherName: string;
+  verifiedAt: number;
+}
+
+function getVerifiedSessionStorageKey(uid: string): string {
+  return `sinyiur_verified_session_${uid}`;
+}
+
+function readCachedVerifiedSession(uid: string, emailLower: string): CachedVerifiedSession | null {
+  try {
+    const raw = localStorage.getItem(getVerifiedSessionStorageKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedVerifiedSession>;
+    if (
+      parsed &&
+      parsed.uid === uid &&
+      typeof parsed.email === 'string' &&
+      parsed.email.trim().toLowerCase() === emailLower
+    ) {
+      return {
+        uid,
+        email: emailLower,
+        grantedExplicitAdmin: Boolean(parsed.grantedExplicitAdmin),
+        teacherName: typeof parsed.teacherName === 'string' ? parsed.teacherName : '',
+        verifiedAt: typeof parsed.verifiedAt === 'number' ? parsed.verifiedAt : 0,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedVerifiedSession(session: CachedVerifiedSession): void {
+  try {
+    localStorage.setItem(getVerifiedSessionStorageKey(session.uid), JSON.stringify(session));
+  } catch {
+    // Ignore storage errors in restricted iframes
+  }
+}
+
+function clearCachedVerifiedSession(uid?: string | null): void {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(getVerifiedSessionStorageKey(uid));
+  } catch {
+    // Ignore storage errors in restricted iframes
+  }
+}
+
 export default function App() {
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
@@ -615,6 +669,7 @@ export default function App() {
 
         if (!user.emailVerified || !emailLower) {
           justLoggedInRef.current = false;
+          clearCachedVerifiedSession(user.uid);
           setAuthError(
             'Akun Google Anda belum terverifikasi. Gunakan akun Google / belajar.id yang valid dan terverifikasi.'
           );
@@ -634,6 +689,7 @@ export default function App() {
           const storedLastActivity = readLastActivityMs(user.uid);
           if (storedLastActivity > 0 && bootNow - storedLastActivity >= IDLE_TIMEOUT_MS) {
             clearLastActivityMs(user.uid);
+            clearCachedVerifiedSession(user.uid);
             setAuthError(null);
             setAuthNotice(
               'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 20 menit. Silakan klik Masuk untuk login kembali menggunakan akun Google atau belajar.id yang terdaftar.'
@@ -652,86 +708,116 @@ export default function App() {
 
         let grantedExplicitAdmin = false;
         let verifiedRegisteredName = '';
+        let restoredFromOfflineCache = false;
         if (!isBootAdmin) {
-          try {
-            const adminRef = doc(db, 'admins', user.uid);
-            const accountsQuery = query(
-              collection(db, 'teacher_accounts'),
-              where('email', '==', emailLower)
-            );
-            const [adminSnap, accSnap] = await Promise.all([
-              resilientGetDoc(adminRef),
-              resilientGetDocs(accountsQuery, {
-                collectionName: 'teacher_accounts',
-                schoolId: null,
-                filterFn: (d) => String(d.email || '').trim().toLowerCase() === emailLower,
-              }),
-            ]);
-            const adminExists = adminSnap.exists();
-            const accDocsData = accSnap.docs.map((d) => d.data() as Record<string, unknown>);
+          const isDeviceOffline =
+            typeof navigator !== 'undefined' && navigator.onLine === false;
+          const cachedVerified = readCachedVerifiedSession(user.uid, emailLower);
 
-            if (seq !== authCheckSeqRef.current) return;
-
-            grantedExplicitAdmin = adminExists;
-            const matchingAccounts = accDocsData.filter(
-              (d) => !d.schoolId || d.schoolId === SCHOOL_ID
-            );
-            const activeMatchedAcc =
-              matchingAccounts.find((acc) => acc.isActive !== false) || matchingAccounts[0];
-            verifiedRegisteredName = String(activeMatchedAcc?.teacherName || '').trim();
-
-            if (!grantedExplicitAdmin) {
-              if (matchingAccounts.length === 0) {
-                justLoggedInRef.current = false;
-                setAuthError(
-                  'Akun Anda Belum terdaftar. Silahkan hubungi Admin SI-NYIUR.'
-                );
-                try {
-                  await signOut(auth);
-                } catch {
-                  // Ignore signOut failure
-                }
-                if (seq === authCheckSeqRef.current) {
-                  resetSignedOutState();
-                }
-                return;
-              }
-
-              const hasActiveAccount = matchingAccounts.some((acc) => acc.isActive !== false);
-              if (!hasActiveAccount) {
-                justLoggedInRef.current = false;
-                setAuthError(
-                  `Akun Guru Anda (${emailLower}) berstatus Nonaktif. Silakan hubungi Admin Sekolah untuk mengaktifkan kembali akun Anda.`
-                );
-                try {
-                  await signOut(auth);
-                } catch {
-                  // Ignore signOut failure
-                }
-                if (seq === authCheckSeqRef.current) {
-                  resetSignedOutState();
-                }
-                return;
-              }
-            }
-          } catch (verifyErr) {
-            console.warn('Gagal memverifikasi pendaftaran akun guru:', verifyErr);
-            if (seq !== authCheckSeqRef.current) return;
-            justLoggedInRef.current = false;
-            setAuthError(
-              isFirestoreQuotaExceededError(verifyErr) || isSupabasePermissionError(verifyErr)
-                ? 'Kuota baca harian Firestore telah tercapai dan cadangan Supabase belum diberi izin akses tabel backup_records. Silakan aktifkan GRANT tabel Supabase atau coba kembali setelah kuota reset.'
-                : 'Gagal memverifikasi status pendaftaran akun Anda. Pastikan koneksi internet aktif lalu coba masuk kembali.'
-            );
+          if (isDeviceOffline && cachedVerified) {
+            grantedExplicitAdmin = cachedVerified.grantedExplicitAdmin;
+            verifiedRegisteredName = cachedVerified.teacherName;
+            restoredFromOfflineCache = true;
+          } else {
             try {
-              await signOut(auth);
-            } catch {
-              // Ignore signOut failure
+              const adminRef = doc(db, 'admins', user.uid);
+              const accountsQuery = query(
+                collection(db, 'teacher_accounts'),
+                where('email', '==', emailLower)
+              );
+              const [adminSnap, accSnap] = await Promise.all([
+                resilientGetDoc(adminRef),
+                resilientGetDocs(accountsQuery, {
+                  collectionName: 'teacher_accounts',
+                  schoolId: null,
+                  filterFn: (d) => String(d.email || '').trim().toLowerCase() === emailLower,
+                }),
+              ]);
+              const adminExists = adminSnap.exists();
+              const accDocsData = accSnap.docs.map((d) => d.data() as Record<string, unknown>);
+
+              if (seq !== authCheckSeqRef.current) return;
+
+              grantedExplicitAdmin = adminExists;
+              const matchingAccounts = accDocsData.filter(
+                (d) => !d.schoolId || d.schoolId === SCHOOL_ID
+              );
+              const activeMatchedAcc =
+                matchingAccounts.find((acc) => acc.isActive !== false) || matchingAccounts[0];
+              verifiedRegisteredName = String(activeMatchedAcc?.teacherName || '').trim();
+
+              if (!grantedExplicitAdmin) {
+                if (matchingAccounts.length === 0) {
+                  justLoggedInRef.current = false;
+                  clearCachedVerifiedSession(user.uid);
+                  setAuthError(
+                    'Akun Anda Belum terdaftar. Silahkan hubungi Admin SI-NYIUR.'
+                  );
+                  try {
+                    await signOut(auth);
+                  } catch {
+                    // Ignore signOut failure
+                  }
+                  if (seq === authCheckSeqRef.current) {
+                    resetSignedOutState();
+                  }
+                  return;
+                }
+
+                const hasActiveAccount = matchingAccounts.some((acc) => acc.isActive !== false);
+                if (!hasActiveAccount) {
+                  justLoggedInRef.current = false;
+                  clearCachedVerifiedSession(user.uid);
+                  setAuthError(
+                    `Akun Guru Anda (${emailLower}) berstatus Nonaktif. Silakan hubungi Admin Sekolah untuk mengaktifkan kembali akun Anda.`
+                  );
+                  try {
+                    await signOut(auth);
+                  } catch {
+                    // Ignore signOut failure
+                  }
+                  if (seq === authCheckSeqRef.current) {
+                    resetSignedOutState();
+                  }
+                  return;
+                }
+              }
+
+              writeCachedVerifiedSession({
+                uid: user.uid,
+                email: emailLower,
+                grantedExplicitAdmin,
+                teacherName: verifiedRegisteredName,
+                verifiedAt: Date.now(),
+              });
+            } catch (verifyErr) {
+              console.warn('Gagal memverifikasi pendaftaran akun guru:', verifyErr);
+              if (seq !== authCheckSeqRef.current) return;
+              if (
+                cachedVerified &&
+                (isDeviceOffline || isTransientFirestoreOfflineError(verifyErr))
+              ) {
+                grantedExplicitAdmin = cachedVerified.grantedExplicitAdmin;
+                verifiedRegisteredName = cachedVerified.teacherName;
+                restoredFromOfflineCache = true;
+              } else {
+                justLoggedInRef.current = false;
+                setAuthError(
+                  isFirestoreQuotaExceededError(verifyErr) || isSupabasePermissionError(verifyErr)
+                    ? 'Kuota baca harian Firestore telah tercapai dan cadangan Supabase belum diberi izin akses tabel backup_records. Silakan aktifkan GRANT tabel Supabase atau coba kembali setelah kuota reset.'
+                    : 'Gagal memverifikasi status pendaftaran akun Anda. Pastikan koneksi internet aktif lalu coba masuk kembali.'
+                );
+                try {
+                  await signOut(auth);
+                } catch {
+                  // Ignore signOut failure
+                }
+                if (seq === authCheckSeqRef.current) {
+                  resetSignedOutState();
+                }
+                return;
+              }
             }
-            if (seq === authCheckSeqRef.current) {
-              resetSignedOutState();
-            }
-            return;
           }
         }
 
@@ -777,6 +863,11 @@ export default function App() {
           setLibraryMenuOpen(false);
           setAbsensiMenuOpen(false);
           showToastRef.current('Berhasil masuk dan menyinkronkan data dari Cloud Firestore.', 'success');
+        } else if (restoredFromOfflineCache) {
+          showToastRef.current(
+            'Mode Offline aktif — menggunakan data tersimpan lokal. Perubahan akan disinkronkan otomatis saat internet kembali.',
+            'info'
+          );
         }
 
         void ensureUserProfile(user, {
@@ -821,6 +912,7 @@ export default function App() {
       idleLogoutInFlightRef.current = true;
       justLoggedInRef.current = false;
       clearLastActivityMs(uid);
+      clearCachedVerifiedSession(uid);
       setAuthError(null);
       setAuthNotice(
         'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 20 menit. Silakan klik Masuk untuk login kembali menggunakan akun yang terdaftar.'
@@ -2877,6 +2969,7 @@ export default function App() {
     try {
       justLoggedInRef.current = false;
       clearLastActivityMs(firebaseUser?.uid);
+      clearCachedVerifiedSession(firebaseUser?.uid);
       setAuthNotice(null);
       await signOut(auth);
       setActiveTab('home');
