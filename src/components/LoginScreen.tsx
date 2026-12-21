@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   BookOpenCheck,
   Building2,
@@ -9,6 +10,7 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
+import { db } from '../firebase';
 import {
   APP_LOGO_URL,
   APP_VERSION,
@@ -19,7 +21,13 @@ import {
   LOGIN_SCHOOL_LOGO_URL,
   PEMDA_SAMBAS_LOGO_URL,
   TUT_WURI_LOGO_URL,
+  type DeveloperProfile,
 } from '../types';
+import {
+  loadCachedDeveloperProfile,
+  normalizeDeveloperProfile,
+  saveCachedDeveloperProfile,
+} from '../utils/developerProfile';
 import { OfflineIndicator } from './OfflineIndicator';
 
 const DeveloperAboutModal = lazy(() =>
@@ -28,6 +36,7 @@ const DeveloperAboutModal = lazy(() =>
 
 interface LoginScreenProps {
   onGoogleLogin: () => Promise<void>;
+  developerProfile?: DeveloperProfile;
   errorMessage?: string | null;
   infoMessage?: string | null;
 }
@@ -148,12 +157,42 @@ function formatLastUpdatedIndonesian(): string {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onGoogleLogin,
+  developerProfile,
   errorMessage,
   infoMessage,
 }) => {
   const [loading, setLoading] = useState(false);
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
+  const [liveProfile, setLiveProfile] = useState<DeveloperProfile>(
+    () => developerProfile ?? loadCachedDeveloperProfile() ?? DEFAULT_DEVELOPER_PROFILE
+  );
   const lastUpdatedText = formatLastUpdatedIndonesian();
+
+  useEffect(() => {
+    if (developerProfile) {
+      setLiveProfile(developerProfile);
+    }
+  }, [developerProfile]);
+
+  useEffect(() => {
+    if (!aboutModalOpen) return;
+    let cancelled = false;
+    const fetchPublicDeveloperProfile = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'developer_profile', 'main'));
+        if (cancelled || !snap.exists()) return;
+        const normalized = normalizeDeveloperProfile(snap.data());
+        setLiveProfile(normalized);
+        saveCachedDeveloperProfile(normalized);
+      } catch {
+        // Offline or network error: keep prop/cached profile visible
+      }
+    };
+    void fetchPublicDeveloperProfile();
+    return () => {
+      cancelled = true;
+    };
+  }, [aboutModalOpen]);
 
   const handleLogin = async () => {
     setLoading(true);
@@ -498,7 +537,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <DeveloperAboutModal
             open={aboutModalOpen}
             onClose={() => setAboutModalOpen(false)}
-            developerProfile={DEFAULT_DEVELOPER_PROFILE}
+            developerProfile={liveProfile}
             isDeveloperAccount={false}
             onSaveDeveloperProfile={async () => {}}
           />

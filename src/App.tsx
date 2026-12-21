@@ -56,6 +56,11 @@ import { PrintProvider } from './components/PrintProvider';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useToast } from './components/Toast';
 import { performHardAutoRefresh } from './utils/autoRefresh';
+import {
+  loadCachedDeveloperProfile,
+  normalizeDeveloperProfile,
+  saveCachedDeveloperProfile,
+} from './utils/developerProfile';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const AdministrasiSuratView = lazyWithRetry(() =>
@@ -465,7 +470,7 @@ export default function App() {
   const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
   const [hasExistingAppConfig, setHasExistingAppConfig] = useState(false);
   const [developerProfile, setDeveloperProfile] = useState<DeveloperProfile>(
-    DEFAULT_DEVELOPER_PROFILE
+    () => loadCachedDeveloperProfile() ?? DEFAULT_DEVELOPER_PROFILE
   );
   const [customMenus, setCustomMenus] = useState<CustomMenuItem[]>([]);
   const [homeShortcuts, setHomeShortcuts] = useState<HomeShortcutItem[]>([]);
@@ -607,7 +612,7 @@ export default function App() {
         setHasExistingSettings(false);
         setAppConfig(DEFAULT_APP_CONFIG);
         setHasExistingAppConfig(false);
-        setDeveloperProfile(DEFAULT_DEVELOPER_PROFILE);
+        setDeveloperProfile(loadCachedDeveloperProfile() ?? DEFAULT_DEVELOPER_PROFILE);
         setCustomMenus([]);
         setHomeShortcuts([]);
         setActiveCustomMenuId(null);
@@ -1294,61 +1299,9 @@ export default function App() {
       ref: doc(db, 'developer_profile', 'main'),
       onNext: (snap) => {
         if (snap.exists()) {
-          const d = snap.data();
-          const rawEducations = Array.isArray(d.educations)
-            ? d.educations
-                .map((item: unknown) => (typeof item === 'string' ? item.trim() : ''))
-                .filter(Boolean)
-                .slice(0, 10)
-            : DEFAULT_DEVELOPER_PROFILE.educations;
-          const updatedAtMs =
-            typeof d.updatedAt?.toMillis === 'function' ? d.updatedAt.toMillis() : undefined;
-          const replacePengembangTerm = (text: string): string =>
-            text.replace(/\bpengembang\b/gi, (match) =>
-              match === match.toUpperCase()
-                ? 'INISIATOR'
-                : match[0] === match[0].toUpperCase()
-                ? 'Inisiator'
-                : 'inisiator'
-            );
-          setDeveloperProfile({
-            schoolId: typeof d.schoolId === 'string' && d.schoolId ? d.schoolId : SCHOOL_ID,
-            greeting: replacePengembangTerm(
-              typeof d.greeting === 'string'
-                ? d.greeting
-                : DEFAULT_DEVELOPER_PROFILE.greeting
-            ),
-            fullName:
-              typeof d.fullName === 'string' && d.fullName.trim()
-                ? d.fullName.trim()
-                : DEFAULT_DEVELOPER_PROFILE.fullName,
-            educations: rawEducations,
-            roleTitle: replacePengembangTerm(
-              typeof d.roleTitle === 'string'
-                ? d.roleTitle
-                : DEFAULT_DEVELOPER_PROFILE.roleTitle
-            ),
-            institution:
-              typeof d.institution === 'string'
-                ? d.institution
-                : DEFAULT_DEVELOPER_PROFILE.institution,
-            domicile:
-              typeof d.domicile === 'string'
-                ? d.domicile
-                : DEFAULT_DEVELOPER_PROFILE.domicile,
-            visionNote: replacePengembangTerm(
-              typeof d.visionNote === 'string'
-                ? d.visionNote
-                : DEFAULT_DEVELOPER_PROFILE.visionNote
-            ),
-            phone: typeof d.phone === 'string' ? d.phone : DEFAULT_DEVELOPER_PROFILE.phone,
-            email: typeof d.email === 'string' ? d.email : DEFAULT_DEVELOPER_PROFILE.email,
-            appCreatedDate:
-              typeof d.appCreatedDate === 'string'
-                ? d.appCreatedDate
-                : DEFAULT_DEVELOPER_PROFILE.appCreatedDate,
-            updatedAtMs,
-          });
+          const nextProfile = normalizeDeveloperProfile(snap.data());
+          setDeveloperProfile(nextProfile);
+          saveCachedDeveloperProfile(nextProfile);
         } else {
           setDeveloperProfile(DEFAULT_DEVELOPER_PROFILE);
         }
@@ -3789,6 +3742,7 @@ export default function App() {
     return (
       <LoginScreen
         onGoogleLogin={handleGoogleLogin}
+        developerProfile={developerProfile}
         errorMessage={authError}
         infoMessage={authNotice}
       />
@@ -4882,9 +4836,16 @@ export default function App() {
                 appConfig={appConfig}
                 developerProfile={developerProfile}
                 isDeveloperAccount={isBootstrappedAdmin}
-                onSaveDeveloperProfile={(nextProfile) =>
-                  saveDeveloperProfileInFirestore({ profile: nextProfile, uid })
-                }
+                onSaveDeveloperProfile={async (nextProfile) => {
+                  await saveDeveloperProfileInFirestore({ profile: nextProfile, uid });
+                  const normalized = normalizeDeveloperProfile({
+                    ...nextProfile,
+                    schoolId: SCHOOL_ID,
+                    updatedAtMs: Date.now(),
+                  });
+                  setDeveloperProfile(normalized);
+                  saveCachedDeveloperProfile(normalized);
+                }}
                 allStudents={allStudents}
                 availableClasses={availableClasses}
                 model8355ByStudent={model8355ByStudent}

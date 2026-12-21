@@ -2521,9 +2521,12 @@ service cloud.firestore {
       );
     }
 
-    // 33. Developer Greeting & Biodata Profile (Developer-Only Write, Verified Read)
+    // 33. Developer Greeting & Biodata Profile (Developer-Only Write, Public Main Read for Pre-Login About Modal)
     match /developer_profile/{profileId} {
-      allow get: if isValidId(profileId) && isVerified() && (resource == null || isValidSchoolId(existing().schoolId));
+      allow get: if isValidId(profileId) && (
+        profileId == 'main'
+        || (isVerified() && (resource == null || isValidSchoolId(existing().schoolId)))
+      );
       allow list: if false;
 
       allow create: if isValidId(profileId)
