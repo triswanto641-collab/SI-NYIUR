@@ -4997,6 +4997,8 @@ export interface RaporSupplementBatchInput {
   achievementAcademic?: string;
   achievementSports?: string;
   achievementArts?: string;
+  promotionDecision?: '' | 'naik' | 'tidak_naik' | 'lulus' | 'tidak_lulus';
+  promotionTargetClass?: string;
   existingRecord?: RaporStudentSupplement;
 }
 
@@ -5053,6 +5055,16 @@ function buildRaporSupplementFields(params: {
     achievementArts: clampStr(
       entry.achievementArts ?? entry.existingRecord?.achievementArts ?? '',
       160
+    ),
+    promotionDecision: ((): '' | 'naik' | 'tidak_naik' | 'lulus' | 'tidak_lulus' => {
+      const raw = entry.promotionDecision ?? entry.existingRecord?.promotionDecision ?? '';
+      return raw === 'naik' || raw === 'tidak_naik' || raw === 'lulus' || raw === 'tidak_lulus'
+        ? raw
+        : '';
+    })(),
+    promotionTargetClass: clampStr(
+      entry.promotionTargetClass ?? entry.existingRecord?.promotionTargetClass ?? '',
+      40
     ),
     updatedBy: uid,
     updatedAt: serverTimestamp(),

@@ -3,6 +3,7 @@ import {
   Award,
   CalendarOff,
   Download,
+  GraduationCap,
   HeartPulse,
   Loader2,
   Lock,
@@ -23,12 +24,14 @@ import {
   generateCatatanWaliKelas,
   getFaseFromClassName,
   getTingkatFromClassName,
+  isGradeSixClassName,
   type AttendanceRecord,
   type ClassName,
   type HolidayItem,
   type RaporEkskulItem,
   type RaporGradeRecord,
   type RaporKelengkapanSubTab,
+  type RaporPromotionDecision,
   type RaporStudentSupplement,
   type RaporTpConfig,
   type SchoolSettings,
@@ -83,6 +86,8 @@ interface SupplementDraft {
   achievementAcademic: string;
   achievementSports: string;
   achievementArts: string;
+  promotionDecision: RaporPromotionDecision;
+  promotionTargetClass: string;
 }
 
 function makeDefaultDraft(defaultAcademicRankLabel = ''): SupplementDraft {
@@ -100,6 +105,8 @@ function makeDefaultDraft(defaultAcademicRankLabel = ''): SupplementDraft {
     achievementAcademic: defaultAcademicRankLabel,
     achievementSports: '',
     achievementArts: '',
+    promotionDecision: '',
+    promotionTargetClass: '',
   };
 }
 
@@ -144,6 +151,16 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       catatanAbortRef.current?.abort();
     };
   }, []);
+
+  const isSemesterGenap = semester === 'Genap';
+  const isKelasEnam = useMemo(() => isGradeSixClassName(activeClass), [activeClass]);
+
+  // Sembunyikan & reset sub-tab Keputusan saat berpindah ke Semester 1 (Ganjil)
+  useEffect(() => {
+    if (!isSemesterGenap && innerTab === 'keputusan') {
+      setInnerTab('kehadiran');
+    }
+  }, [isSemesterGenap, innerTab]);
 
   const savedByStudentId = useMemo(() => {
     const map: Record<string, RaporStudentSupplement> = {};
@@ -203,6 +220,8 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             achievementAcademic: existing.achievementAcademic?.trim() || autoRankLabel,
             achievementSports: existing.achievementSports || '',
             achievementArts: existing.achievementArts || '',
+            promotionDecision: existing.promotionDecision || '',
+            promotionTargetClass: existing.promotionTargetClass || '',
           };
         } else {
           next[stu.id] = makeDefaultDraft(autoRankLabel);
@@ -929,6 +948,20 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       ).slice(0, 160);
       const achievementSports = d.achievementSports.trim().slice(0, 160);
       const achievementArts = d.achievementArts.trim().slice(0, 160);
+      const rawDecision = d.promotionDecision || '';
+      const promotionDecision: RaporPromotionDecision = isSemesterGenap
+        ? isKelasEnam
+          ? rawDecision === 'lulus' || rawDecision === 'tidak_lulus'
+            ? rawDecision
+            : ''
+          : rawDecision === 'naik' || rawDecision === 'tidak_naik'
+            ? rawDecision
+            : ''
+        : '';
+      const promotionTargetClass =
+        isSemesterGenap && !isKelasEnam && promotionDecision === 'naik'
+          ? d.promotionTargetClass.trim().slice(0, 40)
+          : '';
       const existingRecord = savedByStudentId[stu.id];
 
       if (existingRecord) {
@@ -962,7 +995,9 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           (existingRecord.healthDental || '') === healthDental &&
           (existingRecord.achievementAcademic || '') === achievementAcademic &&
           (existingRecord.achievementSports || '') === achievementSports &&
-          (existingRecord.achievementArts || '') === achievementArts;
+          (existingRecord.achievementArts || '') === achievementArts &&
+          (existingRecord.promotionDecision || '') === promotionDecision &&
+          (existingRecord.promotionTargetClass || '') === promotionTargetClass;
 
         if (isUnchanged) continue;
       } else {
@@ -979,7 +1014,9 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           healthDental !== '' ||
           achievementAcademic !== '' ||
           achievementSports !== '' ||
-          achievementArts !== '';
+          achievementArts !== '' ||
+          promotionDecision !== '' ||
+          promotionTargetClass !== '';
 
         if (!hasAnyData && !dirtyStudentIdsRef.current.has(stu.id)) {
           continue;
@@ -1001,6 +1038,8 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         achievementAcademic,
         achievementSports,
         achievementArts,
+        promotionDecision,
+        promotionTargetClass,
         existingRecord,
       });
     }
@@ -1043,7 +1082,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           <div>
             <h3 className="text-base font-bold text-navy-900">Input Kelengkapan Rapor</h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Kelola data Kehadiran, Ekstrakurikuler, Tinggi &amp; Berat Badan, Kondisi Kesehatan, Prestasi, dan Catatan Wali Kelas secara manual atau via Excel.
+              Kelola data Kehadiran, Ekstrakurikuler, Tinggi &amp; Berat Badan, Kondisi Kesehatan, Prestasi, Catatan Wali Kelas{isSemesterGenap ? (isKelasEnam ? ', dan Keputusan Kelulusan' : ', dan Kenaikan Kelas') : ''} secara manual atau via Excel.
             </p>
           </div>
 
@@ -1126,6 +1165,15 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                 { id: 'kesehatan', label: 'Kondisi Kesehatan', Icon: HeartPulse },
                 { id: 'prestasi', label: 'Prestasi', Icon: Trophy },
                 { id: 'catatan', label: 'Catatan Wali Kelas', Icon: MessageSquareText },
+                ...(isSemesterGenap
+                  ? [
+                      {
+                        id: 'keputusan' as const,
+                        label: isKelasEnam ? 'Kelulusan' : 'Kenaikan Kelas',
+                        Icon: GraduationCap,
+                      },
+                    ]
+                  : []),
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = innerTab === id;
@@ -1796,6 +1844,196 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                             </div>
                           </div>
                         </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Section 7: Keputusan Kenaikan Kelas / Kelulusan (Khusus Semester 2 / Genap) */}
+      {isSemesterGenap && innerTab === 'keputusan' && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
+            <div>
+              <p className="text-sm font-bold text-navy-900">
+                {isKelasEnam
+                  ? `Keputusan Kelulusan — ${activeClass}`
+                  : `Keputusan Kenaikan Kelas — ${activeClass}`}
+              </p>
+              <p className="text-xs text-slate-500">
+                {isKelasEnam
+                  ? 'Khusus Semester 2 (Genap) Kelas 6. Pilihan Lulus / Tidak Lulus akan tercetak otomatis pada rapor siswa.'
+                  : 'Khusus Semester 2 (Genap). Pilihan Naik Kelas / Tidak Naik Kelas akan tercetak otomatis pada rapor siswa.'}
+              </p>
+            </div>
+
+            {students.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const defaultDecision: RaporPromotionDecision = isKelasEnam ? 'lulus' : 'naik';
+                    students.forEach((stu) => {
+                      dirtyStudentIdsRef.current.add(stu.id);
+                    });
+                    setDrafts((prev) => {
+                      const next = { ...prev };
+                      students.forEach((stu) => {
+                        const existingDraft =
+                          next[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
+                        next[stu.id] = {
+                          ...existingDraft,
+                          promotionDecision: defaultDecision,
+                          promotionTargetClass: isKelasEnam
+                            ? ''
+                            : existingDraft.promotionTargetClass,
+                        };
+                      });
+                      return next;
+                    });
+                    showToast(
+                      isKelasEnam
+                        ? `Semua siswa ${activeClass} disetel Lulus. Jangan lupa klik Simpan Data.`
+                        : `Semua siswa ${activeClass} disetel Naik Kelas. Jangan lupa klik Simpan Data.`,
+                      'info'
+                    );
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                >
+                  <GraduationCap className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>{isKelasEnam ? 'Setel Semua Lulus' : 'Setel Semua Naik Kelas'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {students.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Belum ada siswa di kelas {activeClass}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="w-12 px-4 py-3 text-center">No</th>
+                    <th className="w-56 px-4 py-3 text-left">Nama</th>
+                    <th className="w-36 px-4 py-3 text-left">NISN / NIS</th>
+                    <th className="px-4 py-3 text-left">
+                      {isKelasEnam ? 'Keputusan Kelulusan' : 'Keputusan Kenaikan Kelas'}
+                    </th>
+                    {!isKelasEnam && (
+                      <th className="w-56 px-4 py-3 text-left">Tujuan Kelas</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {students.map((stu, idx) => {
+                    const d = drafts[stu.id] || makeDefaultDraft();
+                    const positiveValue: RaporPromotionDecision = isKelasEnam ? 'lulus' : 'naik';
+                    const negativeValue: RaporPromotionDecision = isKelasEnam
+                      ? 'tidak_lulus'
+                      : 'tidak_naik';
+                    const isPositive = d.promotionDecision === positiveValue;
+                    const isNegative = d.promotionDecision === negativeValue;
+
+                    return (
+                      <tr key={stu.id} className="hover:bg-slate-50/60">
+                        <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-900">{stu.name}</td>
+                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-600">
+                          {stu.nisn || '-'} / {stu.nis || '-'}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDraft(stu.id, (p) => ({
+                                  ...p,
+                                  promotionDecision: positiveValue,
+                                  promotionTargetClass: isKelasEnam
+                                    ? ''
+                                    : p.promotionTargetClass,
+                                }))
+                              }
+                              className={`inline-flex h-8 items-center rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                                isPositive
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800'
+                              }`}
+                            >
+                              {isKelasEnam ? 'Lulus' : 'Naik Kelas'}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDraft(stu.id, (p) => ({
+                                  ...p,
+                                  promotionDecision: negativeValue,
+                                  promotionTargetClass: '',
+                                }))
+                              }
+                              className={`inline-flex h-8 items-center rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                                isNegative
+                                  ? 'border-rose-600 bg-rose-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800'
+                              }`}
+                            >
+                              {isKelasEnam ? 'Tidak Lulus' : 'Tidak Naik Kelas'}
+                            </button>
+
+                            {(isPositive || isNegative) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft(stu.id, (p) => ({
+                                    ...p,
+                                    promotionDecision: '',
+                                    promotionTargetClass: '',
+                                  }))
+                                }
+                                className="inline-flex h-8 items-center rounded-lg border border-transparent px-2 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        {!isKelasEnam && (
+                          <td className="px-4 py-2.5">
+                            {isPositive ? (
+                              <input
+                                type="text"
+                                maxLength={40}
+                                value={d.promotionTargetClass}
+                                onChange={(e) =>
+                                  updateDraft(stu.id, (p) => ({
+                                    ...p,
+                                    promotionTargetClass: e.target.value,
+                                  }))
+                                }
+                                placeholder="Isi tujuan kelas secara manual"
+                                className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
+                              />
+                            ) : isNegative ? (
+                              <span className="inline-flex h-8 items-center text-xs font-medium text-rose-700">
+                                Tinggal di {activeClass}
+                              </span>
+                            ) : (
+                              <span className="inline-flex h-8 items-center text-xs text-slate-400">
+                                Pilih keputusan terlebih dahulu
+                              </span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

@@ -3,12 +3,14 @@ import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import {
   composeKokurikulerNarrative,
   formatIndonesianDate,
+  isGradeSixClassName,
   type ClassName,
   type HomeroomTeacher,
   type KokurikulerStudentRecord,
   type RaporEkskulItem,
   type RaporFase,
   type RaporGradeRecord,
+  type RaporPromotionDecision,
   type SchoolSettings,
   type Student,
 } from '../../types';
@@ -42,6 +44,8 @@ export interface RaporBatchItemData {
   achievementAcademic?: string;
   achievementSports?: string;
   achievementArts?: string;
+  promotionDecision?: RaporPromotionDecision;
+  promotionTargetClass?: string;
   academicRankLabel?: string;
 }
 
@@ -125,6 +129,8 @@ function toPdfParams(
     achievementAcademic: resolvedAcademicAchievement,
     achievementSports: item.achievementSports || '',
     achievementArts: item.achievementArts || '',
+    promotionDecision: item.promotionDecision || '',
+    promotionTargetClass: item.promotionTargetClass || '',
     settings: shared.settings,
     teacher: shared.teacher,
     issueCity: shared.issueCity,
@@ -153,6 +159,8 @@ export const RaporSheetDocument: React.FC<RaporSheetDocumentProps> = ({
   achievementAcademic = '',
   achievementSports = '',
   achievementArts = '',
+  promotionDecision = '',
+  promotionTargetClass = '',
   academicRankLabel = '',
   settings,
   teacher,
@@ -584,6 +592,104 @@ export const RaporSheetDocument: React.FC<RaporSheetDocumentProps> = ({
           </div>
         </div>
 
+        {/* H. Catatan Orang Tua / Wali */}
+        <div className="mt-5">
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-navy-900">
+            H. Catatan Orang Tua / Wali
+          </h3>
+          <div className="rounded-lg border border-slate-300 px-3.5 py-2">
+            <div className="h-6 border-b border-dashed border-slate-300" />
+            <div className="h-6 border-b border-dashed border-slate-300" />
+            <div className="h-5" />
+          </div>
+        </div>
+
+        {/* Keputusan Kenaikan Kelas / Kelulusan (Khusus Semester 2 / Genap) */}
+        {semester === 'Genap' &&
+          (() => {
+            const isKelasEnam = isGradeSixClassName(className);
+            const resolvedNextClass = promotionTargetClass.trim() || '..............';
+
+            return (
+              <div className="mt-5 overflow-hidden rounded-lg border-[1.5px] border-navy-900 bg-white">
+                <div className="border-b border-navy-900/20 bg-slate-100 px-3.5 py-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-navy-900">
+                    {isKelasEnam ? 'Keputusan Kelulusan :' : 'Keputusan :'}
+                  </p>
+                </div>
+                <div className="space-y-1.5 px-3.5 py-2.5 text-xs leading-relaxed text-slate-900">
+                  <p>
+                    {isKelasEnam
+                      ? 'Berdasarkan pencapaian seluruh kompetensi peserta didik pada akhir jenjang Sekolah Dasar, maka peserta didik dinyatakan:'
+                      : 'Berdasarkan pencapaian seluruh kompetensi pada semester 1 dan 2, peserta didik ditetapkan:'}
+                  </p>
+                  <div className="pt-0.5 text-[13px]">
+                    {isKelasEnam ? (
+                      promotionDecision === 'lulus' ? (
+                        <p className="font-bold text-navy-900">
+                          <span className="mr-1.5 inline-block rounded border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-xs font-extrabold tracking-wide text-emerald-900">
+                            LULUS
+                          </span>
+                          <span className="font-normal text-slate-800">
+                            dari satuan pendidikan {settings.schoolName || 'Sekolah Dasar'}.
+                          </span>
+                        </p>
+                      ) : promotionDecision === 'tidak_lulus' ? (
+                        <p className="font-bold text-navy-900">
+                          <span className="mr-1.5 inline-block rounded border border-rose-700 bg-rose-50 px-2 py-0.5 text-xs font-extrabold tracking-wide text-rose-900">
+                            TIDAK LULUS
+                          </span>
+                          <span className="font-normal text-slate-800">
+                            dari satuan pendidikan {settings.schoolName || 'Sekolah Dasar'}.
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="font-semibold text-slate-800">
+                          <span className="font-bold tracking-wide text-navy-900">
+                            LULUS / TIDAK LULUS
+                          </span>{' '}
+                          <span className="text-[11px] font-normal italic text-slate-500">
+                            (* Coret yang tidak perlu)
+                          </span>
+                        </p>
+                      )
+                    ) : promotionDecision === 'naik' ? (
+                      <p className="font-semibold text-slate-900">
+                        Naik ke{' '}
+                        <span className="inline-block border-b-[1.5px] border-navy-900 px-1 font-extrabold text-navy-900">
+                          {resolvedNextClass}
+                        </span>
+                      </p>
+                    ) : promotionDecision === 'tidak_naik' ? (
+                      <p className="font-semibold text-slate-900">
+                        Tinggal di{' '}
+                        <span className="inline-block border-b-[1.5px] border-rose-700 px-1 font-extrabold text-rose-800">
+                          {className}
+                        </span>{' '}
+                        <span className="text-xs font-normal text-slate-600">
+                          (Tidak Naik Kelas)
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="font-semibold text-slate-800">
+                        <span className="font-bold text-navy-900">
+                          Naik / Tinggal
+                        </span>{' '}
+                        di kelas :{' '}
+                        <span className="inline-block min-w-[90px] border-b border-slate-500 px-1 text-center font-normal text-slate-500">
+                          &nbsp;
+                        </span>{' '}
+                        <span className="text-[11px] font-normal italic text-slate-500">
+                          (* Coret yang tidak perlu)
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
         {/* Tanda Tangan */}
         <div className="signature-block mt-8 text-xs text-slate-900">
           <div className="signature-grid grid grid-cols-1 gap-8 sm:grid-cols-2 print:grid-cols-2">
@@ -646,6 +752,8 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
   achievementAcademic = '',
   achievementSports = '',
   achievementArts = '',
+  promotionDecision = '',
+  promotionTargetClass = '',
   academicRankLabel = '',
   settings,
   teacher,
@@ -676,6 +784,8 @@ export const RaporSheetPreview: React.FC<RaporSheetPreviewProps> = ({
     achievementAcademic,
     achievementSports,
     achievementArts,
+    promotionDecision,
+    promotionTargetClass,
     academicRankLabel,
   };
 

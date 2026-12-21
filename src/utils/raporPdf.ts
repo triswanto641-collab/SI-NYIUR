@@ -2,12 +2,14 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   composeKokurikulerNarrative,
+  isGradeSixClassName,
   type ClassName,
   type HomeroomTeacher,
   type KokurikulerStudentRecord,
   type RaporEkskulItem,
   type RaporFase,
   type RaporGradeRecord,
+  type RaporPromotionDecision,
   type SchoolSettings,
   type Student,
 } from '../types';
@@ -42,6 +44,8 @@ export interface RaporStudentPdfParams {
   achievementAcademic?: string;
   achievementSports?: string;
   achievementArts?: string;
+  promotionDecision?: RaporPromotionDecision;
+  promotionTargetClass?: string;
   settings: SchoolSettings;
   teacher?: HomeroomTeacher;
   issueCity: string;
@@ -74,6 +78,8 @@ function appendRaporStudentToPdf(
     achievementAcademic = '',
     achievementSports = '',
     achievementArts = '',
+    promotionDecision = '',
+    promotionTargetClass = '',
     settings,
     teacher,
     issueCity,
@@ -526,7 +532,171 @@ function appendRaporStudentToPdf(
   });
 
   y =
-    ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y) + 8;
+    ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y) + 6;
+
+  // H. Catatan Orang Tua / Wali (Ruled Box for handwriting)
+  if (y + 30 > A4_HEIGHT_MM - 16) {
+    doc.addPage('a4', 'portrait');
+    y = 16;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 41, 74);
+  doc.text('H. CATATAN ORANG TUA / WALI', marginX, y);
+  y += 2;
+
+  const parentBoxH = 20;
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.2);
+  doc.rect(marginX, y, contentWidth, parentBoxH);
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.2);
+  doc.setLineDashPattern([1.2, 1.2], 0);
+  doc.line(marginX + 3, y + 6.5, marginX + contentWidth - 3, y + 6.5);
+  doc.line(marginX + 3, y + 13, marginX + contentWidth - 3, y + 13);
+  doc.setLineDashPattern([], 0);
+  y += parentBoxH + 6;
+
+  // Keputusan Kenaikan Kelas / Kelulusan (Khusus Semester 2 / Genap)
+  if (semester === 'Genap') {
+    const isKelasEnam = isGradeSixClassName(className);
+    const resolvedNextClass = promotionTargetClass.trim() || '..................';
+    const boxHeight = 23;
+
+    if (y + boxHeight + 4 > A4_HEIGHT_MM - 16) {
+      doc.addPage('a4', 'portrait');
+      y = 16;
+    }
+
+    // Outer navy frame
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(15, 41, 74);
+    doc.setLineWidth(0.45);
+    doc.rect(marginX, y, contentWidth, boxHeight, 'FD');
+
+    // Header band
+    doc.setFillColor(241, 245, 249);
+    doc.rect(marginX + 0.22, y + 0.22, contentWidth - 0.44, 6.2, 'F');
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, y + 6.4, marginX + contentWidth, y + 6.4);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(15, 41, 74);
+    doc.text(
+      isKelasEnam ? 'KEPUTUSAN KELULUSAN :' : 'KEPUTUSAN :',
+      marginX + 3,
+      y + 4.5
+    );
+
+    // Lead-in sentence
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 41, 59);
+    doc.text(
+      isKelasEnam
+        ? 'Berdasarkan pencapaian seluruh kompetensi peserta didik pada akhir jenjang Sekolah Dasar, maka peserta didik dinyatakan:'
+        : 'Berdasarkan pencapaian seluruh kompetensi pada semester 1 dan 2, peserta didik ditetapkan:',
+      marginX + 3,
+      y + 11.4
+    );
+
+    // Decision statement
+    const decY = y + 18.2;
+    if (isKelasEnam) {
+      if (promotionDecision === 'lulus') {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.2);
+        doc.setTextColor(6, 95, 70);
+        doc.text('LULUS', marginX + 3, decY);
+        const w = doc.getTextWidth('LULUS');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.4);
+        doc.setTextColor(15, 23, 42);
+        doc.text(
+          ` dari satuan pendidikan ${settings.schoolName || 'Sekolah Dasar'}.`,
+          marginX + 3 + w,
+          decY
+        );
+      } else if (promotionDecision === 'tidak_lulus') {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.2);
+        doc.setTextColor(159, 18, 57);
+        doc.text('TIDAK LULUS', marginX + 3, decY);
+        const w = doc.getTextWidth('TIDAK LULUS');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.4);
+        doc.setTextColor(15, 23, 42);
+        doc.text(
+          ` dari satuan pendidikan ${settings.schoolName || 'Sekolah Dasar'}.`,
+          marginX + 3 + w,
+          decY
+        );
+      } else {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 41, 74);
+        doc.text('LULUS / TIDAK LULUS', marginX + 3, decY);
+        const w = doc.getTextWidth('LULUS / TIDAK LULUS');
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7.4);
+        doc.setTextColor(100, 116, 139);
+        doc.text('   (* Coret yang tidak perlu)', marginX + 3 + w, decY);
+      }
+    } else if (promotionDecision === 'naik') {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(15, 23, 42);
+      const prefix = 'Naik ke ';
+      doc.text(prefix, marginX + 3, decY);
+      const pw = doc.getTextWidth(prefix);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.2);
+      doc.setTextColor(15, 41, 74);
+      doc.text(resolvedNextClass, marginX + 3 + pw, decY);
+      const tw = doc.getTextWidth(resolvedNextClass);
+      doc.setDrawColor(15, 41, 74);
+      doc.setLineWidth(0.35);
+      doc.line(marginX + 3 + pw, decY + 1, marginX + 3 + pw + tw, decY + 1);
+    } else if (promotionDecision === 'tidak_naik') {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(15, 23, 42);
+      const prefix = 'Tinggal di ';
+      doc.text(prefix, marginX + 3, decY);
+      const pw = doc.getTextWidth(prefix);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.2);
+      doc.setTextColor(159, 18, 57);
+      doc.text(className, marginX + 3 + pw, decY);
+      const cw = doc.getTextWidth(className);
+      doc.setDrawColor(159, 18, 57);
+      doc.setLineWidth(0.35);
+      doc.line(marginX + 3 + pw, decY + 1, marginX + 3 + pw + cw, decY + 1);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text('  (Tidak Naik Kelas)', marginX + 3 + pw + cw, decY);
+    } else {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(15, 41, 74);
+      const textStart = 'Naik / Tinggal di kelas : ................................';
+      doc.text(textStart, marginX + 3, decY);
+      const tw = doc.getTextWidth(textStart);
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.4);
+      doc.setTextColor(100, 116, 139);
+      doc.text('   (* Coret yang tidak perlu)', marginX + 3 + tw, decY);
+    }
+
+    y += boxHeight + 7;
+  } else {
+    y += 2;
+  }
 
   // Signature block (Orang Tua/Wali, Wali Kelas, dan Kepala Sekolah)
   if (y + 62 > A4_HEIGHT_MM - 14) {

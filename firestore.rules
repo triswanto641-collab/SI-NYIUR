@@ -1043,6 +1043,7 @@ service cloud.firestore {
           'heightCm', 'weightKg',
           'healthHearing', 'healthVision', 'healthDental',
           'achievementAcademic', 'achievementSports', 'achievementArts',
+          'promotionDecision', 'promotionTargetClass',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -1067,6 +1068,8 @@ service cloud.firestore {
         && (!('achievementAcademic' in data) || (data.achievementAcademic is string && data.achievementAcademic.size() <= 160))
         && (!('achievementSports' in data) || (data.achievementSports is string && data.achievementSports.size() <= 160))
         && (!('achievementArts' in data) || (data.achievementArts is string && data.achievementArts.size() <= 160))
+        && (!('promotionDecision' in data) || (data.promotionDecision is string && data.promotionDecision in ['', 'naik', 'tidak_naik', 'lulus', 'tidak_lulus']))
+        && (!('promotionTargetClass' in data) || (data.promotionTargetClass is string && data.promotionTargetClass.size() <= 40))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && isValidId(data.updatedBy)
@@ -2350,6 +2353,7 @@ service cloud.firestore {
             'heightCm', 'weightKg',
             'healthHearing', 'healthVision', 'healthDental',
             'achievementAcademic', 'achievementSports', 'achievementArts',
+            'promotionDecision', 'promotionTargetClass',
             'updatedBy', 'updatedAt'
           ])
         )

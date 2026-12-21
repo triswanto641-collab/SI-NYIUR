@@ -395,6 +395,8 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           achievementAcademic: stuSup?.achievementAcademic || '',
           achievementSports: stuSup?.achievementSports || '',
           achievementArts: stuSup?.achievementArts || '',
+          promotionDecision: stuSup?.promotionDecision || '',
+          promotionTargetClass: stuSup?.promotionTargetClass || '',
           academicRankLabel,
         } satisfies RaporBatchItemData;
       }),
@@ -438,6 +440,8 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           item.achievementAcademic?.trim() || item.academicRankLabel?.trim() || '',
         achievementSports: item.achievementSports || '',
         achievementArts: item.achievementArts || '',
+        promotionDecision: item.promotionDecision || ('' as const),
+        promotionTargetClass: item.promotionTargetClass || '',
         settings,
         teacher: activeTeacher,
         issueCity,

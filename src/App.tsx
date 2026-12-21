@@ -2081,6 +2081,14 @@ export default function App() {
             achievementAcademic: String(d.achievementAcademic || ''),
             achievementSports: String(d.achievementSports || ''),
             achievementArts: String(d.achievementArts || ''),
+            promotionDecision:
+              d.promotionDecision === 'naik' ||
+              d.promotionDecision === 'tidak_naik' ||
+              d.promotionDecision === 'lulus' ||
+              d.promotionDecision === 'tidak_lulus'
+                ? d.promotionDecision
+                : '',
+            promotionTargetClass: String(d.promotionTargetClass || ''),
             createdBy: d.createdBy,
             createdAtMs,
             updatedAtMs,

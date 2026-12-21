@@ -959,7 +959,9 @@ export type RaporKelengkapanSubTab =
   | 'fisik'
   | 'kesehatan'
   | 'prestasi'
-  | 'catatan';
+  | 'catatan'
+  | 'keputusan';
+export type RaporPromotionDecision = '' | 'naik' | 'tidak_naik' | 'lulus' | 'tidak_lulus';
 export type KokurikulerSubTab = 'kegiatan' | 'deskripsi-murid';
 
 export const RAPOR_TINGKAT_LIST = [
@@ -1122,9 +1124,33 @@ export interface RaporStudentSupplement {
   achievementAcademic: string;
   achievementSports: string;
   achievementArts: string;
+  promotionDecision?: RaporPromotionDecision;
+  promotionTargetClass?: string;
   createdBy?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
+}
+
+export function isGradeSixClassName(className: string): boolean {
+  const raw = (className || '').trim();
+  if (!raw) return false;
+  if (/(?:^|\D)6(?:\D|$)/.test(raw)) return true;
+  const upper = raw.toUpperCase();
+  return /\bVI\b/.test(upper);
+}
+
+export function getNextClassNameSuggestion(className: string): string {
+  const raw = (className || '').trim();
+  if (!raw) return '';
+  if (isGradeSixClassName(raw)) return '';
+  const digitMatch = /(\d+)/.exec(raw);
+  if (digitMatch) {
+    const grade = Number(digitMatch[1]);
+    if (grade >= 1 && grade < 6) {
+      return raw.replace(digitMatch[1], String(grade + 1));
+    }
+  }
+  return '';
 }
 
 export interface RaporStudentRankInfo {

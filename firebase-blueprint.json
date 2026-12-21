@@ -2220,6 +2220,14 @@
           "type": "string",
           "maxLength": 160
         },
+        "promotionDecision": {
+          "type": "string",
+          "enum": ["", "naik", "tidak_naik", "lulus", "tidak_lulus"]
+        },
+        "promotionTargetClass": {
+          "type": "string",
+          "maxLength": 40
+        },
         "createdBy": {
           "type": "string",
           "minLength": 1,

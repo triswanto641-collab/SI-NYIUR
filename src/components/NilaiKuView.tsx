@@ -1778,26 +1778,26 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
             Belum ada data siswa pada kelas <strong>{effectiveClass}</strong>. Tambahkan siswa melalui menu Data Siswa atau Buku Induk Siswa.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
+          <div className="max-h-[68vh] overflow-auto">
+            <table className="w-full border-separate border-spacing-0 text-xs">
+              <thead className="sticky top-0 z-30 shadow-[0_1px_0_0_#cbd5e1]">
                 {/* Header Row 1: Top Group Headers */}
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-navy-900">
+                <tr className="bg-slate-50 text-xs font-bold text-navy-900">
                   <th
                     rowSpan={3}
-                    className="sticky left-0 z-20 w-12 border-r border-slate-200 bg-slate-50 px-2.5 py-2.5 text-center"
+                    className="sticky left-0 z-40 w-12 min-w-[48px] max-w-[48px] border-b border-r border-slate-200 bg-slate-50 px-2.5 py-2.5 text-center"
                   >
                     No
                   </th>
                   <th
                     rowSpan={3}
-                    className="sticky left-12 z-20 min-w-[210px] border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-left"
+                    className="sticky left-12 z-40 min-w-[210px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-left"
                   >
                     Nama Siswa
                   </th>
                   <th
                     colSpan={totalFormativeTpCols + 1}
-                    className="border-r border-slate-200 bg-sky-50/70 px-3 py-2 text-center text-sky-900"
+                    className="border-b border-r border-slate-200 bg-sky-100 px-3 py-2 text-center text-sky-900"
                   >
                     <div className="inline-flex items-center gap-2">
                       <span>Penilaian Formatif</span>
@@ -1814,14 +1814,14 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   </th>
                   <th
                     colSpan={summativeUnits.length + 2}
-                    className="border-r border-slate-200 bg-emerald-50/70 px-3 py-2 text-center text-emerald-900"
+                    className="border-b border-r border-slate-200 bg-emerald-100 px-3 py-2 text-center text-emerald-900"
                   >
                     Penilaian Sumatif
                   </th>
                   <th
                     rowSpan={3}
                     title="(Rata² Formatif × 0,2) + (Rata² Sumatif Lingkup Materi × 0,3) + (SAS Akhir Semester × 0,5)"
-                    className="w-32 border-r border-slate-200 bg-navy-50 px-2.5 py-2.5 text-center text-navy-900"
+                    className="w-32 border-b border-r border-slate-200 bg-navy-50 px-2.5 py-2.5 text-center text-navy-900"
                   >
                     <div>Nilai Akhir</div>
                     <div className="mt-0.5 text-[10px] font-normal text-slate-500">
@@ -1833,19 +1833,19 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   </th>
                   <th
                     rowSpan={3}
-                    className="w-20 bg-slate-50 px-2.5 py-2.5 text-center text-slate-700"
+                    className="w-20 border-b border-slate-200 bg-slate-50 px-2.5 py-2.5 text-center text-slate-700"
                   >
                     Aksi
                   </th>
                 </tr>
 
                 {/* Header Row 2: Formative Lingkup Materi & Summative Sub-Groups */}
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
+                <tr className="bg-slate-50 text-[11px] font-semibold text-slate-700">
                   {formativeUnits.map((unit) => (
                     <th
                       key={unit.id}
                       colSpan={unit.tps.length}
-                      className="border-r border-slate-200 bg-sky-50/35 px-2 py-1.5 text-center"
+                      className="border-b border-r border-slate-200 bg-sky-50 px-2 py-1.5 text-center"
                     >
                       <div className="flex items-center justify-center gap-1.5">
                         <span
@@ -1880,7 +1880,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   <th
                     rowSpan={2}
                     title="Rata-rata Penilaian Formatif yang sudah diisi"
-                    className="w-20 border-r border-slate-200 bg-sky-50/60 px-2 py-2 text-center text-sky-900"
+                    className="w-20 border-b border-r border-slate-200 bg-sky-100 px-2 py-2 text-center text-sky-900"
                   >
                     <div>Rata²</div>
                     <div className="text-[10px] font-normal text-sky-700">Formatif</div>
@@ -1888,7 +1888,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
                   <th
                     colSpan={summativeUnits.length + 1}
-                    className="border-r border-slate-200 bg-emerald-50/35 px-2 py-1.5 text-center"
+                    className="border-b border-r border-slate-200 bg-emerald-50 px-2 py-1.5 text-center"
                   >
                     <div className="inline-flex items-center gap-1.5">
                       <span className="font-bold text-slate-800">Sumatif Lingkup Materi</span>
@@ -1907,7 +1907,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   <th
                     rowSpan={2}
                     title="Sumatif Akhir Semester"
-                    className="w-20 border-r border-slate-200 bg-emerald-50/35 px-2 py-2 text-center text-slate-800"
+                    className="w-20 border-b border-r border-slate-200 bg-emerald-50 px-2 py-2 text-center text-slate-800"
                   >
                     <div>SAS</div>
                     <div className="text-[10px] font-normal text-slate-500">Akhir Sem.</div>
@@ -1915,13 +1915,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                 </tr>
 
                 {/* Header Row 3: Individual TP Columns & Summative Lingkup Materi Columns */}
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                <tr className="bg-slate-50 text-[11px] font-semibold text-slate-600">
                   {formativeUnits.map((unit) =>
                     unit.tps.map((tp) => (
                       <th
                         key={`${unit.id}_${tp.id}`}
                         title={`${unit.title} — ${tp.code}: ${tp.label}`}
-                        className="w-20 min-w-[78px] border-r border-slate-200 bg-white px-1.5 py-1.5 text-center"
+                        className="w-20 min-w-[78px] border-b border-r border-slate-200 bg-white px-1.5 py-1.5 text-center"
                       >
                         <div className="flex items-center justify-center gap-1">
                           <span className="font-mono text-[11px] font-bold text-navy-900">
@@ -1946,7 +1946,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                     <th
                       key={unit.id}
                       title={unit.title}
-                      className="w-20 min-w-[82px] border-r border-slate-200 bg-white px-1.5 py-1.5 text-center"
+                      className="w-20 min-w-[82px] border-b border-r border-slate-200 bg-white px-1.5 py-1.5 text-center"
                     >
                       <div className="flex items-center justify-center gap-1">
                         <span className="max-w-[68px] truncate font-mono text-[11px] font-bold text-navy-900">
@@ -1968,7 +1968,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
                   <th
                     title="Rata-rata Sumatif Lingkup Materi yang sudah diisi"
-                    className="w-24 min-w-[88px] border-r border-slate-200 bg-emerald-50/55 px-1.5 py-1.5 text-center text-emerald-900"
+                    className="w-24 min-w-[88px] border-b border-r border-slate-200 bg-emerald-100 px-1.5 py-1.5 text-center text-emerald-900"
                   >
                     <div className="text-[10px] font-bold leading-tight">Rata² Sumatif</div>
                     <div className="text-[9.5px] font-medium leading-tight text-emerald-700">
@@ -1978,7 +1978,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-200">
+              <tbody>
                 {classStudents.map((stu, idx) => {
                   const d = drafts[stu.id] || makeEmptyRowDraft();
                   const summary = rowSummariesByStudentId[stu.id];
@@ -1998,10 +1998,10 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
                   return (
                     <tr key={stu.id} className="group hover:bg-slate-50/70">
-                      <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-2.5 py-2 text-center font-mono text-xs font-semibold tabular-nums text-slate-600 group-hover:bg-slate-50">
+                      <td className="sticky left-0 z-10 w-12 min-w-[48px] max-w-[48px] border-b border-r border-slate-200 bg-white px-2.5 py-2 text-center font-mono text-xs font-semibold tabular-nums text-slate-600 group-hover:bg-slate-50">
                         {idx + 1}
                       </td>
-                      <td className="sticky left-12 z-10 border-r border-slate-200 bg-white px-3 py-2 group-hover:bg-slate-50">
+                      <td className="sticky left-12 z-10 border-b border-r border-slate-200 bg-white px-3 py-2 group-hover:bg-slate-50">
                         <p className="font-semibold text-slate-900">{stu.name}</p>
                         <p className="font-mono text-[10px] tabular-nums text-slate-400">
                           {stu.nisn || stu.nis || '-'}
@@ -2017,7 +2017,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                           const isInvalid = !parsed.valid;
                           const belowKkm = parsed.valid && parsed.value !== null && parsed.value < kkm;
                           return (
-                            <td key={`${stu.id}_${key}`} className="border-r border-slate-200 px-1.5 py-2 text-center">
+                            <td key={`${stu.id}_${key}`} className="border-b border-r border-slate-200 px-1.5 py-2 text-center">
                               <input
                                 type="number"
                                 min={0}
@@ -2048,7 +2048,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                       )}
 
                       {/* Rata2 Formatif */}
-                      <td className="border-r border-slate-200 bg-sky-50/25 px-2 py-2 text-center font-mono text-xs font-bold tabular-nums text-sky-900">
+                      <td className="border-b border-r border-slate-200 bg-sky-50/25 px-2 py-2 text-center font-mono text-xs font-bold tabular-nums text-sky-900">
                         {formatNilaiKuScore(summary?.avgFormative)}
                       </td>
 
@@ -2059,7 +2059,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                         const isInvalid = !parsed.valid;
                         const belowKkm = parsed.valid && parsed.value !== null && parsed.value < kkm;
                         return (
-                          <td key={`${stu.id}_${unit.id}`} className="border-r border-slate-200 px-1.5 py-2 text-center">
+                          <td key={`${stu.id}_${unit.id}`} className="border-b border-r border-slate-200 px-1.5 py-2 text-center">
                             <input
                               type="number"
                               min={0}
@@ -2089,7 +2089,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                       })}
 
                       {/* Rata2 Sumatif Lingkup Materi */}
-                      <td className="border-r border-slate-200 bg-emerald-50/30 px-2 py-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-900">
+                      <td className="border-b border-r border-slate-200 bg-emerald-50/30 px-2 py-2 text-center font-mono text-xs font-bold tabular-nums text-emerald-900">
                         {formatNilaiKuScore(summary?.avgSummativeLm)}
                       </td>
 
@@ -2100,7 +2100,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                         const isInvalid = !parsed.valid;
                         const belowKkm = parsed.valid && parsed.value !== null && parsed.value < kkm;
                         return (
-                          <td key={`${stu.id}_sas`} className="border-r border-slate-200 px-1.5 py-2 text-center">
+                          <td key={`${stu.id}_sas`} className="border-b border-r border-slate-200 px-1.5 py-2 text-center">
                             <input
                               type="number"
                               min={0}
@@ -2131,7 +2131,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
                       {/* Nilai Akhir (Auto-Computed) */}
                       <td
-                        className={`border-r border-slate-200 px-2 py-2 text-center ${
+                        className={`border-b border-r border-slate-200 px-2 py-2 text-center ${
                           finalScore === null
                             ? 'bg-slate-50/50'
                             : isFinalBelowKkm
@@ -2162,7 +2162,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                       </td>
 
                       {/* Row Action */}
-                      <td className="px-2 py-2 text-center">
+                      <td className="border-b border-slate-200 px-2 py-2 text-center">
                         <button
                           type="button"
                           disabled={
