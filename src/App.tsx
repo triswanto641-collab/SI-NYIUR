@@ -5070,6 +5070,7 @@ export default function App() {
                 settings={settings}
                 availableClasses={availableClasses}
                 activeClass={activeClass}
+                isAdmin={isAdmin}
               />
             )}
 

@@ -47,6 +47,7 @@ export interface KartuNisnProps {
   settings?: SchoolSettings;
   availableClasses?: string[];
   activeClass?: string;
+  isAdmin?: boolean;
 }
 
 const SCHOOL_DISPLAY_NAME = 'SD NEGERI 06 NYIUR MELAMBAI';
@@ -904,7 +905,9 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
   settings,
   availableClasses = [],
   activeClass,
+  isAdmin = false,
 }) => {
+  const canEdit = Boolean(isAdmin);
   const { showToast } = useToast();
   const { printDocument } = usePrint();
   const sigInputRef = useRef<HTMLInputElement | null>(null);
@@ -987,14 +990,25 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
     return '';
   }, [customSignature, useSettingsSignatureFallback, settings?.ttdKepsek]);
 
-  // Persist local additions safely
+  // Ensure edit-only panels stay closed in read-only mode (guru)
   useEffect(() => {
+    if (!canEdit) {
+      setShowSignaturePanel(false);
+      setShowManualForm(false);
+      setUploadingPhotoForId(null);
+    }
+  }, [canEdit]);
+
+  // Persist local additions safely (admin only)
+  useEffect(() => {
+    if (!canEdit) return;
     safeWriteLocal(STORAGE_KEY_MANUAL_STUDENTS, JSON.stringify(manualStudents));
-  }, [manualStudents]);
+  }, [canEdit, manualStudents]);
 
   useEffect(() => {
+    if (!canEdit) return;
     safeWriteLocal(STORAGE_KEY_PRINCIPAL_META, JSON.stringify(principalMeta));
-  }, [principalMeta]);
+  }, [canEdit, principalMeta]);
 
   // Build normalized students directly from Model 8355 + Master Students
   const appStudents = useMemo<KartuNisnStudent[]>(() => {
@@ -1082,6 +1096,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
 
   const handleAddManualStudent = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) return;
     const cleanNama = manualNama.trim();
     const cleanNisn = manualNisn.trim();
     if (!cleanNama) {
@@ -1118,6 +1133,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
   };
 
   const handleRemoveManualStudent = (id: string) => {
+    if (!canEdit) return;
     setManualStudents((prev) => prev.filter((s) => s.id !== id));
     setStudentPhotos((prev) => {
       if (!prev[id]) return prev;
@@ -1130,7 +1146,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
   };
 
   const handleSignatureUpload = async (file: File | null) => {
-    if (!file) return;
+    if (!canEdit || !file) return;
     if (!file.type.startsWith('image/')) {
       showToast('Pilih berkas gambar tanda tangan bercap (PNG/JPG/WebP).', 'error');
       return;
@@ -1147,8 +1163,8 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       showToast(
         saved
           ? 'Tanda tangan bercap Plt. Kepala Sekolah berhasil disimpan.'
-          : 'Tanda tangan bercap dimuat (penyimpanan browser penuh).',
-        'success'
+          : 'Tanda tangan bercap dimuat sementara (penyimpanan browser penuh).',
+        saved ? 'success' : 'info'
       );
     } catch (err) {
       showToast(
@@ -1159,19 +1175,27 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
   };
 
   const handleStudentPhotoUpload = async (file: File | null) => {
-    if (!file || !uploadingPhotoForId) return;
-    if (!file.type.startsWith('image/')) {
-      showToast('Pilih berkas foto siswa (JPG/PNG/WebP).', 'error');
+    if (!canEdit || !file || !uploadingPhotoForId) {
+      setUploadingPhotoForId(null);
       return;
     }
+    if (!file.type.startsWith('image/')) {
+      showToast('Pilih berkas foto siswa (JPG/PNG/WebP).', 'error');
+      setUploadingPhotoForId(null);
+      return;
+    }
+    const targetId = uploadingPhotoForId;
     try {
       const dataUrl = await cropAndCompressPasFoto3x4(file);
-      setStudentPhotos((prev) => {
-        const next = { ...prev, [uploadingPhotoForId]: dataUrl };
-        safeWriteLocal(STORAGE_KEY_PHOTOS, JSON.stringify(next));
-        return next;
-      });
-      showToast('Pas foto siswa (rasio 3:4) berhasil dipasang pada kartu.', 'success');
+      const next = { ...studentPhotos, [targetId]: dataUrl };
+      setStudentPhotos(next);
+      const saved = safeWriteLocal(STORAGE_KEY_PHOTOS, JSON.stringify(next));
+      showToast(
+        saved
+          ? 'Pas foto siswa (rasio 3:4) berhasil dipasang pada kartu.'
+          : 'Pas foto dipasang sementara (penyimpanan browser penuh).',
+        saved ? 'success' : 'info'
+      );
     } catch {
       showToast('Gagal memproses foto siswa.', 'error');
     } finally {
@@ -1402,27 +1426,31 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
 
   return (
     <section className="space-y-5">
-      {/* Hidden Inputs */}
-      <input
-        ref={sigInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          void handleSignatureUpload(e.target.files?.[0] || null);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          void handleStudentPhotoUpload(e.target.files?.[0] || null);
-          e.target.value = '';
-        }}
-      />
+      {/* Hidden Inputs (admin only) */}
+      {canEdit && (
+        <>
+          <input
+            ref={sigInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              void handleSignatureUpload(e.target.files?.[0] || null);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              void handleStudentPhotoUpload(e.target.files?.[0] || null);
+              e.target.value = '';
+            }}
+          />
+        </>
+      )}
 
       {/* Maroon / Merah Bata Header Banner */}
       <div className="no-print overflow-hidden rounded-2xl border border-red-900/30 bg-[linear-gradient(128deg,#6b0f1a_0%,#8b1e24_56%,#b4232c_100%)] p-5 text-white shadow-sm sm:p-6">
@@ -1442,27 +1470,32 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               </div>
               <p className="mt-0.5 text-xs text-red-50/95">
                 {SCHOOL_DISPLAY_NAME} · Terhubung otomatis dengan data siswa &amp; biodata <strong>Model 8355</strong>
+                {!canEdit && ' · Mode Lihat (khusus Admin untuk tambah/ubah)'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowSignaturePanel((prev) => !prev)}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300/60 bg-amber-400/20 px-3 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
-            >
-              <FileSignature className="h-4 w-4" />
-              <span>TTD Bercap</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowManualForm((prev) => !prev)}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Tambah Manual</span>
-            </button>
+            {canEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowSignaturePanel((prev) => !prev)}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300/60 bg-amber-400/20 px-3 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
+                >
+                  <FileSignature className="h-4 w-4" />
+                  <span>TTD Bercap</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowManualForm((prev) => !prev)}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Manual</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handlePrint}
@@ -1498,7 +1531,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       )}
 
       {/* Upload Stamped Principal Signature Panel */}
-      {showSignaturePanel && (
+      {canEdit && showSignaturePanel && (
         <div className="no-print rounded-2xl border border-red-200 bg-white p-4 shadow-xs sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-red-100 pb-3">
             <div>
@@ -1646,7 +1679,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       )}
 
       {/* Quick Manual Add Form */}
-      {showManualForm && (
+      {canEdit && showManualForm && (
         <form
           onSubmit={handleAddManualStudent}
           className="no-print rounded-2xl border border-red-200 bg-white p-4 shadow-xs sm:p-5"
@@ -1878,7 +1911,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 </option>
               ))}
             </select>
-            {selectedStudent && (
+            {canEdit && selectedStudent && (
               <button
                 type="button"
                 onClick={() => {
@@ -1948,7 +1981,9 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
             Tidak ada siswa yang sesuai pencarian atau filter kelas.
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Ubah kata kunci pencarian, pilih kelas lain, atau tambahkan siswa manual.
+            {canEdit
+              ? 'Ubah kata kunci pencarian, pilih kelas lain, atau tambahkan siswa manual.'
+              : 'Ubah kata kunci pencarian atau pilih kelas lain.'}
           </p>
         </div>
       ) : (
@@ -2002,7 +2037,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 </div>
               </div>
 
-              {selectedStudent.isManual && (
+              {canEdit && selectedStudent.isManual && (
                 <button
                   type="button"
                   onClick={() => handleRemoveManualStudent(selectedStudent.id)}
@@ -2031,18 +2066,20 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                         >
                           <User className="h-3 w-3" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUploadingPhotoForId(stu.id);
-                            photoInputRef.current?.click();
-                          }}
-                          className="flex h-6 items-center rounded-md border border-slate-200 bg-white px-1.5 text-slate-700 shadow-sm hover:bg-slate-50"
-                          title="Pasang Pas Foto Siswa (Crop Otomatis 3:4)"
-                        >
-                          <ImagePlus className="h-3 w-3" />
-                        </button>
-                        {stu.isManual && (
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUploadingPhotoForId(stu.id);
+                              photoInputRef.current?.click();
+                            }}
+                            className="flex h-6 items-center rounded-md border border-slate-200 bg-white px-1.5 text-slate-700 shadow-sm hover:bg-slate-50"
+                            title="Pasang Pas Foto Siswa (Crop Otomatis 3:4)"
+                          >
+                            <ImagePlus className="h-3 w-3" />
+                          </button>
+                        )}
+                        {canEdit && stu.isManual && (
                           <button
                             type="button"
                             onClick={() => handleRemoveManualStudent(stu.id)}
