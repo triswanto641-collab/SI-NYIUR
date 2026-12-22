@@ -193,13 +193,12 @@ export const RaporSheetDocument: React.FC<RaporSheetDocumentProps> = ({
             className="h-14 w-14 shrink-0 object-contain"
           />
           <div className="min-w-0 flex-1 text-center">
-            <p className="text-sm font-bold uppercase tracking-wide text-slate-900">
+            <p className="text-lg font-bold uppercase leading-tight tracking-wide text-slate-900">
               Laporan Hasil Belajar Peserta Didik
             </p>
-            <h2 className="text-base font-extrabold uppercase tracking-tight text-navy-900">
+            <h2 className="mt-0.5 text-base font-extrabold uppercase tracking-tight text-navy-900">
               {settings.schoolName || 'Sekolah Dasar'}
             </h2>
-            <p className="break-words text-xs text-slate-600">{settings.schoolAddress || '-'}</p>
           </div>
           <div className="hidden w-14 shrink-0 sm:block print:block" aria-hidden="true" />
         </div>

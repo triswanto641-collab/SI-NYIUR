@@ -93,23 +93,17 @@ function appendRaporStudentToPdf(
   drawImageDataUrlInPdf(doc, logoDataUrl, marginX + 2, 10, 15, 15);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(13.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('LAPORAN HASIL BELAJAR PESERTA DIDIK', centerX, 13.5, { align: 'center' });
+  doc.text('LAPORAN HASIL BELAJAR PESERTA DIDIK', centerX, 16.4, { align: 'center' });
 
   doc.setFontSize(10.5);
   doc.setTextColor(15, 41, 74);
-  doc.text((settings.schoolName || 'SEKOLAH DASAR').toUpperCase(), centerX, 18.5, {
+  doc.text((settings.schoolName || 'SEKOLAH DASAR').toUpperCase(), centerX, 21.9, {
     align: 'center',
   });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  const addressLines = doc.splitTextToSize(settings.schoolAddress || '-', contentWidth - 40) as string[];
-  doc.text(addressLines.slice(0, 2), centerX, 22.8, { align: 'center' });
-
-  const headerBottomY = addressLines.length > 1 ? 28.5 : 26.5;
+  const headerBottomY = 26.5;
   doc.setDrawColor(15, 41, 74);
   doc.setLineWidth(0.6);
   doc.line(marginX, headerBottomY, A4_WIDTH_MM - marginX, headerBottomY);
