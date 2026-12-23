@@ -2,6 +2,7 @@ import { PEMDA_SAMBAS_LOGO_URL, SCHOOL_LOGO_URL } from '../types';
 
 export type LetterTemplateId =
   | 'keterangan'
+  | 'keterangan-kolektif'
   | 'pindah'
   | 'rekomendasi'
   | 'tugas'
@@ -53,8 +54,174 @@ export interface LetterFieldSchema {
   halfWidth?: boolean;
   helperText?: string;
   options?: string[];
+  /** Optional datalist suggestions for free-text inputs */
+  suggestions?: string[];
   quickPick?: 'student' | 'teacher' | 'signer';
   section?: string;
+  /** Optional visibility predicate based on current template form values */
+  showWhen?: (values: Record<string, string>) => boolean;
+}
+
+export interface CollectiveStudentRow {
+  id: string;
+  nama: string;
+  nisn: string;
+  kelas: string;
+  ttl: string;
+  keterangan: string;
+}
+
+export interface CollectiveTableRow {
+  id: string;
+  cells: string[];
+}
+
+export interface CollectiveTable {
+  id: string;
+  title: string;
+  columns: string[];
+  rows: CollectiveTableRow[];
+}
+
+export const DEFAULT_COLLECTIVE_COLUMNS: ReadonlyArray<string> = [
+  'Nama Siswa',
+  'NISN',
+  'Kelas',
+  'Tempat, Tgl. Lahir',
+  'Keterangan',
+];
+
+function makeCollectiveId(prefix: string, idx = 0): string {
+  return `${prefix}_${idx}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function createDefaultCollectiveTable(
+  title = '',
+  columns: string[] = [...DEFAULT_COLLECTIVE_COLUMNS]
+): CollectiveTable {
+  return {
+    id: makeCollectiveId('tbl'),
+    title,
+    columns: columns.length > 0 ? [...columns] : [...DEFAULT_COLLECTIVE_COLUMNS],
+    rows: [],
+  };
+}
+
+export function parseCollectiveStudents(raw: string | undefined): CollectiveStudentRow[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((r) => r && typeof r === 'object')
+      .map((r, idx) => ({
+        id: typeof r.id === 'string' && r.id ? r.id : makeCollectiveId('row', idx),
+        nama: String(r.nama ?? ''),
+        nisn: String(r.nisn ?? ''),
+        kelas: String(r.kelas ?? ''),
+        ttl: String(r.ttl ?? ''),
+        keterangan: String(r.keterangan ?? ''),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function serializeCollectiveStudents(rows: CollectiveStudentRow[]): string {
+  try {
+    return JSON.stringify(rows);
+  } catch {
+    return '[]';
+  }
+}
+
+/**
+ * Parse multi-table collective data (`daftar_tabel_json`), seamlessly falling back
+ * to legacy single-table `daftar_siswa_json` if present.
+ */
+export function parseCollectiveTables(
+  rawTables: string | undefined,
+  legacyRawStudents?: string
+): CollectiveTable[] {
+  if (rawTables && rawTables.trim()) {
+    try {
+      const parsed = JSON.parse(rawTables);
+      if (Array.isArray(parsed)) {
+        const normalized: CollectiveTable[] = parsed
+          .filter((t) => t && typeof t === 'object')
+          .map((t, tIdx) => {
+            const colsRaw: string[] = Array.isArray(t.columns)
+              ? t.columns.map((c: unknown) => String(c ?? ''))
+              : [...DEFAULT_COLLECTIVE_COLUMNS];
+            const columns: string[] =
+              colsRaw.length > 0 ? colsRaw : [...DEFAULT_COLLECTIVE_COLUMNS];
+            const rowsRaw = Array.isArray(t.rows) ? t.rows : [];
+            const rows: CollectiveTableRow[] = rowsRaw
+              .filter((r: unknown) => r && typeof r === 'object')
+              .map((r: { id?: unknown; cells?: unknown }, rIdx: number) => {
+                const rawCells: string[] = Array.isArray(r.cells)
+                  ? r.cells.map((c: unknown) => String(c ?? ''))
+                  : [];
+                const cells = columns.map((_, cIdx) => rawCells[cIdx] ?? '');
+                return {
+                  id: typeof r.id === 'string' && r.id ? r.id : makeCollectiveId('row', rIdx),
+                  cells,
+                };
+              });
+            return {
+              id: typeof t.id === 'string' && t.id ? t.id : makeCollectiveId('tbl', tIdx),
+              title: String(t.title ?? ''),
+              columns,
+              rows,
+            };
+          });
+        if (normalized.length > 0) {
+          const isEmptyDefaultOnly =
+            normalized.length === 1 &&
+            normalized[0].id === 'tbl_default_1' &&
+            normalized[0].rows.length === 0 &&
+            !normalized[0].title.trim();
+          const legacyCheck = isEmptyDefaultOnly ? parseCollectiveStudents(legacyRawStudents) : [];
+          if (isEmptyDefaultOnly && legacyCheck.length > 0) {
+            return [
+              {
+                ...normalized[0],
+                rows: legacyCheck.map((r) => ({
+                  id: r.id,
+                  cells: [r.nama, r.nisn, r.kelas, r.ttl, r.keterangan],
+                })),
+              },
+            ];
+          }
+          return normalized;
+        }
+      }
+    } catch {
+      // fall through to legacy migration
+    }
+  }
+
+  const legacyRows = parseCollectiveStudents(legacyRawStudents);
+  const migratedRows: CollectiveTableRow[] = legacyRows.map((r) => ({
+    id: r.id,
+    cells: [r.nama, r.nisn, r.kelas, r.ttl, r.keterangan],
+  }));
+  return [
+    {
+      id: 'tbl_default_1',
+      title: '',
+      columns: [...DEFAULT_COLLECTIVE_COLUMNS],
+      rows: migratedRows,
+    },
+  ];
+}
+
+export function serializeCollectiveTables(tables: CollectiveTable[]): string {
+  try {
+    return JSON.stringify(tables);
+  } catch {
+    return '[]';
+  }
 }
 
 export interface LetterheadConfig {
@@ -119,6 +286,10 @@ export interface LetterStructuredContent {
   /** Paragraph directly before main detailRows */
   beforeDetailParagraphs?: string[];
   detailRows?: LetterKeyValueRow[];
+  /** Optional collective student tables with customizable titles & columns (Surat Keterangan Kolektif) */
+  collectiveTables?: CollectiveTable[];
+  /** @deprecated Legacy single collective student table */
+  studentTableRows?: CollectiveStudentRow[];
   /** Paragraph directly before optional secondary rows (e.g., data orang tua on Surat Pindah) */
   secondaryHeading?: string;
   secondaryRows?: LetterKeyValueRow[];
@@ -347,18 +518,10 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
     id: 'keterangan',
     name: 'Surat Keterangan',
     shortName: 'Keterangan',
-    description: 'Surat keterangan resmi siswa dengan judul SURAT KETERANGAN.',
+    description: 'Surat keterangan per siswa dengan judul SURAT KETERANGAN dan isi opsional bebas.',
     defaultClassificationCode: '400.7.22.1',
     defaultNumberHint: '400.7.22.1/61/SDN-06/2026',
     fields: [
-      {
-        key: 'judul_keterangan',
-        label: 'Isi Keterangan',
-        type: 'select',
-        options: ['Aktif Belajar', 'Berkelakuan Baik', 'Peserta Didik'],
-        required: true,
-        helperText: 'Menyesuaikan kalimat isi surat. Judul tetap SURAT KETERANGAN.',
-      },
       {
         key: 'nomor_surat',
         label: 'Nomor Surat',
@@ -373,6 +536,21 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         type: 'date',
         required: true,
         halfWidth: true,
+      },
+      {
+        key: 'judul_keterangan',
+        label: 'Isi Keterangan (Opsional)',
+        type: 'text',
+        placeholder: 'Ketik bebas, mis: Aktif Belajar / Berkelakuan Baik / Aktivasi PIP',
+        suggestions: [
+          'Aktif Belajar',
+          'Berkelakuan Baik',
+          'Peserta Didik',
+          'Aktivasi Rekening PIP',
+          'Penerima Bantuan Pendidikan',
+        ],
+        required: false,
+        helperText: 'Opsional — boleh dikosongkan atau diketik manual sesuai kebutuhan. Judul tetap SURAT KETERANGAN.',
       },
       {
         key: 'nama_siswa',
@@ -397,12 +575,20 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         halfWidth: true,
       },
       {
+        key: 'isi_keterangan_manual',
+        label: 'Kalimat Keterangan Tambahan (Opsional)',
+        type: 'textarea',
+        rows: 2,
+        placeholder: 'Kosongkan untuk kalimat otomatis, atau ketik kalimat keterangan sendiri...',
+        required: false,
+      },
+      {
         key: 'keperluan',
-        label: 'Keperluan',
+        label: 'Keperluan (Opsional)',
         type: 'textarea',
         rows: 2,
         placeholder: 'Contoh: Sebagai persyaratan administrasi pengajuan bantuan pendidikan.',
-        required: true,
+        required: false,
       },
       {
         key: 'penandatangan',
@@ -422,30 +608,49 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
       },
     ],
     defaultValues: {
-      judul_keterangan: 'Aktif Belajar',
+      judul_keterangan: '',
+      isi_keterangan_manual: '',
       nomor_surat: '400.7.22.1/61/SDN-06/2026',
       tanggal_surat: getTodayIso(),
       nama_siswa: '',
       nisn: '',
       kelas: '',
-      keperluan: 'Sebagai persyaratan administrasi pendidikan peserta didik yang bersangkutan.',
+      keperluan: '',
       penandatangan: '',
       nip_penandatangan: '',
     },
     buildContent: (values, ctx) => {
-      const jenis = (values.judul_keterangan || 'Aktif Belajar').trim().toLowerCase();
+      const jenisRaw = (values.judul_keterangan || '').trim();
+      const jenisLower = jenisRaw.toLowerCase();
+      const customKalimat = (values.isi_keterangan_manual || '').trim();
       const nama = values.nama_siswa?.trim() || '........................................';
       const nisn = values.nisn?.trim() || '-';
       const kelas = values.kelas?.trim() || '-';
-      const keperluan = values.keperluan?.trim() || 'sebagaimana mestinya';
+      const keperluan = (values.keperluan || '').trim();
       const schoolName = ctx.schoolName || 'SD Negeri 06 Nyiur Melambai';
 
-      const statusSentence =
-        jenis === 'aktif belajar'
-          ? `Benar adalah peserta didik yang terdaftar dan masih aktif mengikuti kegiatan belajar mengajar di ${schoolName} pada saat surat ini diterbitkan.`
-          : jenis === 'berkelakuan baik'
-            ? `Benar adalah peserta didik ${schoolName} yang selama mengikuti kegiatan belajar mengajar menunjukkan sikap sopan santun serta berkelakuan baik.`
-            : `Benar adalah peserta didik yang terdaftar di ${schoolName}.`;
+      let statusSentence = '';
+      if (customKalimat) {
+        statusSentence = customKalimat;
+      } else if (jenisLower === 'aktif belajar') {
+        statusSentence = `Benar adalah peserta didik yang terdaftar dan masih aktif mengikuti kegiatan belajar mengajar di ${schoolName} pada saat surat ini diterbitkan.`;
+      } else if (jenisLower === 'berkelakuan baik') {
+        statusSentence = `Benar adalah peserta didik ${schoolName} yang selama mengikuti kegiatan belajar mengajar menunjukkan sikap sopan santun serta berkelakuan baik.`;
+      } else if (jenisLower === 'peserta didik') {
+        statusSentence = `Benar adalah peserta didik yang terdaftar di ${schoolName}.`;
+      } else if (jenisRaw) {
+        statusSentence = `Benar adalah peserta didik yang terdaftar di ${schoolName} dan surat keterangan ini diterbitkan terkait ${jenisRaw}.`;
+      } else {
+        statusSentence = `Benar adalah peserta didik yang terdaftar dan aktif mengikuti kegiatan belajar mengajar di ${schoolName}.`;
+      }
+
+      const closingParagraphs: string[] = [];
+      if (keperluan) {
+        closingParagraphs.push(`Surat keterangan ini diberikan untuk keperluan: ${keperluan}`);
+      }
+      closingParagraphs.push(
+        'Demikian surat keterangan ini kami buat dengan sebenar-benarnya semoga dapat dipergunakan sebagaimana mestinya.'
+      );
 
       return {
         layout: 'centered-title',
@@ -462,19 +667,199 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
           { label: 'Satuan Pendidikan', value: schoolName },
         ],
         middleParagraphs: [statusSentence],
-        closingParagraphs: [
-          `Surat keterangan ini diberikan untuk keperluan: ${keperluan}`,
-          'Demikian surat keterangan ini kami buat dengan sebenar-benarnya semoga dapat dipergunakan sebagaimana mestinya.',
-        ],
+        closingParagraphs,
         signatureRole: 'Kepala Sekolah',
         signatureName: values.penandatangan?.trim() || '........................................',
         signatureNip: values.nip_penandatangan?.trim() || '',
         signaturePlaceDate: `${ctx.schoolCity || 'Jelu Air'}, ${ctx.formattedDate}`,
       };
     },
-    buildPlainBody: (values, ctx) => formatStandardPlainBody(LETTER_TEMPLATES[0].buildContent(values, ctx)),
+    buildPlainBody: (values, ctx) =>
+      formatStandardPlainBody(getLetterTemplateById('keterangan').buildContent(values, ctx)),
     getSummaryTitle: (values) =>
       `Surat Keterangan — ${values.nama_siswa?.trim() || 'Tanpa Nama'}`,
+  },
+  {
+    id: 'keterangan-kolektif',
+    name: 'Surat Keterangan Kolektif',
+    shortName: 'Keterangan Kolektif',
+    description: 'Surat keterangan kolektif banyak siswa dalam tabel (mis. Aktivasi Rekening PIP).',
+    defaultClassificationCode: '400.7.22.1',
+    defaultNumberHint: '400.7.22.1/62/SDN-06/2026',
+    fields: [
+      {
+        key: 'judul_surat',
+        label: 'Judul Surat',
+        type: 'text',
+        placeholder: 'SURAT KETERANGAN',
+        suggestions: [
+          'SURAT KETERANGAN',
+          'SURAT KETERANGAN KOLEKTIF',
+          'SURAT KETERANGAN AKTIVASI PIP',
+        ],
+        required: true,
+      },
+      {
+        key: 'nomor_surat',
+        label: 'Nomor Surat',
+        type: 'text',
+        placeholder: '400.7.22.1/62/SDN-06/2026',
+        required: true,
+        halfWidth: true,
+      },
+      {
+        key: 'tanggal_surat',
+        label: 'Tanggal Surat',
+        type: 'date',
+        required: true,
+        halfWidth: true,
+      },
+      {
+        key: 'keperluan',
+        label: 'Keperluan Kolektif (Opsional)',
+        type: 'text',
+        placeholder: 'Contoh: Aktivasi Rekening Program Indonesia Pintar (PIP)',
+        suggestions: [
+          'Aktivasi Rekening Program Indonesia Pintar (PIP)',
+          'Pengambilan Dana Bantuan Program Indonesia Pintar (PIP)',
+          'Keterangan Aktif Belajar Kolektif',
+        ],
+      },
+      {
+        key: 'kalimat_pembuka',
+        label: 'Paragraf Pembuka',
+        type: 'textarea',
+        rows: 2,
+        required: true,
+      },
+      {
+        key: 'kalimat_isi',
+        label: 'Kalimat Keterangan / Isi (Opsional)',
+        type: 'textarea',
+        rows: 2,
+        placeholder: 'Keterangan yang berlaku untuk seluruh siswa di dalam tabel...',
+      },
+      {
+        key: 'kalimat_penutup',
+        label: 'Paragraf Penutup',
+        type: 'textarea',
+        rows: 2,
+        required: true,
+      },
+      {
+        key: 'jabatan_penandatangan',
+        label: 'Jabatan Penandatangan',
+        type: 'text',
+        placeholder: 'Kepala Sekolah / Plt. Kepala Sekolah',
+        halfWidth: true,
+      },
+      {
+        key: 'penandatangan',
+        label: 'Penandatangan',
+        type: 'text',
+        placeholder: 'Nama Kepala Sekolah / Plt.',
+        required: true,
+        halfWidth: true,
+        quickPick: 'signer',
+      },
+      {
+        key: 'nip_penandatangan',
+        label: 'NIP Penandatangan',
+        type: 'text',
+        placeholder: '19XXXXXXXXXXXXXXXX',
+        halfWidth: true,
+      },
+    ],
+    defaultValues: {
+      judul_surat: 'SURAT KETERANGAN',
+      nomor_surat: '400.7.22.1/62/SDN-06/2026',
+      tanggal_surat: getTodayIso(),
+      keperluan: 'Aktivasi Rekening Program Indonesia Pintar (PIP)',
+      kalimat_pembuka:
+        'Yang bertanda tangan di bawah ini Kepala Sekolah Dasar Negeri 06 Nyiur Melambai Kecamatan Jawai Selatan Kabupaten Sambas Provinsi Kalimantan Barat, dengan ini menerangkan bahwa nama-nama peserta didik di bawah ini :',
+      kalimat_isi:
+        'Benar adalah peserta didik yang terdaftar dan aktif mengikuti kegiatan belajar mengajar di Sekolah Dasar Negeri 06 Nyiur Melambai serta berhak mengajukan Aktivasi Rekening Program Indonesia Pintar (PIP).',
+      kalimat_penutup:
+        'Demikian surat keterangan ini kami buat dengan sebenar-benarnya agar dapat dipergunakan sebagaimana mestinya.',
+      jabatan_penandatangan: 'Kepala Sekolah',
+      penandatangan: '',
+      nip_penandatangan: '',
+      daftar_siswa_json: '[]',
+      daftar_tabel_json: JSON.stringify([
+        {
+          id: 'tbl_default_1',
+          title: '',
+          columns: [...DEFAULT_COLLECTIVE_COLUMNS],
+          rows: [],
+        },
+      ]),
+    },
+    buildContent: (values, ctx) => {
+      const tables = parseCollectiveTables(values.daftar_tabel_json, values.daftar_siswa_json);
+      const opening =
+        values.kalimat_pembuka?.trim() ||
+        `Yang bertanda tangan di bawah ini Kepala ${ctx.schoolName || 'Sekolah Dasar Negeri 06 Nyiur Melambai'} menerangkan bahwa nama-nama peserta didik berikut ini :`;
+      const middle: string[] = [];
+      if (values.kalimat_isi?.trim()) middle.push(values.kalimat_isi.trim());
+      const closing: string[] = [];
+      if (values.keperluan?.trim()) {
+        closing.push(`Keperluan: ${values.keperluan.trim()}.`);
+      }
+      closing.push(
+        values.kalimat_penutup?.trim() ||
+          'Demikian surat keterangan ini kami buat dengan sebenar-benarnya agar dapat dipergunakan sebagaimana mestinya.'
+      );
+
+      return {
+        layout: 'centered-title',
+        title: (values.judul_surat?.trim() || 'SURAT KETERANGAN').toUpperCase(),
+        subtitleNomor: `Nomor : ${values.nomor_surat?.trim() || '400.7.22.1/62/SDN-06/2026'}`,
+        openingParagraphs: [opening],
+        collectiveTables: tables,
+        middleParagraphs: middle,
+        closingParagraphs: closing,
+        signatureRole: values.jabatan_penandatangan?.trim() || 'Kepala Sekolah',
+        signatureName: values.penandatangan?.trim() || '........................................',
+        signatureNip: values.nip_penandatangan?.trim() || '',
+        signaturePlaceDate: `${ctx.schoolCity || 'Jelu Air'}, ${ctx.formattedDate}`,
+      };
+    },
+    buildPlainBody: (values, ctx) => {
+      const c = getLetterTemplateById('keterangan-kolektif').buildContent(values, ctx);
+      const tables = c.collectiveTables || [];
+      const tablesText = tables
+        .map((tbl, tIdx) => {
+          const heading = tbl.title.trim()
+            ? tbl.title.trim()
+            : tables.length > 1
+              ? `Tabel ${tIdx + 1}`
+              : '';
+          const header = tbl.columns.join(' | ');
+          const body =
+            tbl.rows.length > 0
+              ? tbl.rows
+                  .map((r, rIdx) => `${rIdx + 1}. ${r.cells.map((v) => v || '-').join(' | ')}`)
+                  .join('\n')
+              : '(Daftar kosong)';
+          return [heading, header, body].filter(Boolean).join('\n');
+        })
+        .join('\n\n');
+      return [
+        ...c.openingParagraphs,
+        tablesText,
+        ...(c.middleParagraphs || []),
+        ...c.closingParagraphs,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    },
+    getSummaryTitle: (values) => {
+      const tables = parseCollectiveTables(values.daftar_tabel_json, values.daftar_siswa_json);
+      const totalRows = tables.reduce((sum, t) => sum + t.rows.length, 0);
+      const kep = values.keperluan?.trim() || 'Kolektif';
+      const tblInfo = tables.length > 1 ? `, ${tables.length} tabel` : '';
+      return `${kep} (${totalRows} baris${tblInfo})`;
+    },
   },
   {
     id: 'pindah',
@@ -657,7 +1042,8 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         },
       };
     },
-    buildPlainBody: (values, ctx) => formatStandardPlainBody(LETTER_TEMPLATES[1].buildContent(values, ctx)),
+    buildPlainBody: (values, ctx) =>
+      formatStandardPlainBody(getLetterTemplateById('pindah').buildContent(values, ctx)),
     getSummaryTitle: (values) =>
       `Surat Pindah — ${values.nama_siswa?.trim() || 'Tanpa Nama'}`,
   },
@@ -857,7 +1243,8 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         signaturePlaceDate: `${ctx.schoolCity || 'Jelu Air'}, ${ctx.formattedDate}`,
       };
     },
-    buildPlainBody: (values, ctx) => formatStandardPlainBody(LETTER_TEMPLATES[2].buildContent(values, ctx)),
+    buildPlainBody: (values, ctx) =>
+      formatStandardPlainBody(getLetterTemplateById('rekomendasi').buildContent(values, ctx)),
     getSummaryTitle: (values) =>
       `Rekomendasi — ${values.nama_siswa?.trim() || 'Tanpa Nama'}`,
   },
@@ -1034,7 +1421,8 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         signaturePlaceDate: `${ctx.schoolCity || 'Jelu Air'}, ${ctx.formattedDate}`,
       };
     },
-    buildPlainBody: (values, ctx) => formatStandardPlainBody(LETTER_TEMPLATES[3].buildContent(values, ctx)),
+    buildPlainBody: (values, ctx) =>
+      formatStandardPlainBody(getLetterTemplateById('tugas').buildContent(values, ctx)),
     getSummaryTitle: (values) =>
       `Tugas — ${values.nama_pegawai?.trim() || 'Tanpa Nama'}`,
   },
@@ -1179,22 +1567,51 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         signaturePlaceDate: `${ctx.schoolCity || 'Jelu Air'}, ${ctx.formattedDate}`,
       };
     },
-    buildPlainBody: (values, ctx) => formatStandardPlainBody(LETTER_TEMPLATES[4].buildContent(values, ctx)),
+    buildPlainBody: (values, ctx) =>
+      formatStandardPlainBody(getLetterTemplateById('undangan').buildContent(values, ctx)),
     getSummaryTitle: (values) => values.perihal?.trim() || 'Undangan',
   },
   {
     id: 'lainnya',
     name: 'Surat Lainnya',
     shortName: 'Lainnya',
-    description: 'Template bebas & fleksibel untuk berbagai kebutuhan surat dinas.',
+    description: 'Desain surat bebas: pilih judul tengah bergaris bawah + Nomor atau format memo resmi.',
     defaultClassificationCode: '400.3.12.2',
     defaultNumberHint: '400.3.12.2/01/SDN-06/2026',
     fields: [
       {
+        key: 'model_header',
+        label: 'Model Kepala Surat',
+        type: 'select',
+        options: [
+          'Judul Tengah + Nomor',
+          'Memo Resmi (Nomor / Perihal / Kepada)',
+        ],
+        required: true,
+        helperText: 'Pilih "Judul Tengah + Nomor" untuk format seperti SURAT REKOMENDASI, SURAT PERNYATAAN, BERITA ACARA, dll.',
+      },
+      {
+        key: 'judul_surat',
+        label: 'Judul Surat (Huruf Kapital)',
+        type: 'text',
+        placeholder: 'Contoh: SURAT REKOMENDASI / SURAT PERNYATAAN',
+        suggestions: [
+          'SURAT REKOMENDASI',
+          'SURAT PERNYATAAN',
+          'SURAT EDARAN',
+          'SURAT KUASA',
+          'BERITA ACARA',
+          'SURAT PENGANTAR',
+          'SURAT KEPUTUSAN',
+        ],
+        showWhen: (v) => v.model_header !== 'Memo Resmi (Nomor / Perihal / Kepada)',
+        required: false,
+      },
+      {
         key: 'nomor_surat',
         label: 'Nomor Surat',
         type: 'text',
-        placeholder: '400.3.12.2/01/SDN-06/2026',
+        placeholder: '400.3.12.1/45/SDN.06/2026',
         required: true,
         halfWidth: true,
       },
@@ -1211,6 +1628,7 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         type: 'text',
         placeholder: '-',
         halfWidth: true,
+        showWhen: (v) => v.model_header === 'Memo Resmi (Nomor / Perihal / Kepada)',
       },
       {
         key: 'perihal',
@@ -1219,6 +1637,7 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         placeholder: 'Contoh: Permohonan Bantuan / Pemberitahuan',
         required: true,
         halfWidth: true,
+        showWhen: (v) => v.model_header === 'Memo Resmi (Nomor / Perihal / Kepada)',
       },
       {
         key: 'penerima',
@@ -1227,30 +1646,55 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
         rows: 2,
         placeholder: 'Contoh: Kepala Dinas Pendidikan dan Kebudayaan\nKabupaten Sambas',
         required: true,
+        showWhen: (v) => v.model_header === 'Memo Resmi (Nomor / Perihal / Kepada)',
+      },
+      {
+        key: 'sapaan',
+        label: 'Sapaan Pembuka (Opsional)',
+        type: 'text',
+        placeholder: 'Kosongkan bila tidak perlu, atau isi: Dengan hormat,',
+        suggestions: ['Dengan hormat,', 'Assalamu’alaikum Warahmatullahi Wabarakatuh,'],
+        required: false,
       },
       {
         key: 'paragraf_pembuka',
-        label: 'Paragraf Pembuka',
+        label: 'Paragraf Pembuka (Opsional)',
         type: 'textarea',
         rows: 2,
-        placeholder: 'Tulis paragraf pembuka surat...',
-        required: true,
+        placeholder: 'Contoh: Yang bertanda tangan di bawah ini :',
+        required: false,
+      },
+      {
+        key: 'rincian_titik_dua',
+        label: 'Daftar Rincian Label : Isi (Opsional)',
+        type: 'textarea',
+        rows: 3,
+        placeholder: 'Satu baris per data, pisahkan dengan tanda titik dua (:)\nNama : ...\nNIP : ...\nJabatan : ...',
+        helperText: 'Otomatis dirapikan sejajar dengan tanda titik dua (:) di pratinjau maupun PDF.',
+        required: false,
       },
       {
         key: 'isi_utama',
         label: 'Isi Utama Surat',
         type: 'textarea',
         rows: 5,
-        placeholder: 'Tulis rincian atau isi pokok surat secara bebas...',
-        required: true,
+        placeholder: 'Tulis isi pokok surat secara bebas. Tekan Enter 2 kali untuk membuat paragraf baru...',
+        required: false,
       },
       {
         key: 'paragraf_penutup',
-        label: 'Paragraf Penutup',
+        label: 'Paragraf Penutup (Opsional)',
         type: 'textarea',
         rows: 2,
-        placeholder: 'Tulis paragraf penutup surat...',
-        required: true,
+        placeholder: 'Contoh: Demikian surat ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.',
+        required: false,
+      },
+      {
+        key: 'jabatan_penandatangan',
+        label: 'Jabatan Penandatangan',
+        type: 'text',
+        placeholder: 'Kepala Sekolah / Plt. Kepala Sekolah',
+        halfWidth: true,
       },
       {
         key: 'penandatangan',
@@ -1270,20 +1714,25 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
       },
     ],
     defaultValues: {
-      nomor_surat: '400.3.12.2/01/SDN-06/2026',
+      model_header: 'Judul Tengah + Nomor',
+      judul_surat: '',
+      nomor_surat: '400.3.12.1/45/SDN.06/2026',
       tanggal_surat: getTodayIso(),
       lampiran: '-',
       perihal: 'Pemberitahuan',
       penerima: 'Bapak/Ibu / Pimpinan Instansi\ndi Tempat',
-      paragraf_pembuka:
-        'Dengan ini kami sampaikan informasi terkait kegiatan administrasi di SD Negeri 06 Nyiur Melambai sebagai berikut:',
+      sapaan: '',
+      paragraf_pembuka: '',
+      rincian_titik_dua: '',
       isi_utama: '',
       paragraf_penutup:
-        'Demikian surat ini kami sampaikan. Atas perhatian dan kerja sama Bapak/Ibu, kami ucapkan terima kasih.',
+        'Demikian surat ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.',
+      jabatan_penandatangan: 'Kepala Sekolah',
       penandatangan: '',
       nip_penandatangan: '',
     },
     buildContent: (values, ctx) => {
+      const isMemo = values.model_header === 'Memo Resmi (Nomor / Perihal / Kepada)';
       const recipientLines = (values.penerima || 'Bapak/Ibu\ndi Tempat')
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -1291,27 +1740,69 @@ export const LETTER_TEMPLATES: LetterTemplateDefinition[] = [
       const opening = values.paragraf_pembuka?.trim();
       const body = values.isi_utama?.trim();
       const closing = values.paragraf_penutup?.trim();
+      const greeting = values.sapaan?.trim() || (isMemo ? 'Dengan hormat,' : '');
 
-      return {
-        layout: 'official-memo',
-        memoRows: [
-          { label: 'Nomor', value: values.nomor_surat?.trim() || '400.3.12.2/01/SDN-06/2026' },
-          { label: 'Lampiran', value: values.lampiran?.trim() || '-' },
-          { label: 'Perihal', value: values.perihal?.trim() || 'Pemberitahuan' },
-        ],
-        recipientLines: recipientLines.length > 0 ? recipientLines : ['Bapak/Ibu', 'di Tempat'],
-        greeting: 'Dengan hormat,',
+      const detailRows: LetterKeyValueRow[] = (values.rincian_titik_dua || '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const colonIdx = line.indexOf(':');
+          if (colonIdx === -1) {
+            return { label: line, value: '' };
+          }
+          return {
+            label: line.slice(0, colonIdx).trim(),
+            value: line.slice(colonIdx + 1).trim(),
+          };
+        })
+        .filter((r) => r.label.length > 0);
+
+      const nomorVal = values.nomor_surat?.trim() || '400.3.12.1/45/SDN.06/2026';
+      const titleVal = (
+        values.judul_surat?.trim() ||
+        values.perihal?.trim() ||
+        'JUDUL SURAT'
+      ).toUpperCase();
+
+      const commonBody = {
+        greeting: greeting || undefined,
         openingParagraphs: opening ? opening.split(/\n{2,}/) : [],
+        detailRows: detailRows.length > 0 ? detailRows : undefined,
         middleParagraphs: body ? body.split(/\n{2,}/) : [],
         closingParagraphs: closing ? closing.split(/\n{2,}/) : [],
-        signatureRole: 'Kepala Sekolah',
+        signatureRole: values.jabatan_penandatangan?.trim() || 'Kepala Sekolah',
         signatureName: values.penandatangan?.trim() || '........................................',
         signatureNip: values.nip_penandatangan?.trim() || '',
         signaturePlaceDate: `${ctx.schoolCity || 'Jelu Air'}, ${ctx.formattedDate}`,
       };
+
+      if (isMemo) {
+        return {
+          layout: 'official-memo',
+          memoRows: [
+            { label: 'Nomor', value: nomorVal },
+            { label: 'Lampiran', value: values.lampiran?.trim() || '-' },
+            { label: 'Perihal', value: values.perihal?.trim() || 'Pemberitahuan' },
+          ],
+          recipientLines: recipientLines.length > 0 ? recipientLines : ['Bapak/Ibu', 'di Tempat'],
+          ...commonBody,
+        };
+      }
+
+      return {
+        layout: 'centered-title',
+        title: titleVal,
+        subtitleNomor: `Nomor : ${nomorVal}`,
+        ...commonBody,
+      };
     },
-    buildPlainBody: (values, ctx) => formatStandardPlainBody(LETTER_TEMPLATES[5].buildContent(values, ctx)),
-    getSummaryTitle: (values) => values.perihal?.trim() || 'Surat Lainnya',
+    buildPlainBody: (values, ctx) =>
+      formatStandardPlainBody(getLetterTemplateById('lainnya').buildContent(values, ctx)),
+    getSummaryTitle: (values) =>
+      values.model_header === 'Memo Resmi (Nomor / Perihal / Kepada)'
+        ? values.perihal?.trim() || 'Surat Lainnya'
+        : values.judul_surat?.trim() || values.perihal?.trim() || 'Surat Lainnya',
   },
 ];
 

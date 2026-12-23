@@ -11,6 +11,7 @@ import {
   History,
   Image as ImageIcon,
   Loader2,
+  Plus,
   RotateCcw,
   Save,
   Search,
@@ -28,7 +29,11 @@ import {
   LETTER_TEMPLATES,
   MARGIN_PRESET_SPECS,
   PAPER_SIZE_SPECS,
+  parseCollectiveTables,
   SAMPLE_LETTER_NUMBER,
+  serializeCollectiveTables,
+  type CollectiveTable,
+  type CollectiveTableRow,
   type LetterDraftSnapshot,
   type LetterFieldSchema,
   type LetterFontSize,
@@ -297,6 +302,22 @@ export const GeneratorSuratView: React.FC<GeneratorSuratViewProps> = ({
     [teachersList]
   );
 
+  const availableClasses = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of allStudents) {
+      if (s.className?.trim()) set.add(s.className.trim());
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, 'id'));
+  }, [allStudents]);
+
+  const collectiveTables = useMemo(
+    () =>
+      templateId === 'keterangan-kolektif'
+        ? parseCollectiveTables(activeValues.daftar_tabel_json, activeValues.daftar_siswa_json)
+        : [],
+    [templateId, activeValues.daftar_tabel_json, activeValues.daftar_siswa_json]
+  );
+
   const suggestedNextNumber = useMemo(() => {
     const year = String(new Date().getFullYear());
     const outgoingCount = schoolLetters.filter(
@@ -349,6 +370,202 @@ export const GeneratorSuratView: React.FC<GeneratorSuratViewProps> = ({
         [key]: value,
       },
     }));
+  };
+
+  const setCollectiveTablesState = (tables: CollectiveTable[]) => {
+    setValuesByTemplate((prev) => ({
+      ...prev,
+      [templateId]: {
+        ...(prev[templateId] || activeTemplate.defaultValues),
+        daftar_tabel_json: serializeCollectiveTables(tables),
+        daftar_siswa_json: '[]',
+      },
+    }));
+  };
+
+  const mapStudentToRowCells = (stu: Student, columns: string[]): string[] => {
+    const m8355 = model8355ByStudent?.[stu.id];
+    const birthDateText = m8355?.birthDate ? formatLetterDateId(m8355.birthDate) : '';
+    const ttlText = [m8355?.birthPlace, birthDateText].filter(Boolean).join(', ');
+    const genderLabel =
+      m8355?.gender === 'P' ? 'Perempuan' : m8355?.gender === 'L' ? 'Laki-laki' : '';
+    const parentName = m8355?.motherName || m8355?.fatherName || m8355?.parentName || '';
+
+    return columns.map((col) => {
+      const lower = col.toLowerCase();
+      if (lower.includes('ibu') || lower.includes('ayah') || lower.includes('orang tua') || lower.includes('wali')) {
+        return parentName;
+      }
+      if (lower.includes('nama')) return stu.name || '';
+      if (lower.includes('nisn')) return stu.nisn || stu.nis || '';
+      if (lower.includes('nis')) return stu.nis || stu.nisn || '';
+      if (lower.includes('kelas') || lower.includes('tingkat')) return stu.className || '';
+      if (lower.includes('lahir') || lower.includes('ttl')) return ttlText;
+      if (lower.includes('kelamin') || lower === 'jk' || lower === 'l/p') return genderLabel;
+      if (lower.includes('keterangan') || lower === 'ket') return 'Aktif / Aktivasi PIP';
+      return '';
+    });
+  };
+
+  const handleAddCollectiveColumn = (tableId: string) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => {
+        if (t.id !== tableId) return t;
+        const nextCols = [...t.columns, `Kolom ${t.columns.length + 1}`];
+        const nextRows = t.rows.map((r) => ({ ...r, cells: [...r.cells, ''] }));
+        return { ...t, columns: nextCols, rows: nextRows };
+      })
+    );
+  };
+
+  const handleUpdateCollectiveTableTitle = (tableId: string, title: string) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => (t.id === tableId ? { ...t, title } : t))
+    );
+  };
+
+  const handleRenameCollectiveColumn = (tableId: string, colIdx: number, name: string) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => {
+        if (t.id !== tableId) return t;
+        const nextCols = t.columns.map((c, idx) => (idx === colIdx ? name : c));
+        return { ...t, columns: nextCols };
+      })
+    );
+  };
+
+  const handleRemoveCollectiveColumn = (tableId: string, colIdx: number) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => {
+        if (t.id !== tableId || t.columns.length <= 1) return t;
+        const nextCols = t.columns.filter((_, idx) => idx !== colIdx);
+        const nextRows = t.rows.map((r) => ({
+          ...r,
+          cells: r.cells.filter((_, idx) => idx !== colIdx),
+        }));
+        return { ...t, columns: nextCols, rows: nextRows };
+      })
+    );
+  };
+
+  const handleAddCollectiveManualRow = (tableId: string) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => {
+        if (t.id !== tableId) return t;
+        const newRow: CollectiveTableRow = {
+          id: `col_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          cells: t.columns.map((col) =>
+            col.toLowerCase().includes('keterangan') || col.toLowerCase() === 'ket'
+              ? 'Aktif / Aktivasi PIP'
+              : ''
+          ),
+        };
+        return { ...t, rows: [...t.rows, newRow] };
+      })
+    );
+  };
+
+  const handleAddCollectiveStudent = (tableId: string, studentId: string) => {
+    const stu = sortedStudents.find((s) => s.id === studentId);
+    const tbl = collectiveTables.find((t) => t.id === tableId);
+    if (!stu || !tbl) return;
+    const nameColIdx = tbl.columns.findIndex((c) => c.toLowerCase().includes('nama') && !c.toLowerCase().includes('ibu') && !c.toLowerCase().includes('ayah') && !c.toLowerCase().includes('orang'));
+    const nisnColIdx = tbl.columns.findIndex((c) => c.toLowerCase().includes('nisn'));
+    const stuNameKey = (stu.name || '').trim().toLowerCase();
+    const stuNisnKey = (stu.nisn || stu.nis || '').trim().toLowerCase();
+
+    const exists =
+      nameColIdx >= 0 &&
+      tbl.rows.some((r) => {
+        const sameName = (r.cells[nameColIdx] || '').trim().toLowerCase() === stuNameKey;
+        const sameNisn =
+          nisnColIdx < 0 || (r.cells[nisnColIdx] || '').trim().toLowerCase() === stuNisnKey;
+        return sameName && sameNisn;
+      });
+    if (exists) {
+      showToast(`${stu.name} sudah ada di dalam tabel ini.`, 'info');
+      return;
+    }
+
+    const newRow: CollectiveTableRow = {
+      id: `col_${stu.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      cells: mapStudentToRowCells(stu, tbl.columns),
+    };
+    setCollectiveTablesState(
+      collectiveTables.map((t) => (t.id === tableId ? { ...t, rows: [...t.rows, newRow] } : t))
+    );
+    showToast(`${stu.name} ditambahkan ke tabel.`, 'success');
+  };
+
+  const handleAddCollectiveClass = (tableId: string, className: string) => {
+    const tbl = collectiveTables.find((t) => t.id === tableId);
+    if (!className || !tbl) return;
+    const nameColIdx = tbl.columns.findIndex((c) => c.toLowerCase().includes('nama') && !c.toLowerCase().includes('ibu') && !c.toLowerCase().includes('ayah') && !c.toLowerCase().includes('orang'));
+    const nisnColIdx = tbl.columns.findIndex((c) => c.toLowerCase().includes('nisn'));
+
+    const existingKeys = new Set(
+      tbl.rows.map(
+        (r) =>
+          `${nameColIdx >= 0 ? (r.cells[nameColIdx] || '').trim().toLowerCase() : ''}|${nisnColIdx >= 0 ? (r.cells[nisnColIdx] || '').trim().toLowerCase() : ''}`
+      )
+    );
+    const additions: CollectiveTableRow[] = [];
+    for (const stu of sortedStudents) {
+      if ((stu.className || '').trim() !== className) continue;
+      const key = `${nameColIdx >= 0 ? (stu.name || '').trim().toLowerCase() : ''}|${nisnColIdx >= 0 ? (stu.nisn || stu.nis || '').trim().toLowerCase() : ''}`;
+      if (nameColIdx >= 0 && existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      additions.push({
+        id: `col_${stu.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        cells: mapStudentToRowCells(stu, tbl.columns),
+      });
+    }
+    if (additions.length === 0) {
+      showToast(`Seluruh siswa ${className} sudah ada di dalam tabel.`, 'info');
+      return;
+    }
+    setCollectiveTablesState(
+      collectiveTables.map((t) =>
+        t.id === tableId ? { ...t, rows: [...t.rows, ...additions] } : t
+      )
+    );
+    showToast(`${additions.length} siswa dari ${className} ditambahkan.`, 'success');
+  };
+
+  const handleUpdateCollectiveCell = (
+    tableId: string,
+    rowId: string,
+    colIdx: number,
+    value: string
+  ) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => {
+        if (t.id !== tableId) return t;
+        return {
+          ...t,
+          rows: t.rows.map((r) => {
+            if (r.id !== rowId) return r;
+            const nextCells = t.columns.map((_, idx) => (idx === colIdx ? value : r.cells[idx] ?? ''));
+            return { ...r, cells: nextCells };
+          }),
+        };
+      })
+    );
+  };
+
+  const handleRemoveCollectiveRow = (tableId: string, rowId: string) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) =>
+        t.id === tableId ? { ...t, rows: t.rows.filter((r) => r.id !== rowId) } : t
+      )
+    );
+  };
+
+  const handleClearCollectiveTableRows = (tableId: string) => {
+    setCollectiveTablesState(
+      collectiveTables.map((t) => (t.id === tableId ? { ...t, rows: [] } : t))
+    );
+    showToast('Baris data pada tabel dikosongkan.', 'info');
   };
 
   const handleTemplateSwitch = (nextId: LetterTemplateId) => {
@@ -1094,6 +1311,9 @@ export const GeneratorSuratView: React.FC<GeneratorSuratViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {activeTemplate.fields.map((field) => {
+                if (field.showWhen && !field.showWhen(activeValues)) {
+                  return null;
+                }
                 const value = activeValues[field.key] ?? '';
                 const colSpan = field.halfWidth ? 'sm:col-span-1' : 'sm:col-span-2';
                 const quickPickNode = renderQuickPick(field);
@@ -1134,14 +1354,28 @@ export const GeneratorSuratView: React.FC<GeneratorSuratViewProps> = ({
                         ))}
                       </select>
                     ) : (
-                      <input
-                        id={`ls-${templateId}-${field.key}`}
-                        type={field.type === 'date' ? 'date' : 'text'}
-                        value={value}
-                        onChange={(e) => updateFieldValue(field.key, e.target.value)}
-                        placeholder={field.placeholder}
-                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
-                      />
+                      <>
+                        <input
+                          id={`ls-${templateId}-${field.key}`}
+                          type={field.type === 'date' ? 'date' : 'text'}
+                          list={
+                            field.type !== 'date' && field.suggestions?.length
+                              ? `ls-list-${templateId}-${field.key}`
+                              : undefined
+                          }
+                          value={value}
+                          onChange={(e) => updateFieldValue(field.key, e.target.value)}
+                          placeholder={field.placeholder}
+                          className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
+                        />
+                        {field.type !== 'date' && field.suggestions && field.suggestions.length > 0 && (
+                          <datalist id={`ls-list-${templateId}-${field.key}`}>
+                            {field.suggestions.map((opt) => (
+                              <option key={opt} value={opt} />
+                            ))}
+                          </datalist>
+                        )}
+                      </>
                     )}
                     {field.helperText && (
                       <p className="mt-1 text-[11px] text-slate-500">{field.helperText}</p>
@@ -1151,6 +1385,217 @@ export const GeneratorSuratView: React.FC<GeneratorSuratViewProps> = ({
               })}
             </div>
           </section>
+
+          {/* 3b. Single Collective Table Editor with Always-Visible Editable Columns */}
+          {templateId === 'keterangan-kolektif' && (() => {
+            const tbl = collectiveTables[0];
+            if (!tbl) return null;
+            return (
+              <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-navy-900">
+                      Tabel Daftar Peserta Didik
+                    </h3>
+                    <p className="text-xs text-slate-500 tabular-nums">
+                      {tbl.columns.length} kolom · {tbl.rows.length} baris data
+                    </p>
+                  </div>
+                  {tbl.rows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearCollectiveTableRows(tbl.id)}
+                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Kosongkan Data</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Optional table title */}
+                <div>
+                  <label
+                    htmlFor={`tbl-title-${tbl.id}`}
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Judul Tabel (Opsional)
+                  </label>
+                  <input
+                    id={`tbl-title-${tbl.id}`}
+                    type="text"
+                    value={tbl.title}
+                    onChange={(e) => handleUpdateCollectiveTableTitle(tbl.id, e.target.value)}
+                    placeholder="Contoh: Daftar Penerima PIP Tahap 1 Tahun 2026"
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+
+                {/* Always-visible editable horizontal columns */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-slate-800">
+                        Judul Kolom (Ke Samping Kanan)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Kolom &ldquo;No&rdquo; dibuat otomatis di paling kiri. Ubah nama kolom sesuai kebutuhan.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAddCollectiveColumn(tbl.id)}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-navy-900 px-3 text-xs font-semibold text-white hover:bg-navy-800"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Tambah Kolom</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {tbl.columns.map((col, cIdx) => (
+                      <div key={`${tbl.id}-cfg-${cIdx}`} className="flex items-center gap-1.5">
+                        <span className="inline-flex h-8 w-6 shrink-0 items-center justify-center rounded-md bg-slate-200/80 text-[11px] font-bold text-slate-600 tabular-nums">
+                          {cIdx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={col}
+                          onChange={(e) =>
+                            handleRenameCollectiveColumn(tbl.id, cIdx, e.target.value)
+                          }
+                          aria-label={`Judul kolom ${cIdx + 1}`}
+                          placeholder={`Judul kolom ${cIdx + 1}`}
+                          className="h-8 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                        />
+                        {tbl.columns.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCollectiveColumn(tbl.id, cIdx)}
+                            aria-label={`Hapus kolom ${col || cIdx + 1}`}
+                            title="Hapus kolom ini"
+                            className="inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Quick row actions */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => handleAddCollectiveManualRow(tbl.id)}
+                    className="inline-flex h-9 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-teal-700 bg-teal-50 px-2.5 text-xs font-semibold text-teal-900 hover:bg-teal-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Tambah Baris</span>
+                  </button>
+
+                  <select
+                    aria-label="Tambah satu siswa ke tabel"
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleAddCollectiveStudent(tbl.id, e.target.value);
+                        e.target.value = '';
+                      }
+                    }}
+                    disabled={sortedStudents.length === 0}
+                    className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 focus:border-teal-600 focus:outline-none disabled:opacity-50"
+                  >
+                    <option value="">Tambah dari Siswa...</option>
+                    {sortedStudents.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.className})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Tambah satu kelas ke tabel"
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleAddCollectiveClass(tbl.id, e.target.value);
+                        e.target.value = '';
+                      }
+                    }}
+                    disabled={availableClasses.length === 0}
+                    className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 focus:border-teal-600 focus:outline-none disabled:opacity-50"
+                  >
+                    <option value="">Tambah 1 Kelas...</option>
+                    {availableClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Data rows */}
+                {tbl.rows.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-3 py-5 text-center text-xs text-slate-500">
+                    Belum ada data siswa. Gunakan tombol Tambah Baris, pilih satu siswa, atau masukkan satu kelas sekaligus.
+                  </div>
+                ) : (
+                  <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                    {tbl.rows.map((row, rIdx) => (
+                      <div
+                        key={row.id}
+                        className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5"
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-navy-900 tabular-nums">
+                            Siswa #{rIdx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCollectiveRow(tbl.id, row.id)}
+                            aria-label={`Hapus baris ${rIdx + 1}`}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {tbl.columns.map((col, cIdx) => {
+                            const isWide = cIdx === 0 && tbl.columns.length % 2 === 1;
+                            const labelText = col.trim() || `Kolom ${cIdx + 1}`;
+                            return (
+                              <div key={`${row.id}-inp-${cIdx}`} className={isWide ? 'sm:col-span-2' : ''}>
+                                <label className="mb-0.5 block truncate text-[10px] font-semibold text-slate-500">
+                                  {labelText}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={row.cells[cIdx] ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateCollectiveCell(
+                                      tbl.id,
+                                      row.id,
+                                      cIdx,
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder={labelText}
+                                  aria-label={`${labelText} baris ${rIdx + 1}`}
+                                  className="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* 4. Manual Body Editor */}
           <section className="rounded-xl border border-slate-200 bg-white p-4">

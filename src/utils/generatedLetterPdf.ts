@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import {
   LETTER_SIGNATURE_LAYOUT,
   MARGIN_PRESET_SPECS,
@@ -323,6 +324,112 @@ export async function downloadGeneratedLetterPdf(params: {
     }
     if (content.detailRows && content.detailRows.length > 0) {
       drawKeyValueRows(content.detailRows, 4, 46);
+    }
+    if (content.collectiveTables && content.collectiveTables.length > 0) {
+      for (const tbl of content.collectiveTables) {
+        const cols =
+          tbl.columns && tbl.columns.length > 0
+            ? tbl.columns
+            : ['Nama Siswa', 'NISN', 'Kelas', 'Tempat, Tgl. Lahir', 'Keterangan'];
+        const titleText = tbl.title.trim();
+
+        // Keep table title together with header & at least first row
+        if (titleText) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(baseFontPt);
+          const titleLines = doc.splitTextToSize(titleText, contentW) as string[];
+          ensureSpace(titleLines.length * lineH + 18);
+          doc.text(titleLines, contentX, y);
+          y += titleLines.length * (lineH * 0.92) + 1.2;
+        }
+
+        const headRow = ['No', ...cols.map((c, idx) => c.trim() || `Kolom ${idx + 1}`)];
+        const tableBody =
+          tbl.rows.length === 0
+            ? [['-', 'Belum ada baris data ditambahkan.', ...cols.slice(1).map(() => '-')]]
+            : tbl.rows.map((row, rIdx) => [
+                String(rIdx + 1),
+                ...cols.map((_, cIdx) => row.cells[cIdx] || '-'),
+              ]);
+
+        const columnStyles: Record<
+          number,
+          { halign?: 'left' | 'center' | 'right'; fontStyle?: 'normal' | 'bold'; cellWidth?: number }
+        > = {
+          0: { halign: 'center', cellWidth: 9 },
+        };
+        cols.forEach((col, cIdx) => {
+          const lower = col.toLowerCase();
+          const styleObj: {
+            halign?: 'left' | 'center' | 'right';
+            fontStyle?: 'normal' | 'bold';
+            cellWidth?: number;
+          } = {};
+          if (
+            lower.includes('nisn') ||
+            lower.includes('nis') ||
+            lower.includes('kelas') ||
+            lower === 'no' ||
+            lower.includes('jk')
+          ) {
+            styleObj.halign = 'center';
+          }
+          if (lower.includes('nama')) {
+            styleObj.fontStyle = 'bold';
+          }
+          if (cols.length <= 5) {
+            if (lower.includes('nisn')) styleObj.cellWidth = 24;
+            else if (lower.includes('kelas')) styleObj.cellWidth = 18;
+            else if (lower.includes('lahir') || lower.includes('ttl')) styleObj.cellWidth = 34;
+            else if (lower.includes('keterangan')) styleObj.cellWidth = 30;
+          }
+          columnStyles[cIdx + 1] = styleObj;
+        });
+
+        const pdfTableFontSize =
+          cols.length >= 7
+            ? Math.max(6.8, baseFontPt - 3.2)
+            : cols.length === 6
+              ? Math.max(7.4, baseFontPt - 2.3)
+              : Math.max(8, baseFontPt - 1.5);
+
+        autoTable(doc, {
+          startY: y,
+          margin: {
+            left: margin.leftMm,
+            right: margin.rightMm,
+            top: margin.topMm,
+            bottom: margin.bottomMm,
+          },
+          head: [headRow],
+          body: tableBody,
+          showHead: 'everyPage',
+          theme: 'grid',
+          styles: {
+            font: 'helvetica',
+            fontSize: pdfTableFontSize,
+            textColor: [0, 0, 0],
+            lineColor: [0, 0, 0],
+            lineWidth: 0.2,
+            cellPadding: cols.length >= 6 ? 1.4 : 1.8,
+            valign: 'top',
+            overflow: 'linebreak',
+          },
+          headStyles: {
+            fillColor: [241, 245, 249],
+            textColor: [0, 0, 0],
+            fontStyle: 'bold',
+            halign: 'center',
+            valign: 'middle',
+          },
+          columnStyles,
+        });
+
+        const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
+          ?.finalY;
+        y = (typeof finalY === 'number' ? finalY : y) + paraGap + 1.8;
+      }
+      doc.setFont('helvetica', 'normal');
     }
     if (content.secondaryHeading) {
       drawParagraph(content.secondaryHeading, paraGap * 0.6);

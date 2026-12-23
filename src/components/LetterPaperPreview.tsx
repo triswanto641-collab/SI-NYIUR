@@ -259,6 +259,88 @@ export const LetterPaperPreview: React.FC<LetterPaperPreviewProps> = ({
               <KeyValueTable rows={content.detailRows} />
             )}
 
+            {content.collectiveTables && content.collectiveTables.length > 0 && (
+              <div className="my-[3mm] space-y-[3.5mm]">
+                {content.collectiveTables.map((tbl, tIdx) => {
+                  const cols =
+                    tbl.columns && tbl.columns.length > 0
+                      ? tbl.columns
+                      : ['Nama Siswa', 'NISN', 'Kelas', 'Tempat, Tgl. Lahir', 'Keterangan'];
+                  const dense = cols.length >= 6;
+                  return (
+                    <div key={tbl.id || `tbl-${tIdx}`} className="overflow-hidden">
+                      {tbl.title.trim() && (
+                        <p className="mb-[1.4mm] text-left font-bold leading-snug break-after-avoid">
+                          {tbl.title.trim()}
+                        </p>
+                      )}
+                      <table
+                        className={`w-full border-collapse border border-black leading-[1.25] tabular-nums ${
+                          dense ? 'text-[0.78em]' : 'text-[0.86em]'
+                        }`}
+                      >
+                        <thead>
+                          <tr className="bg-slate-100">
+                            <th className="w-[8mm] border border-black px-[1.5mm] py-[1.4mm] text-center font-bold">
+                              No
+                            </th>
+                            {cols.map((col, cIdx) => (
+                              <th
+                                key={`${tbl.id}-col-${cIdx}`}
+                                className="border border-black px-[1.8mm] py-[1.4mm] text-center font-bold break-words"
+                              >
+                                {col.trim() || `Kolom ${cIdx + 1}`}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tbl.rows.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={cols.length + 1}
+                                className="border border-black px-[2mm] py-[2.5mm] text-center italic text-slate-600"
+                              >
+                                Tambahkan baris data pada tabel ini melalui panel Daftar Tabel Kolektif di sebelah kiri.
+                              </td>
+                            </tr>
+                          ) : (
+                            tbl.rows.map((row, rIdx) => (
+                              <tr key={row.id || `row-${tIdx}-${rIdx}`} className="break-inside-avoid">
+                                <td className="border border-black px-[1.5mm] py-[1.3mm] text-center align-top">
+                                  {rIdx + 1}
+                                </td>
+                                {cols.map((col, cIdx) => {
+                                  const lower = col.toLowerCase();
+                                  const isCenter =
+                                    lower.includes('nisn') ||
+                                    lower.includes('nis') ||
+                                    lower.includes('kelas') ||
+                                    lower === 'no' ||
+                                    lower.includes('jk');
+                                  const isName = lower.includes('nama');
+                                  return (
+                                    <td
+                                      key={`${row.id}-cell-${cIdx}`}
+                                      className={`border border-black px-[1.8mm] py-[1.3mm] align-top break-words ${
+                                        isCenter ? 'text-center' : 'text-left'
+                                      } ${isName ? 'font-semibold' : 'font-normal'}`}
+                                    >
+                                      {row.cells[cIdx] || '-'}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {content.secondaryHeading && (
               <p className="mt-[3mm] mb-[2mm] whitespace-pre-wrap">{content.secondaryHeading}</p>
             )}

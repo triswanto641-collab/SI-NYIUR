@@ -47,6 +47,7 @@ export function loadActiveLetterWorkspace(): ActiveLetterWorkspace | null {
   if (!parsed || typeof parsed !== 'object') return null;
   const validTemplates: LetterTemplateId[] = [
     'keterangan',
+    'keterangan-kolektif',
     'pindah',
     'rekomendasi',
     'tugas',
