@@ -37,6 +37,7 @@ import {
   type SeniBranch,
   type Student,
 } from '../types';
+import { mergeRaporGradesWithNilaiKu } from '../utils/nilaiKuSync';
 import { exportRaporBatchPdfA4 } from '../utils/raporPdf';
 import { KokurikulerSection } from './raporku/KokurikulerSection';
 import { RaporInputNilaiTab } from './raporku/RaporInputNilaiTab';
@@ -213,6 +214,16 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
         configuredSeni.add(g.subjectName);
       }
     });
+    nilaiKuGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === effectiveClass &&
+        (SENI_BRANCH_OPTIONS as readonly string[]).includes(g.subjectName)
+      ) {
+        configuredSeni.add(g.subjectName);
+      }
+    });
 
     const orderedSeniBranches =
       configuredSeni.size > 0
@@ -236,7 +247,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       }
     });
 
-    // Include any extra custom subject names saved in tpConfigs (for this Tingkat/Fase) or raporGrades (for this class)
+    // Include any extra custom subject names saved in tpConfigs, raporGrades, or nilaiKuGrades
     tpConfigs.forEach((cfg) => {
       if (matchesTpScope(cfg)) {
         pushUnique(cfg.subjectName);
@@ -251,9 +262,18 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
         pushUnique(g.subjectName);
       }
     });
+    nilaiKuGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === effectiveClass
+      ) {
+        pushUnique(g.subjectName);
+      }
+    });
 
     return resolved;
-  }, [activeFase, activeTingkat, academicYear, semester, effectiveClass, tpConfigs, raporGrades]);
+  }, [activeFase, activeTingkat, academicYear, semester, effectiveClass, tpConfigs, raporGrades, nilaiKuGrades]);
 
   useEffect(() => {
     if (subjectOptions.length > 0 && !subjectOptions.includes(selectedSubject)) {
@@ -291,9 +311,35 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     return map;
   }, [subjectOptions]);
 
+  const effectiveRaporGrades = useMemo(
+    () =>
+      mergeRaporGradesWithNilaiKu({
+        academicYear,
+        semester,
+        className: effectiveClass,
+        fase: activeFase,
+        students: classStudents,
+        subjectOptions,
+        raporGrades,
+        nilaiKuConfigs,
+        nilaiKuGrades,
+      }),
+    [
+      academicYear,
+      semester,
+      effectiveClass,
+      activeFase,
+      classStudents,
+      subjectOptions,
+      raporGrades,
+      nilaiKuConfigs,
+      nilaiKuGrades,
+    ]
+  );
+
   const gradesByStudentForClass = useMemo(() => {
     const map: Record<string, RaporGradeRecord[]> = {};
-    raporGrades.forEach((g) => {
+    effectiveRaporGrades.forEach((g) => {
       if (
         g.academicYear === academicYear &&
         g.semester === semester &&
@@ -311,7 +357,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       });
     });
     return map;
-  }, [raporGrades, academicYear, semester, effectiveClass, subjectOrderMap]);
+  }, [effectiveRaporGrades, academicYear, semester, effectiveClass, subjectOrderMap]);
 
   const supplementByStudentForClass = useMemo(() => {
     const map: Record<string, RaporStudentSupplement> = {};
@@ -345,12 +391,12 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     () =>
       computeClassAcademicRankings({
         students: classStudents,
-        grades: raporGrades,
+        grades: effectiveRaporGrades,
         academicYear,
         semester,
         className: effectiveClass,
       }),
-    [classStudents, raporGrades, academicYear, semester, effectiveClass]
+    [classStudents, effectiveRaporGrades, academicYear, semester, effectiveClass]
   );
 
   const activeTeacher = teachersByClass[effectiveClass];
@@ -398,7 +444,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           healthHearing: stuSup?.healthHearing || '',
           healthVision: stuSup?.healthVision || '',
           healthDental: stuSup?.healthDental || '',
-          achievementAcademic: stuSup?.achievementAcademic || '',
+          achievementAcademic: academicRankLabel,
           achievementSports: stuSup?.achievementSports || '',
           achievementArts: stuSup?.achievementArts || '',
           promotionDecision: stuSup?.promotionDecision || '',
@@ -442,8 +488,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
         healthHearing: item.healthHearing,
         healthVision: item.healthVision,
         healthDental: item.healthDental,
-        achievementAcademic:
-          item.achievementAcademic?.trim() || item.academicRankLabel?.trim() || '',
+        achievementAcademic: item.academicRankLabel?.trim() || '',
         achievementSports: item.achievementSports || '',
         achievementArts: item.achievementArts || '',
         promotionDecision: item.promotionDecision || ('' as const),
@@ -576,7 +621,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           onSubjectChange={setSelectedSubject}
           students={classStudents}
           tpConfig={activeTpConfig}
-          allTpConfigs={tpConfigs}
           savedGrades={raporGrades}
           nilaiKuConfigs={nilaiKuConfigs}
           nilaiKuGrades={nilaiKuGrades}
@@ -601,7 +645,8 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           students={classStudents}
           tpConfig={activeTpConfig}
           nilaiKuConfigs={nilaiKuConfigs}
-          savedGrades={raporGrades}
+          nilaiKuGrades={nilaiKuGrades}
+          savedGrades={effectiveRaporGrades}
         />
       )}
 
@@ -617,7 +662,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           isClassLocked={isClassLocked}
           students={classStudents}
           supplements={raporSupplements}
-          raporGrades={raporGrades}
+          raporGrades={effectiveRaporGrades}
           tpConfigs={tpConfigs}
           nilaiKuConfigs={nilaiKuConfigs}
           customHolidays={customHolidays}
@@ -939,7 +984,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           teachersByClass={teachersByClass}
           tpConfigs={tpConfigs}
           nilaiKuConfigs={nilaiKuConfigs}
-          raporGrades={raporGrades}
+          raporGrades={effectiveRaporGrades}
           activeClass={effectiveClass}
           onClassChange={onClassChange}
           teacherRestrictedClass={teacherRestrictedClass}

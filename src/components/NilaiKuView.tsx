@@ -19,13 +19,17 @@ import {
 import {
   deleteNilaiKuGradeInFirestore,
   deleteNilaiKuGradesBatchInFirestore,
+  deleteRaporGradesBatchInFirestore,
   saveNilaiKuConfigInFirestore,
   saveNilaiKuGradesBatchInFirestore,
+  saveRaporGradesBatchInFirestore,
   type NilaiKuGradeBatchInput,
+  type RaporGradeBatchInput,
 } from '../services/firestoreService';
 import {
   buildNilaiKuConfigId,
   buildNilaiKuGradeDocId,
+  buildRaporGradeDocId,
   computeNilaiKuSummary,
   createDefaultNilaiKuColumns,
   formatNilaiKuScore,
@@ -40,6 +44,7 @@ import {
   type NilaiKuGradeRecord,
   type NilaiKuSummativeScoreItem,
   type NilaiKuSummativeUnit,
+  type RaporGradeRecord,
   type RaporTpConfig,
   type SchoolSettings,
   type SeniBranch,
@@ -59,6 +64,7 @@ interface NilaiKuViewProps {
   tpConfigs: RaporTpConfig[];
   nilaiKuConfigs: NilaiKuConfig[];
   nilaiKuGrades: NilaiKuGradeRecord[];
+  raporGrades?: RaporGradeRecord[];
   isAdmin: boolean;
   uid: string;
 }
@@ -198,6 +204,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
   tpConfigs,
   nilaiKuConfigs,
   nilaiKuGrades,
+  raporGrades = [],
   isAdmin,
   uid,
 }) => {
@@ -422,6 +429,30 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     });
     return map;
   }, [nilaiKuGrades]);
+
+  const raporByStudentId = useMemo(() => {
+    const map: Record<string, RaporGradeRecord> = {};
+    const targetSubjKey = activeSubject.trim().toLowerCase().replace(/\s+/g, ' ');
+    raporGrades.forEach((g) => {
+      if (
+        g.academicYear === academicYear &&
+        g.semester === semester &&
+        g.className === effectiveClass &&
+        g.subjectName.trim().toLowerCase().replace(/\s+/g, ' ') === targetSubjKey
+      ) {
+        map[g.studentId] = g;
+      }
+    });
+    return map;
+  }, [raporGrades, academicYear, semester, effectiveClass, activeSubject]);
+
+  const raporByDocId = useMemo(() => {
+    const map: Record<string, RaporGradeRecord> = {};
+    raporGrades.forEach((g) => {
+      map[g.id] = g;
+    });
+    return map;
+  }, [raporGrades]);
 
   // Hydrate column configuration & student row drafts when switching context or receiving snapshots
   useEffect(() => {
@@ -1073,6 +1104,9 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
     const entriesToSave: NilaiKuGradeBatchInput[] = [];
     const docIdsToDeleteIfEmptied: string[] = [];
+    const emptiedStudentIds: string[] = [];
+    const raporEntriesToSync: RaporGradeBatchInput[] = [];
+    const raporDocIdsToDelete: string[] = [];
 
     classStudents.forEach((stu) => {
       const s = rowSummariesByStudentId[stu.id];
@@ -1086,11 +1120,39 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       );
       const existingRecord = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
 
+      const expectedRaporDocId = buildRaporGradeDocId(
+        academicYear,
+        semester,
+        effectiveClass,
+        activeSubject,
+        stu.id
+      );
+      const existingRapor = raporByStudentId[stu.id] || raporByDocId[expectedRaporDocId];
+
       if (s.filledCount === 0) {
         if (existingRecord) {
           docIdsToDeleteIfEmptied.push(existingRecord.id);
+          emptiedStudentIds.push(stu.id);
+        }
+        if (existingRapor && existingRecord) {
+          raporDocIdsToDelete.push(existingRapor.id);
         }
         return;
+      }
+
+      if (s.finalScore !== null && Number.isFinite(s.finalScore)) {
+        const roundedFinal = Math.max(0, Math.min(100, Math.round(s.finalScore)));
+        const raporNeedsSync = !existingRapor || existingRapor.score !== roundedFinal;
+        if (raporNeedsSync) {
+          raporEntriesToSync.push({
+            student: stu,
+            score: roundedFinal,
+            optimalTpIds: existingRapor?.optimalTpIds || [],
+            improvementTpIds: existingRapor?.improvementTpIds || [],
+            description: existingRapor?.description || '',
+            existingRecord: existingRapor,
+          });
+        }
       }
 
       if (existingRecord) {
@@ -1122,7 +1184,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       });
     });
 
-    if (!configChanged && entriesToSave.length === 0 && docIdsToDeleteIfEmptied.length === 0) {
+    if (
+      !configChanged &&
+      entriesToSave.length === 0 &&
+      docIdsToDeleteIfEmptied.length === 0 &&
+      raporEntriesToSync.length === 0 &&
+      raporDocIdsToDelete.length === 0
+    ) {
       dirtyConfigRef.current = false;
       dirtyStudentIdsRef.current.clear();
       showToast('Semua pengaturan & nilai siswa sudah tersimpan (tidak ada perubahan).', 'info');
@@ -1163,15 +1231,53 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         await deleteNilaiKuGradesBatchInFirestore(docIdsToDeleteIfEmptied);
       }
 
+      // Auto-sync Nilai Akhir to RaporKu (raporku_grades)
+      let raporSyncError: unknown = null;
+      try {
+        if (raporEntriesToSync.length > 0) {
+          await saveRaporGradesBatchInFirestore({
+            academicYear,
+            semester,
+            className: effectiveClass,
+            fase: activeFase,
+            subjectName: activeSubject,
+            entries: raporEntriesToSync,
+            uid,
+          });
+        }
+        const uniqueRaporDeleteIds = Array.from(
+          new Set(
+            raporDocIdsToDelete.concat(
+              emptiedStudentIds
+                .map((sid) => raporByStudentId[sid]?.id)
+                .filter((id): id is string => Boolean(id))
+            )
+          )
+        );
+        if (uniqueRaporDeleteIds.length > 0) {
+          await deleteRaporGradesBatchInFirestore(uniqueRaporDeleteIds);
+        }
+      } catch (syncErr) {
+        raporSyncError = syncErr;
+        console.error('Auto-sync NilaiKu -> RaporKu error:', syncErr);
+      }
+
       dirtyConfigRef.current = false;
       dirtyStudentIdsRef.current.clear();
 
-      showToast(
-        savedCount > 0 || docIdsToDeleteIfEmptied.length > 0
-          ? `${configChanged ? `KKM (${parsedKkm.value}), struktur kolom & ` : ''}${savedCount} perubahan nilai ${activeSubject} (${effectiveClass}) berhasil disimpan.`
-          : `Pengaturan KKM (${parsedKkm.value}) & kolom penilaian ${activeSubject} (${effectiveClass}) berhasil disimpan.`,
-        'success'
-      );
+      if (raporSyncError) {
+        showToast(
+          `Nilai tersimpan di NilaiKu, tetapi sinkronisasi otomatis ke RaporKu mengalami kendala. Coba simpan ulang.`,
+          'info'
+        );
+      } else {
+        showToast(
+          savedCount > 0 || docIdsToDeleteIfEmptied.length > 0 || raporEntriesToSync.length > 0
+            ? `${configChanged ? `KKM (${parsedKkm.value}), struktur kolom & ` : ''}${savedCount || raporEntriesToSync.length} perubahan nilai ${activeSubject} (${effectiveClass}) berhasil disimpan & disinkronkan ke RaporKu.`
+            : `Pengaturan KKM (${parsedKkm.value}) & kolom penilaian ${activeSubject} (${effectiveClass}) berhasil disimpan.`,
+          'success'
+        );
+      }
     } catch (err) {
       console.error('Save NilaiKu error:', err);
       showToast(
@@ -1203,6 +1309,15 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       return;
     }
 
+    const expectedRaporDocId = buildRaporGradeDocId(
+      academicYear,
+      semester,
+      effectiveClass,
+      activeSubject,
+      stu.id
+    );
+    const existingRapor = raporByStudentId[stu.id] || raporByDocId[expectedRaporDocId];
+
     setConfirmState({
       open: true,
       title: 'Hapus Nilai Siswa',
@@ -1211,6 +1326,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
           Hapus semua nilai Formatif, Sumatif Lingkup Materi, dan SAS milik{' '}
           <strong>{stu.name}</strong> pada mata pelajaran{' '}
           <strong>{activeSubject}</strong> ({effectiveClass})?
+          {existingRapor && ' Nilai rapor tersinkron untuk siswa ini juga akan dihapus.'}
         </span>
       ),
       buttons: [
@@ -1222,6 +1338,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
             setDeletingStudentId(stu.id);
             try {
               await deleteNilaiKuGradeInFirestore(existingSaved.id);
+              if (existingRapor) {
+                try {
+                  await deleteRaporGradesBatchInFirestore([existingRapor.id]);
+                } catch (syncErr) {
+                  console.error('Delete synced RaporKu grade error:', syncErr);
+                }
+              }
               dirtyStudentIdsRef.current.delete(stu.id);
               setDrafts((prev) => ({ ...prev, [stu.id]: makeEmptyRowDraft() }));
               showToast(`Nilai ${stu.name} berhasil dihapus.`, 'success');
@@ -1241,6 +1364,22 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
   const handleRequestDeleteAll = () => {
     if (!hasAnyDeletableGrades) return;
     const savedCount = savedGradeIdsForSubject.length;
+    const raporIdsToRemove = Array.from(
+      new Set(
+        classStudents
+          .map((stu) => {
+            const expectedRaporDocId = buildRaporGradeDocId(
+              academicYear,
+              semester,
+              effectiveClass,
+              activeSubject,
+              stu.id
+            );
+            return (raporByStudentId[stu.id] || raporByDocId[expectedRaporDocId])?.id;
+          })
+          .filter((id): id is string => Boolean(id))
+      )
+    );
 
     setConfirmState({
       open: true,
@@ -1249,7 +1388,8 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         savedCount > 0 ? (
           <span>
             Sebanyak <strong>{savedCount} nilai siswa tersimpan</strong> beserta seluruh isian pada tabel{' '}
-            <strong>{activeSubject}</strong> ({effectiveClass}) akan dihapus. Struktur kolom Lingkup Materi &amp; TP tetap dipertahankan. Lanjutkan?
+            <strong>{activeSubject}</strong> ({effectiveClass}) akan dihapus
+            {raporIdsToRemove.length > 0 ? ' (termasuk nilai tersinkron di RaporKu)' : ''}. Struktur kolom Lingkup Materi &amp; TP tetap dipertahankan. Lanjutkan?
           </span>
         ) : (
           <span>
@@ -1267,6 +1407,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
             try {
               if (savedCount > 0) {
                 await deleteNilaiKuGradesBatchInFirestore(savedGradeIdsForSubject);
+              }
+              if (savedCount > 0 && raporIdsToRemove.length > 0) {
+                try {
+                  await deleteRaporGradesBatchInFirestore(raporIdsToRemove);
+                } catch (syncErr) {
+                  console.error('Delete synced RaporKu grades batch error:', syncErr);
+                }
               }
               dirtyStudentIdsRef.current.clear();
               const cleared: Record<string, StudentRowDraft> = {};

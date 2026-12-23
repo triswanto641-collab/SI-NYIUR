@@ -203,12 +203,15 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     setDrafts((prev) => {
       const next: Record<string, SupplementDraft> = {};
       students.forEach((stu) => {
+        const autoRankLabel = academicRankings[stu.id]?.label || '';
         if (!isContextSwitch && dirtyStudentIdsRef.current.has(stu.id) && prev[stu.id]) {
-          next[stu.id] = prev[stu.id];
+          next[stu.id] = {
+            ...prev[stu.id],
+            achievementAcademic: autoRankLabel,
+          };
           return;
         }
         const existing = savedByStudentId[stu.id];
-        const autoRankLabel = academicRankings[stu.id]?.label || '';
         if (existing) {
           next[stu.id] = {
             sick: String(existing.sick ?? 0),
@@ -221,7 +224,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             healthHearing: existing.healthHearing || '',
             healthVision: existing.healthVision || '',
             healthDental: existing.healthDental || '',
-            achievementAcademic: existing.achievementAcademic?.trim() || autoRankLabel,
+            achievementAcademic: autoRankLabel,
             achievementSports: existing.achievementSports || '',
             achievementArts: existing.achievementArts || '',
             promotionDecision: existing.promotionDecision || '',
@@ -299,7 +302,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       alpha: Math.max(0, Math.round(Number(draft.absent) || 0)),
       totalHariEfektif: totalHariEfektifSemester,
       prestasi: [
-        draft.achievementAcademic.trim() || rankLabel,
+        rankLabel,
         draft.achievementSports.trim(),
         draft.achievementArts.trim(),
       ].filter((item) => item.length > 0 && item !== '-'),
@@ -543,41 +546,6 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       return next;
     });
     showToast('Kondisi kesehatan kosong diisi "Baik" untuk seluruh siswa. Klik Simpan Data untuk menyimpan.', 'info');
-  };
-
-  const handleSyncAcademicRankings = () => {
-    if (students.length === 0) return;
-    let updatedCount = 0;
-    students.forEach((stu) => {
-      if (academicRankings[stu.id]?.label) {
-        dirtyStudentIdsRef.current.add(stu.id);
-        updatedCount++;
-      }
-    });
-    if (updatedCount === 0) {
-      showToast(
-        'Belum ada nilai akademik siswa pada semester ini untuk dihitung peringkatnya.',
-        'info'
-      );
-      return;
-    }
-    setDrafts((prev) => {
-      const next = { ...prev };
-      students.forEach((stu) => {
-        const info = academicRankings[stu.id];
-        if (!info?.label) return;
-        const cur = next[stu.id] || makeDefaultDraft();
-        next[stu.id] = {
-          ...cur,
-          achievementAcademic: info.label,
-        };
-      });
-      return next;
-    });
-    showToast(
-      `Peringkat akademis otomatis untuk ${updatedCount} siswa berhasil disinkronkan. Klik Simpan Data untuk menyimpan.`,
-      'success'
-    );
   };
 
   const handleApplyClassEkskulSlots = () => {
@@ -834,11 +802,10 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         setDrafts((prev) => {
           const next = { ...prev };
           Object.entries(patches).forEach(([studentId, row]) => {
-            const cur = next[studentId] || makeDefaultDraft();
+            const cur = next[studentId] || makeDefaultDraft(academicRankings[studentId]?.label || '');
             next[studentId] = {
               ...cur,
-              achievementAcademic:
-                row.achievementAcademic !== null ? row.achievementAcademic : cur.achievementAcademic,
+              achievementAcademic: academicRankings[studentId]?.label || '',
               achievementSports:
                 row.achievementSports !== null ? row.achievementSports : cur.achievementSports,
               achievementArts:
@@ -848,7 +815,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           return next;
         });
         showToast(
-          `Data Prestasi untuk ${matchedCount} siswa berhasil diimpor. Klik Simpan Data untuk menyimpan permanen.`,
+          `Data Prestasi (Olahraga & Kesenian) untuk ${matchedCount} siswa berhasil diimpor. Kolom Akademis tetap otomatis dari Rekap Nilai.`,
           'success'
         );
         return;
@@ -935,11 +902,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       const healthHearing = d.healthHearing.trim().slice(0, 80);
       const healthVision = d.healthVision.trim().slice(0, 80);
       const healthDental = d.healthDental.trim().slice(0, 80);
-      const achievementAcademic = (
-        d.achievementAcademic.trim() ||
-        academicRankings[stu.id]?.label ||
-        ''
-      ).slice(0, 160);
+      const achievementAcademic = (academicRankings[stu.id]?.label || '').slice(0, 160);
       const achievementSports = d.achievementSports.trim().slice(0, 160);
       const achievementArts = d.achievementArts.trim().slice(0, 160);
       const rawDecision = d.promotionDecision || '';
@@ -1632,17 +1595,9 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                 Prestasi Siswa — {activeClass}
               </p>
               <p className="text-xs text-slate-500">
-                Kolom <strong>Akademis</strong> menghitung peringkat kelas otomatis dari nilai rapor tersimpan, sedangkan <strong>Olahraga</strong> &amp; <strong>Kesenian</strong> dapat diisi manual atau melalui Excel.
+                Kolom <strong>Akademis</strong> terisi otomatis dan terkunci mengikuti baris Peringkat pada Rekap Nilai. Kolom <strong>Olahraga</strong> &amp; <strong>Kesenian</strong> dapat diisi manual atau melalui Excel.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleSyncAcademicRankings}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Sinkronkan Peringkat Akademis</span>
-            </button>
           </div>
 
           {students.length === 0 ? (
@@ -1656,15 +1611,21 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="w-12 px-4 py-3 text-center">No</th>
                     <th className="w-52 px-4 py-3 text-left">Nama Siswa</th>
-                    <th className="w-64 px-4 py-3 text-left">Akademis (Otomatis / Edit)</th>
+                    <th className="w-64 px-4 py-3 text-left">
+                      <span className="inline-flex items-center gap-1">
+                        <Lock className="h-3 w-3 text-slate-400" />
+                        Akademis (Otomatis)
+                      </span>
+                    </th>
                     <th className="px-4 py-3 text-left">Olahraga</th>
                     <th className="px-4 py-3 text-left">Kesenian</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {students.map((stu, idx) => {
-                    const d = drafts[stu.id] || makeDefaultDraft();
                     const rankInfo = academicRankings[stu.id];
+                    const autoAcademicText = rankInfo?.label || '';
+                    const d = drafts[stu.id] || makeDefaultDraft(autoAcademicText);
                     return (
                       <tr key={stu.id} className="align-top hover:bg-slate-50/60">
                         <td className="px-4 py-3 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
@@ -1675,31 +1636,29 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                           <p className="font-mono text-[11px] tabular-nums text-slate-500">
                             NISN: {stu.nisn || '-'}
                           </p>
-                          {rankInfo?.label ? (
-                            <span className="mt-1 inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                              {rankInfo.label} (Rata-rata {rankInfo.averageScore})
-                            </span>
-                          ) : (
-                            <span className="mt-1 inline-block text-[11px] text-slate-400">
-                              Belum ada nilai rapor
-                            </span>
-                          )}
                         </td>
                         <td className="px-4 py-2.5">
-                          <input
-                            type="text"
-                            maxLength={160}
-                            value={d.achievementAcademic}
-                            onChange={(e) =>
-                              updateDraft(stu.id, (p) => ({
-                                ...p,
-                                achievementAcademic: e.target.value,
-                              }))
-                            }
-                            placeholder={rankInfo?.label || 'Contoh: Peringkat 1 / Juara Lomba Sains'}
-                            aria-label={`Prestasi Akademis ${stu.name}`}
-                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-navy-900 focus:outline-none"
-                          />
+                          <div
+                            title="Terisi otomatis dari baris Peringkat pada Rekap Nilai (terkunci)"
+                            aria-label={`Prestasi Akademis ${stu.name} (terkunci)`}
+                            className={`flex h-9 w-full cursor-not-allowed items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold select-none ${
+                              autoAcademicText
+                                ? 'border-slate-200 bg-slate-50 text-navy-900'
+                                : 'border-slate-200 bg-slate-50 text-slate-400'
+                            }`}
+                          >
+                            <Lock className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span className="truncate">{autoAcademicText || '-'}</span>
+                          </div>
+                          {autoAcademicText ? (
+                            <p className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums">
+                              Rata-rata {rankInfo.averageScore}
+                            </p>
+                          ) : (
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              Belum ada nilai di Rekap Nilai
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-2.5">
                           <input

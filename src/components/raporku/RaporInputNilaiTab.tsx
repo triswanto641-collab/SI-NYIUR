@@ -1,20 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  DatabaseZap,
-  Loader2,
-  Lock,
-  Save,
-  Trash2,
-  X,
-} from 'lucide-react';
-import {
-  deleteRaporGradeInFirestore,
-  deleteRaporGradesBatchInFirestore,
-  saveRaporGradesBatchInFirestore,
-} from '../../services/firestoreService';
+import { AlertCircle, Lock, Save } from 'lucide-react';
+import { saveRaporGradesBatchInFirestore } from '../../services/firestoreService';
 import {
   buildRaporGradeDocId,
   composeRaporCompetenceDescription,
@@ -29,12 +15,10 @@ import {
 } from '../../types';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
 import {
+  buildLiveNilaiKuScoreMap,
   resolveKkmFromNilaiKu,
-  type NilaiKuMatchedStudentRow,
 } from '../../utils/nilaiKuSync';
-import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
-import { TarikNilaiKuModal } from './TarikNilaiKuModal';
 
 interface RaporInputNilaiTabProps {
   academicYear: string;
@@ -49,7 +33,6 @@ interface RaporInputNilaiTabProps {
   onSubjectChange: (subject: string) => void;
   students: Student[];
   tpConfig?: RaporTpConfig;
-  allTpConfigs?: RaporTpConfig[];
   savedGrades: RaporGradeRecord[];
   nilaiKuConfigs?: NilaiKuConfig[];
   nilaiKuGrades?: NilaiKuGradeRecord[];
@@ -58,36 +41,24 @@ interface RaporInputNilaiTabProps {
 }
 
 interface GradeRowDraft {
-  score: string;
   optimalTpIds: string[];
   improvementTpIds: string[];
   description: string;
 }
 
-interface ImportDiagnosticSummary {
-  fileName: string;
-  matchedCount: number;
-  scoreImportedCount: number;
-  invalidScoreEntries: Array<{ rowNumber: number; name: string; rawValue: string }>;
-  unmatchedEntries: Array<{ rowNumber: number; name: string }>;
-}
-
 function makeEmptyDraft(): GradeRowDraft {
   return {
-    score: '',
     optimalTpIds: [],
     improvementTpIds: [],
     description: '',
   };
 }
 
-function parseDraftScore(raw: string): number | null {
-  const trimmed = raw.trim().replace(/,/g, '.');
-  if (!trimmed) return null;
-  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number.NaN;
-  const num = Number(trimmed);
-  if (!Number.isFinite(num)) return Number.NaN;
-  return Math.round(num * 100) / 100;
+function normalizeSubjectKey(raw: string | undefined | null): string {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
 }
 
 export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
@@ -103,7 +74,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
   onSubjectChange,
   students,
   tpConfig,
-  allTpConfigs = [],
   savedGrades,
   nilaiKuConfigs = [],
   nilaiKuGrades = [],
@@ -114,16 +84,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
 
   const [drafts, setDrafts] = useState<Record<string, GradeRowDraft>>({});
   const [isSaving, setIsSaving] = useState(false);
-  const [isDeletingAll, setIsDeletingAll] = useState(false);
-  const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null);
-  const [showTarikNilaiKuModal, setShowTarikNilaiKuModal] = useState(false);
-  const [importSummary, setImportSummary] = useState<ImportDiagnosticSummary | null>(null);
-  const [confirmState, setConfirmState] = useState<{
-    open: boolean;
-    title: string;
-    message: React.ReactNode;
-    buttons: ConfirmModalButton[];
-  }>({ open: false, title: '', message: null, buttons: [] });
 
   const hydratedContextRef = useRef<string>('');
   const dirtyStudentIdsRef = useRef<Set<string>>(new Set());
@@ -132,6 +92,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     () => getTingkatFromClassName(activeClass, activeFase),
     [activeClass, activeFase]
   );
+
   const { kkm } = useMemo(
     () =>
       resolveKkmFromNilaiKu({
@@ -145,16 +106,18 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
       }),
     [academicYear, semester, activeClass, activeTingkat, selectedSubject, nilaiKuConfigs, tpConfig]
   );
+
   const tpItems = useMemo(() => tpConfig?.tpItems || [], [tpConfig]);
 
   const savedByStudentId = useMemo(() => {
     const map: Record<string, RaporGradeRecord> = {};
+    const targetSubjKey = normalizeSubjectKey(selectedSubject);
     savedGrades.forEach((g) => {
       if (
         g.academicYear === academicYear &&
         g.semester === semester &&
         g.className === activeClass &&
-        g.subjectName === selectedSubject
+        normalizeSubjectKey(g.subjectName) === targetSubjKey
       ) {
         map[g.studentId] = g;
       }
@@ -170,14 +133,67 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     return map;
   }, [savedGrades]);
 
-  // Hydrate drafts on context switch, and preserve dirty/imported unsaved drafts across snapshot ticks
+  const liveNilaiKuScoreMap = useMemo(
+    () =>
+      buildLiveNilaiKuScoreMap({
+        academicYear,
+        semester,
+        className: activeClass,
+        subjectName: selectedSubject,
+        students,
+        nilaiKuConfigs,
+        nilaiKuGrades,
+      }),
+    [academicYear, semester, activeClass, selectedSubject, students, nilaiKuConfigs, nilaiKuGrades]
+  );
+
+  const resolvedScoreByStudentId = useMemo(() => {
+    const map: Record<
+      string,
+      { score: number | null; source: 'nilaiku' | 'legacy' | 'empty' }
+    > = {};
+    students.forEach((stu) => {
+      const liveEntry = liveNilaiKuScoreMap[stu.id];
+      if (liveEntry) {
+        map[stu.id] = { score: liveEntry.roundedScore, source: 'nilaiku' };
+        return;
+      }
+      const expectedDocId = buildRaporGradeDocId(
+        academicYear,
+        semester,
+        activeClass,
+        selectedSubject,
+        stu.id
+      );
+      const existing = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
+      if (existing && typeof existing.score === 'number' && Number.isFinite(existing.score)) {
+        map[stu.id] = {
+          score: Math.max(0, Math.min(100, Math.round(existing.score))),
+          source: 'legacy',
+        };
+        return;
+      }
+      map[stu.id] = { score: null, source: 'empty' };
+    });
+    return map;
+  }, [
+    students,
+    liveNilaiKuScoreMap,
+    savedByStudentId,
+    savedByDocId,
+    academicYear,
+    semester,
+    activeClass,
+    selectedSubject,
+  ]);
+
+  // Hydrate TP & description drafts on context switch while preserving unsaved local edits
   useEffect(() => {
     const contextKey = `${academicYear}|${semester}|${activeClass}|${selectedSubject}`;
     const isContextSwitch = hydratedContextRef.current !== contextKey;
     if (isContextSwitch) {
       hydratedContextRef.current = contextKey;
       dirtyStudentIdsRef.current = new Set();
-      setImportSummary(null);
     }
 
     setDrafts((prev) => {
@@ -197,7 +213,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         const existing = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
         if (existing) {
           nextDrafts[stu.id] = {
-            score: String(existing.score),
             optimalTpIds: existing.optimalTpIds || [],
             improvementTpIds: existing.improvementTpIds || [],
             description: existing.description || '',
@@ -216,16 +231,10 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     return map;
   }, [tpItems]);
 
-  const handleScoreChange = (studentId: string, val: string) => {
-    dirtyStudentIdsRef.current.add(studentId);
-    setDrafts((prev) => ({
-      ...prev,
-      [studentId]: {
-        ...(prev[studentId] || makeEmptyDraft()),
-        score: val,
-      },
-    }));
-  };
+  const liveNilaiKuCount = useMemo(
+    () => Object.keys(liveNilaiKuScoreMap).length,
+    [liveNilaiKuScoreMap]
+  );
 
   const handleToggleTp = (
     studentId: string,
@@ -295,34 +304,27 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
 
     const entriesToSave = [];
     let unchangedSavedCount = 0;
+
     for (const stu of students) {
-      const d = drafts[stu.id];
-      if (!d) continue;
-      const trimmedScore = d.score.trim();
+      const d = drafts[stu.id] || makeEmptyDraft();
+      const scoreInfo = resolvedScoreByStudentId[stu.id];
+      const effectiveScore = scoreInfo?.score ?? null;
       const hasAnyOtherContent =
         d.optimalTpIds.length > 0 ||
         d.improvementTpIds.length > 0 ||
         d.description.trim() !== '';
 
-      if (trimmedScore === '' && !hasAnyOtherContent) continue;
+      if (effectiveScore === null && !hasAnyOtherContent) continue;
 
-      if (trimmedScore === '' && hasAnyOtherContent) {
+      if (effectiveScore === null && hasAnyOtherContent) {
         showToast(
-          `Nilai Rapor untuk ${stu.name} belum diisi (masukkan angka 0–100 sebelum menyimpan).`,
+          `Nilai Akhir untuk ${stu.name} belum ada di NilaiKu. Silakan isi nilainya di menu NilaiKu terlebih dahulu.`,
           'error'
         );
         return;
       }
 
-      const parsedScore = parseDraftScore(trimmedScore);
-      if (parsedScore === null || !Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
-        showToast(
-          `Nilai Rapor untuk ${stu.name} harus berupa angka 0–100.`,
-          'error'
-        );
-        return;
-      }
-
+      const normalizedScore = Math.max(0, Math.min(100, Math.round(effectiveScore as number)));
       const expectedDocId = buildRaporGradeDocId(
         academicYear,
         semester,
@@ -331,7 +333,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         stu.id
       );
       const existingRecord = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
-      const normalizedScore = Math.max(0, Math.min(100, Math.round(parsedScore)));
       const optSet = new Set(d.optimalTpIds);
       const cleanImpIds = d.improvementTpIds.filter((id) => !optSet.has(id));
       const cleanDescription = d.description.trim().slice(0, 2000);
@@ -361,7 +362,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
 
       entriesToSave.push({
         student: stu,
-        score: parsedScore,
+        score: normalizedScore,
         optimalTpIds: d.optimalTpIds,
         improvementTpIds: cleanImpIds,
         description: cleanDescription,
@@ -371,11 +372,13 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
 
     if (entriesToSave.length === 0) {
       dirtyStudentIdsRef.current.clear();
-      setImportSummary(null);
       if (unchangedSavedCount > 0) {
-        showToast('Semua nilai rapor siswa sudah tersimpan (tidak ada perubahan).', 'info');
+        showToast('Semua data rapor siswa sudah tersimpan (tidak ada perubahan).', 'info');
       } else {
-        showToast('Isi minimal satu Nilai Rapor siswa terlebih dahulu.', 'error');
+        showToast(
+          'Belum ada Nilai Akhir dari NilaiKu untuk mata pelajaran ini. Isi nilai terlebih dahulu di menu NilaiKu.',
+          'info'
+        );
       }
       return;
     }
@@ -392,9 +395,8 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         uid,
       });
       dirtyStudentIdsRef.current.clear();
-      setImportSummary(null);
       showToast(
-        `Berhasil menyimpan ${savedCount} perubahan nilai ${selectedSubject} untuk ${activeClass}.`,
+        `Berhasil menyimpan ${savedCount} data nilai & capaian ${selectedSubject} untuk ${activeClass}.`,
         'success'
       );
     } catch (err) {
@@ -408,178 +410,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     }
   };
 
-  const savedGradeIdsForSubject = useMemo(() => {
-    const ids = new Set<string>();
-    Object.values(savedByStudentId).forEach((g) => ids.add(g.id));
-    students.forEach((stu) => {
-      const expectedDocId = buildRaporGradeDocId(
-        academicYear,
-        semester,
-        activeClass,
-        selectedSubject,
-        stu.id
-      );
-      if (savedByDocId[expectedDocId]) {
-        ids.add(expectedDocId);
-      }
-    });
-    return Array.from(ids);
-  }, [savedByStudentId, savedByDocId, students, academicYear, semester, activeClass, selectedSubject]);
-
-  const filledDraftCount = useMemo(() => {
-    return students.reduce((count, stu) => {
-      const d = drafts[stu.id];
-      if (!d) return count;
-      const hasContent =
-        d.score.trim() !== '' ||
-        d.optimalTpIds.length > 0 ||
-        d.improvementTpIds.length > 0 ||
-        d.description.trim() !== '';
-      return hasContent ? count + 1 : count;
-    }, 0);
-  }, [students, drafts]);
-
-  const hasDeletableData = savedGradeIdsForSubject.length > 0 || filledDraftCount > 0;
-
-  const handleRequestDeleteRow = (stu: Student) => {
-    const expectedDocId = buildRaporGradeDocId(
-      academicYear,
-      semester,
-      activeClass,
-      selectedSubject,
-      stu.id
-    );
-    const existingSaved = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
-    const d = drafts[stu.id] || makeEmptyDraft();
-    const hasDraftContent =
-      d.score.trim() !== '' ||
-      d.optimalTpIds.length > 0 ||
-      d.improvementTpIds.length > 0 ||
-      d.description.trim() !== '';
-
-    if (!existingSaved && !hasDraftContent) return;
-
-    if (!existingSaved) {
-      dirtyStudentIdsRef.current.delete(stu.id);
-      setDrafts((prev) => ({
-        ...prev,
-        [stu.id]: makeEmptyDraft(),
-      }));
-      showToast(`Isian nilai sementara untuk ${stu.name} dibersihkan.`, 'success');
-      return;
-    }
-
-    setConfirmState({
-      open: true,
-      title: 'Hapus Nilai Siswa',
-      message: (
-        <span>
-          Hapus nilai <strong>{selectedSubject}</strong> milik{' '}
-          <strong>{stu.name}</strong> ({activeClass})? Nilai tersimpan dan isian pada baris ini akan dihapus permanen.
-        </span>
-      ),
-      buttons: [
-        {
-          label: 'Batal',
-          variant: 'secondary',
-        },
-        {
-          label: 'Hapus Nilai',
-          variant: 'danger',
-          onClick: async () => {
-            setDeletingStudentId(stu.id);
-            try {
-              await deleteRaporGradeInFirestore(existingSaved.id);
-              dirtyStudentIdsRef.current.delete(stu.id);
-              setDrafts((prev) => ({
-                ...prev,
-                [stu.id]: makeEmptyDraft(),
-              }));
-              showToast(`Nilai ${stu.name} berhasil dihapus.`, 'success');
-            } catch (err) {
-              console.error('Delete student grade in Input Nilai error:', err);
-              showToast(
-                formatAppErrorMessage(err, 'Gagal menghapus nilai siswa.'),
-                'error'
-              );
-            } finally {
-              setDeletingStudentId(null);
-            }
-          },
-        },
-      ],
-    });
-  };
-
-  const handleRequestDeleteAll = () => {
-    if (!hasDeletableData) return;
-    const savedCount = savedGradeIdsForSubject.length;
-
-    setConfirmState({
-      open: true,
-      title: 'Hapus Semua Nilai Mapel Ini',
-      message:
-        savedCount > 0 ? (
-          <span>
-            Sebanyak <strong>{savedCount} nilai tersimpan</strong> beserta seluruh isian sementara untuk mata pelajaran{' '}
-            <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dihapus. Lanjutkan?
-          </span>
-        ) : (
-          <span>
-            Sebanyak <strong>{filledDraftCount} isian nilai sementara</strong> untuk mata pelajaran{' '}
-            <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dibersihkan. Lanjutkan?
-          </span>
-        ),
-      buttons: [
-        {
-          label: 'Batal',
-          variant: 'secondary',
-        },
-        {
-          label: 'Ya, Hapus Semua',
-          variant: 'danger',
-          onClick: async () => {
-            setIsDeletingAll(true);
-            try {
-              if (savedCount > 0) {
-                await deleteRaporGradesBatchInFirestore(savedGradeIdsForSubject);
-              }
-              dirtyStudentIdsRef.current.clear();
-              const cleared: Record<string, GradeRowDraft> = {};
-              students.forEach((stu) => {
-                cleared[stu.id] = makeEmptyDraft();
-              });
-              setDrafts(cleared);
-              setImportSummary(null);
-              showToast(
-                savedCount > 0
-                  ? `${savedCount} nilai ${selectedSubject} (${activeClass}) berhasil dihapus.`
-                  : `Isian nilai sementara ${selectedSubject} (${activeClass}) berhasil dibersihkan.`,
-                'success'
-              );
-            } catch (err) {
-              console.error('Delete all grades in Input Nilai error:', err);
-              showToast(
-                formatAppErrorMessage(err, 'Gagal menghapus nilai mata pelajaran.'),
-                'error'
-              );
-            } finally {
-              setIsDeletingAll(false);
-            }
-          },
-        },
-      ],
-    });
-  };
-
-  const currentSubjectDraftScores = useMemo<Record<string, string>>(() => {
-    const map: Record<string, string> = {};
-    Object.entries(drafts).forEach(([stuId, d]) => {
-      map[stuId] = d.score;
-    });
-    return map;
-  }, [drafts]);
-
   return (
     <div className="space-y-4">
       {/* Header Control Card */}
@@ -590,45 +420,19 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
               Input Nilai Rapor &amp; Capaian Kompetensi
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Pilih TP yang tercapai optimal dan perlu peningkatan untuk menyusun deskripsi capaian kompetensi secara otomatis tanpa AI.
+              Kolom Nilai Rapor terisi otomatis dan terkunci mengikuti Nilai Akhir di menu NilaiKu. Pilih TP yang tercapai optimal dan perlu peningkatan untuk menyusun deskripsi capaian kompetensi.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={isSaving || isDeletingAll || students.length === 0}
-              onClick={() => setShowTarikNilaiKuModal(true)}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <DatabaseZap className="h-4 w-4 text-emerald-700" />
-              <span>Tarik dari NilaiKu</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!hasDeletableData || isSaving || isDeletingAll || deletingStudentId !== null}
-              onClick={handleRequestDeleteAll}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isDeletingAll ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Trash2 className="h-4 w-4" />
-              )}
-              <span>{isDeletingAll ? 'Menghapus...' : 'Hapus Nilai'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isSaving || isDeletingAll || deletingStudentId !== null}
-              onClick={handleSaveAll}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
-            >
-              <Save className="h-4 w-4" />
-              <span>{isSaving ? 'Menyimpan...' : 'Simpan Data'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleSaveAll}
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-navy-800 disabled:opacity-60"
+          >
+            <Save className="h-4 w-4" />
+            <span>{isSaving ? 'Menyimpan...' : 'Simpan Data'}</span>
+          </button>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -702,7 +506,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
               </span>
               <span className="text-slate-500">·</span>
               <span className="font-medium text-slate-700 tabular-nums">
-                {students.length} siswa
+                {liveNilaiKuCount}/{students.length} dari NilaiKu
               </span>
             </div>
           </div>
@@ -714,7 +518,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
               <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
                 Belum ada Tujuan Pembelajaran (TP) yang tersimpan untuk{' '}
-                <strong>{selectedSubject}</strong> ({activeTingkat} / {activeFase}, Semester {semester}). Anda tetap bisa mengisi Nilai &amp; Deskripsi manual atau atur TP terlebih dahulu.
+                <strong>{selectedSubject}</strong> ({activeTingkat} / {activeFase}, Semester {semester}). Anda tetap bisa mengisi deskripsi manual atau atur TP terlebih dahulu.
               </span>
             </div>
             <button
@@ -724,66 +528,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
             >
               Buka Input TP &amp; KKM
             </button>
-          </div>
-        )}
-
-        {importSummary && (
-          <div
-            className={`mt-4 rounded-lg border px-4 py-3 text-xs ${
-              importSummary.invalidScoreEntries.length > 0 ||
-              importSummary.unmatchedEntries.length > 0 ||
-              importSummary.matchedCount === 0
-                ? 'border-amber-200 bg-amber-50 text-amber-900'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2">
-                {importSummary.invalidScoreEntries.length > 0 ||
-                importSummary.unmatchedEntries.length > 0 ||
-                importSummary.matchedCount === 0 ? (
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                ) : (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                )}
-                <div className="space-y-1">
-                  <p className="font-semibold">
-                    Hasil Impor &ldquo;{importSummary.fileName}&rdquo;: {importSummary.matchedCount} siswa cocok, {importSummary.scoreImportedCount} nilai terbaca.
-                    {importSummary.matchedCount > 0 && ' Jangan lupa klik tombol Simpan Data.'}
-                  </p>
-                  {importSummary.invalidScoreEntries.length > 0 && (
-                    <p className="text-[11px] text-rose-800">
-                      Nilai tidak valid (diabaikan):{' '}
-                      {importSummary.invalidScoreEntries
-                        .slice(0, 5)
-                        .map((item) => `Baris ${item.rowNumber} ${item.name} ("${item.rawValue}")`)
-                        .join('; ')}
-                      {importSummary.invalidScoreEntries.length > 5 &&
-                        ` (+${importSummary.invalidScoreEntries.length - 5} lainnya)`}
-                    </p>
-                  )}
-                  {importSummary.unmatchedEntries.length > 0 && (
-                    <p className="text-[11px] text-amber-900">
-                      Siswa tidak ditemukan di {activeClass}:{' '}
-                      {importSummary.unmatchedEntries
-                        .slice(0, 5)
-                        .map((item) => `Baris ${item.rowNumber} ${item.name}`)
-                        .join('; ')}
-                      {importSummary.unmatchedEntries.length > 5 &&
-                        ` (+${importSummary.unmatchedEntries.length - 5} lainnya)`}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setImportSummary(null)}
-                className="rounded p-1 text-slate-500 hover:bg-black/5 hover:text-slate-700"
-                title="Tutup ringkasan impor"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
           </div>
         )}
       </div>
@@ -796,13 +540,18 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] border-collapse text-sm">
+            <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <th className="w-12 px-3 py-3 text-center">No</th>
                   <th className="w-48 px-3 py-3 text-left">Nama Siswa</th>
                   <th className="w-32 px-3 py-3 text-left">NISN / NIS</th>
-                  <th className="w-28 px-3 py-3 text-center">Nilai Rapor</th>
+                  <th className="w-32 px-3 py-3 text-center">
+                    <span className="inline-flex items-center justify-center gap-1">
+                      <Lock className="h-3 w-3 text-slate-400" />
+                      Nilai Rapor
+                    </span>
+                  </th>
                   <th className="w-44 px-3 py-3 text-left">
                     TP yang Diukur &amp; Tercapai Optimal
                   </th>
@@ -812,33 +561,17 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                   <th className="min-w-[260px] px-3 py-3 text-left">
                     Deskripsi Capaian Kompetensi
                   </th>
-                  <th className="w-24 px-3 py-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {students.map((stu, idx) => {
                   const draft = drafts[stu.id] || makeEmptyDraft();
-                  const numScore = parseDraftScore(draft.score);
-                  const isInvalidScore =
-                    draft.score.trim() !== '' &&
-                    (numScore === null || !Number.isFinite(numScore) || numScore < 0 || numScore > 100);
-                  const belowKkm =
-                    numScore !== null && Number.isFinite(numScore) && numScore >= 0 && numScore < kkm;
-                  const expectedDocId = buildRaporGradeDocId(
-                    academicYear,
-                    semester,
-                    activeClass,
-                    selectedSubject,
-                    stu.id
-                  );
-                  const existingSaved = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
-                  const hasDraftContent =
-                    draft.score.trim() !== '' ||
-                    draft.optimalTpIds.length > 0 ||
-                    draft.improvementTpIds.length > 0 ||
-                    draft.description.trim() !== '';
-                  const canDeleteRow = Boolean(existingSaved) || hasDraftContent;
-                  const isRowDeleting = deletingStudentId === stu.id;
+                  const scoreInfo = resolvedScoreByStudentId[stu.id] || {
+                    score: null,
+                    source: 'empty' as const,
+                  };
+                  const numScore = scoreInfo.score;
+                  const belowKkm = numScore !== null && numScore < kkm;
 
                   return (
                     <tr key={stu.id} className="align-top hover:bg-slate-50/60">
@@ -853,36 +586,43 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                         <div className="text-[11px] text-slate-400">NIS: {stu.nis || '-'}</div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="any"
-                          value={draft.score}
-                          onChange={(e) => handleScoreChange(stu.id, e.target.value)}
-                          placeholder="0-100"
-                          aria-label={`Nilai Rapor ${stu.name}`}
-                          className={`h-10 w-full rounded-lg border px-2.5 text-center font-mono text-sm font-bold tabular-nums focus:outline-none ${
-                            isInvalidScore || belowKkm
-                              ? 'border-rose-300 bg-rose-50/50 text-rose-700 focus:border-rose-500'
-                              : 'border-slate-300 bg-white text-navy-900 focus:border-navy-900'
+                        <div
+                          title={
+                            scoreInfo.source === 'nilaiku'
+                              ? 'Nilai otomatis dari Nilai Akhir di menu NilaiKu (terkunci)'
+                              : scoreInfo.source === 'legacy'
+                                ? 'Nilai tersimpan sebelumnya (terkunci — perbarui lewat menu NilaiKu)'
+                                : 'Nilai terkunci — silakan isi nilai melalui menu NilaiKu'
+                          }
+                          aria-label={`Nilai Rapor ${stu.name} (terkunci)`}
+                          className={`flex h-10 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border px-2.5 font-mono text-sm font-bold tabular-nums select-none ${
+                            numScore === null
+                              ? 'border-slate-200 bg-slate-50 text-slate-400'
+                              : belowKkm
+                                ? 'border-rose-200 bg-rose-50/60 text-rose-700'
+                                : 'border-slate-200 bg-slate-50 text-navy-900'
                           }`}
-                        />
-                        {isInvalidScore ? (
-                          <p className="mt-1 text-center text-[11px] font-semibold text-rose-600">
-                            Harus 0–100
+                        >
+                          <Lock className="h-3 w-3 shrink-0 opacity-60" />
+                          <span>{numScore !== null ? numScore : '-'}</span>
+                        </div>
+                        {numScore === null ? (
+                          <p className="mt-1 text-center text-[11px] font-medium text-slate-400">
+                            Isi di NilaiKu
                           </p>
                         ) : (
-                          numScore !== null &&
-                          Number.isFinite(numScore) && (
-                            <p
-                              className={`mt-1 text-center text-[11px] font-semibold ${
-                                belowKkm ? 'text-rose-600' : 'text-emerald-600'
-                              }`}
-                            >
-                              {belowKkm ? `< KKM (${kkm})` : `Tuntas`}
-                            </p>
-                          )
+                          <p
+                            className={`mt-1 text-center text-[11px] font-semibold ${
+                              belowKkm ? 'text-rose-600' : 'text-emerald-600'
+                            }`}
+                          >
+                            {belowKkm ? `< KKM (${kkm})` : 'Tuntas'}
+                          </p>
+                        )}
+                        {scoreInfo.source === 'legacy' && (
+                          <p className="text-center text-[10px] font-medium text-slate-400">
+                            Data lama
+                          </p>
                         )}
                       </td>
                       <td className="px-3 py-2.5">
@@ -957,34 +697,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800 focus:border-navy-900 focus:outline-none"
                         />
                       </td>
-                      <td className="px-3 py-3 text-center">
-                        <button
-                          type="button"
-                          disabled={
-                            !canDeleteRow ||
-                            isSaving ||
-                            isDeletingAll ||
-                            (deletingStudentId !== null && !isRowDeleting) ||
-                            isRowDeleting
-                          }
-                          onClick={() => handleRequestDeleteRow(stu)}
-                          title={
-                            existingSaved
-                              ? `Hapus nilai tersimpan & isian ${stu.name}`
-                              : hasDraftContent
-                                ? `Bersihkan isian sementara ${stu.name}`
-                                : `Belum ada nilai untuk ${stu.name}`
-                          }
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300 disabled:hover:bg-white"
-                        >
-                          {isRowDeleting ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                          <span>Hapus</span>
-                        </button>
-                      </td>
                     </tr>
                   );
                 })}
@@ -993,66 +705,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           </div>
         )}
       </div>
-
-      <TarikNilaiKuModal
-        open={showTarikNilaiKuModal}
-        onClose={() => setShowTarikNilaiKuModal(false)}
-        academicYear={academicYear}
-        semester={semester}
-        activeClass={activeClass}
-        activeFase={activeFase}
-        activeTingkat={activeTingkat}
-        selectedSubject={selectedSubject}
-        subjectOptions={subjectOptions}
-        students={students}
-        nilaiKuConfigs={nilaiKuConfigs}
-        nilaiKuGrades={nilaiKuGrades}
-        raporGrades={savedGrades}
-        tpConfigs={allTpConfigs}
-        uid={uid}
-        currentSubjectDraftScores={currentSubjectDraftScores}
-        onApplyCurrentSubjectDrafts={(rows: NilaiKuMatchedStudentRow[]) => {
-          setDrafts((prev) => {
-            const next = { ...prev };
-            rows.forEach((row) => {
-              const cur = next[row.student.id] || makeEmptyDraft();
-              next[row.student.id] = {
-                ...cur,
-                score: String(row.roundedScore),
-              };
-              dirtyStudentIdsRef.current.add(row.student.id);
-            });
-            return next;
-          });
-          setImportSummary({
-            fileName: `NilaiKu (${selectedSubject})`,
-            matchedCount: rows.length,
-            scoreImportedCount: rows.length,
-            invalidScoreEntries: [],
-            unmatchedEntries: [],
-          });
-          showToast(
-            `${rows.length} nilai akhir dari NilaiKu dimasukkan ke tabel. Silakan periksa & pilih TP lalu klik Simpan Data.`,
-            'success'
-          );
-        }}
-        onSavedDirectly={({ savedStudentIdsForCurrentSubject }) => {
-          savedStudentIdsForCurrentSubject.forEach((stuId) => {
-            dirtyStudentIdsRef.current.delete(stuId);
-          });
-          if (savedStudentIdsForCurrentSubject.length > 0) {
-            setImportSummary(null);
-          }
-        }}
-      />
-
-      <ConfirmModal
-        open={confirmState.open}
-        title={confirmState.title}
-        message={confirmState.message}
-        buttons={confirmState.buttons}
-        onClose={() => setConfirmState((p) => ({ ...p, open: false }))}
-      />
     </div>
   );
 };

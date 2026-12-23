@@ -107,7 +107,7 @@ function toPdfParams(
 ): RaporStudentPdfParams {
   const validEkskul = item.extracurriculars.filter((e) => e.name.trim()).slice(0, 5);
   const resolvedAcademicAchievement =
-    (item.achievementAcademic || '').trim() || (item.academicRankLabel || '').trim();
+    (item.academicRankLabel || '').trim() || (item.achievementAcademic || '').trim();
   return {
     student: item.student,
     className: shared.className,
@@ -169,7 +169,7 @@ export const RaporSheetDocument: React.FC<RaporSheetDocumentProps> = ({
 }) => {
   const validEkskul = extracurriculars.filter((e) => e.name.trim()).slice(0, 5);
   const resolvedAcademicAchievement =
-    achievementAcademic.trim() || academicRankLabel.trim() || '-';
+    academicRankLabel.trim() || achievementAcademic.trim() || '-';
 
   const kokurikulerNarrative = kokurikulerRecord
     ? kokurikulerRecord.deskripsiRaporKokurikuler?.trim() ||

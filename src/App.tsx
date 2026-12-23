@@ -5255,6 +5255,7 @@ export default function App() {
                 tpConfigs={raporTpConfigs}
                 nilaiKuConfigs={nilaiKuConfigs}
                 nilaiKuGrades={nilaiKuGrades}
+                raporGrades={raporGrades}
                 isAdmin={isAdmin}
                 uid={uid}
               />

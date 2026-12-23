@@ -8,13 +8,17 @@ import {
   getTingkatFromClassName,
   type ClassName,
   type NilaiKuConfig,
+  type NilaiKuGradeRecord,
   type RaporFase,
   type RaporGradeRecord,
   type RaporTpConfig,
   type Student,
 } from '../../types';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
-import { resolveKkmFromNilaiKu } from '../../utils/nilaiKuSync';
+import {
+  buildLiveNilaiKuScoreMap,
+  resolveKkmFromNilaiKu,
+} from '../../utils/nilaiKuSync';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
@@ -32,6 +36,7 @@ interface RaporSavedGradesTabProps {
   students: Student[];
   tpConfig?: RaporTpConfig;
   nilaiKuConfigs?: NilaiKuConfig[];
+  nilaiKuGrades?: NilaiKuGradeRecord[];
   savedGrades: RaporGradeRecord[];
 }
 
@@ -49,6 +54,7 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
   students,
   tpConfig,
   nilaiKuConfigs = [],
+  nilaiKuGrades = [],
   savedGrades,
 }) => {
   const { showToast } = useToast();
@@ -107,7 +113,33 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
     return { totalGraded, tuntas, belumTuntas, avg };
   }, [subjectGrades, kkm]);
 
+  const liveNilaiKuScoreMap = useMemo(
+    () =>
+      buildLiveNilaiKuScoreMap({
+        academicYear,
+        semester,
+        className: activeClass,
+        subjectName: selectedSubject,
+        students,
+        nilaiKuConfigs,
+        nilaiKuGrades,
+      }),
+    [academicYear, semester, activeClass, selectedSubject, students, nilaiKuConfigs, nilaiKuGrades]
+  );
+
+  const deletableLegacyGrades = useMemo(
+    () => subjectGrades.filter((g) => !liveNilaiKuScoreMap[g.studentId]),
+    [subjectGrades, liveNilaiKuScoreMap]
+  );
+
   const handleConfirmDeleteOne = (grade: RaporGradeRecord) => {
+    if (liveNilaiKuScoreMap[grade.studentId]) {
+      showToast(
+        'Nilai ini tersinkron otomatis dari NilaiKu. Ubah atau hapus melalui menu NilaiKu.',
+        'info'
+      );
+      return;
+    }
     setConfirmState({
       open: true,
       title: 'Hapus Nilai Siswa',
@@ -142,14 +174,14 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
   };
 
   const handleConfirmDeleteAllBySubject = () => {
-    if (subjectGrades.length === 0) return;
+    if (deletableLegacyGrades.length === 0) return;
     setConfirmState({
       open: true,
-      title: 'Hapus Seluruh Nilai Mata Pelajaran',
+      title: 'Hapus Nilai Lama Mata Pelajaran',
       message: (
         <span>
-          Semua nilai tersimpan ({subjectGrades.length} siswa) untuk mata pelajaran{' '}
-          <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dihapus. Lanjutkan?
+          Sebanyak <strong>{deletableLegacyGrades.length} nilai lama</strong> (non-NilaiKu) untuk mata pelajaran{' '}
+          <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dihapus. Nilai yang tersinkron dari NilaiKu tetap mengikuti menu NilaiKu. Lanjutkan?
         </span>
       ),
       buttons: [
@@ -165,10 +197,10 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
             setConfirmState((p) => ({ ...p, open: false }));
             try {
               const deleted = await deleteRaporGradesBatchInFirestore(
-                subjectGrades.map((g) => g.id)
+                deletableLegacyGrades.map((g) => g.id)
               );
               showToast(
-                `${deleted} nilai ${selectedSubject} (${activeClass}) berhasil dihapus.`,
+                `${deleted} nilai lama ${selectedSubject} (${activeClass}) berhasil dihapus.`,
                 'success'
               );
             } catch (err) {
@@ -193,19 +225,20 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
               Nilai Tersimpan (Cek Nilai Rapor)
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Pantau ketuntasan nilai terhadap KKM ({kkm}) per mata pelajaran dan hapus nilai jika perlu input ulang.
+              Pantau ketuntasan nilai terhadap KKM ({kkm}) per mata pelajaran. Nilai dari NilaiKu tersinkron otomatis dan diubah melalui menu NilaiKu.
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={subjectGrades.length === 0}
-            onClick={handleConfirmDeleteAllBySubject}
-            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Trash2 className="h-4 w-4" />
-            <span>Hapus Nilai Mapel Ini</span>
-          </button>
+          {deletableLegacyGrades.length > 0 && (
+            <button
+              type="button"
+              onClick={handleConfirmDeleteAllBySubject}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Hapus Nilai Lama ({deletableLegacyGrades.length})</span>
+            </button>
+          )}
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -345,14 +378,24 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
                         <p className="line-clamp-2">{grade.description || '-'}</p>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleConfirmDeleteOne(grade)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Hapus</span>
-                        </button>
+                        {liveNilaiKuScoreMap[grade.studentId] ? (
+                          <span
+                            title="Nilai otomatis dari NilaiKu — ubah atau hapus melalui menu NilaiKu"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                          >
+                            <Lock className="h-3 w-3 text-slate-400" />
+                            <span>NilaiKu</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmDeleteOne(grade)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

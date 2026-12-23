@@ -13,32 +13,11 @@ import {
   type Student,
 } from '../types';
 
-export type NilaiKuOverwriteMode = 'skip-existing' | 'overwrite';
-
-export interface NilaiKuMatchedStudentRow {
+export interface LiveNilaiKuScoreEntry {
   student: Student;
   nilaiKuRecord: NilaiKuGradeRecord;
   rawFinalScore: number;
   roundedScore: number;
-  avgFormative: number | null;
-  avgSummativeLm: number | null;
-  sasScore: number | null;
-  existingRaporGrade?: RaporGradeRecord;
-  existingScore: number | null;
-  isSameScore: boolean;
-}
-
-export interface NilaiKuSubjectSummary {
-  subjectName: string;
-  nilaiKuSubjectNames: string[];
-  isStandardRaporSubject: boolean;
-  tpConfig?: RaporTpConfig;
-  rows: NilaiKuMatchedStudentRow[];
-  totalClassStudents: number;
-  existingRaporCount: number;
-  newCount: number;
-  updateDiffCount: number;
-  unchangedCount: number;
 }
 
 function normalizeKey(raw: string | undefined | null): string {
@@ -176,93 +155,136 @@ export function resolveEffectiveNilaiKuScore(
   };
 }
 
-export function buildNilaiKuPullSummaries(params: {
+export function buildLiveNilaiKuScoreMap(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  subjectName: string;
+  students: Student[];
+  nilaiKuConfigs?: NilaiKuConfig[];
+  nilaiKuGrades?: NilaiKuGradeRecord[];
+}): Record<string, LiveNilaiKuScoreEntry> {
+  const {
+    academicYear,
+    semester,
+    className,
+    subjectName,
+    students,
+    nilaiKuConfigs = [],
+    nilaiKuGrades = [],
+  } = params;
+
+  const targetClassKey = normalizeKey(className);
+  const targetSubjectKey = normalizeKey(subjectName);
+  if (!targetClassKey || !targetSubjectKey || students.length === 0 || nilaiKuGrades.length === 0) {
+    return {};
+  }
+
+  const matchStudent = buildStudentMatcher(students);
+
+  // Pick newest matching NilaiKu config for this exact class & subject
+  const matchingConfigs = nilaiKuConfigs
+    .filter(
+      (cfg) =>
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        normalizeKey(cfg.className) === targetClassKey &&
+        normalizeKey(cfg.subjectName) === targetSubjectKey
+    )
+    .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+  const activeCfg = matchingConfigs[0];
+
+  const result: Record<string, LiveNilaiKuScoreEntry> = {};
+
+  nilaiKuGrades.forEach((rec) => {
+    if (
+      rec.academicYear !== academicYear ||
+      rec.semester !== semester ||
+      normalizeKey(rec.className) !== targetClassKey ||
+      normalizeKey(rec.subjectName) !== targetSubjectKey
+    ) {
+      return;
+    }
+
+    const stu = matchStudent(rec);
+    if (!stu) return;
+
+    const resolved = resolveEffectiveNilaiKuScore(rec, activeCfg);
+    if (resolved.finalScore === null) return;
+
+    const prev = result[stu.id];
+    if (!prev || (rec.updatedAtMs || 0) >= (prev.nilaiKuRecord.updatedAtMs || 0)) {
+      result[stu.id] = {
+        student: stu,
+        nilaiKuRecord: rec,
+        rawFinalScore: resolved.finalScore,
+        roundedScore: Math.max(0, Math.min(100, Math.round(resolved.finalScore))),
+      };
+    }
+  });
+
+  return result;
+}
+
+export function mergeRaporGradesWithNilaiKu(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   className: ClassName;
   fase: RaporFase;
-  tingkat: string;
   students: Student[];
   subjectOptions: string[];
-  nilaiKuConfigs: NilaiKuConfig[];
-  nilaiKuGrades: NilaiKuGradeRecord[];
   raporGrades: RaporGradeRecord[];
-  tpConfigs: RaporTpConfig[];
-}): NilaiKuSubjectSummary[] {
+  nilaiKuConfigs?: NilaiKuConfig[];
+  nilaiKuGrades?: NilaiKuGradeRecord[];
+}): RaporGradeRecord[] {
   const {
     academicYear,
     semester,
     className,
     fase,
-    tingkat,
     students,
     subjectOptions,
-    nilaiKuConfigs,
-    nilaiKuGrades,
     raporGrades,
-    tpConfigs,
+    nilaiKuConfigs = [],
+    nilaiKuGrades = [],
   } = params;
 
   const targetClassKey = normalizeKey(className);
+  if (!targetClassKey || nilaiKuGrades.length === 0 || students.length === 0) {
+    return raporGrades;
+  }
+
   const matchStudent = buildStudentMatcher(students);
 
   // Map normalized subject name -> canonical RaporKu subject option
   const canonicalSubjectByKey = new Map<string, string>();
-  const subjectOrder = new Map<string, number>();
-  subjectOptions.forEach((subj, idx) => {
+  subjectOptions.forEach((subj) => {
     const clean = subj.trim();
-    if (!clean) return;
-    const key = normalizeKey(clean);
-    canonicalSubjectByKey.set(key, clean);
-    subjectOrder.set(key, idx);
+    if (clean) canonicalSubjectByKey.set(normalizeKey(clean), clean);
   });
 
-  // Lookup NilaiKu config by normalized subject
+  // Lookup NilaiKu config by normalized subject (prefer newest)
   const configBySubjectKey = new Map<string, NilaiKuConfig>();
-  nilaiKuConfigs.forEach((cfg) => {
-    if (
-      cfg.academicYear === academicYear &&
-      cfg.semester === semester &&
-      normalizeKey(cfg.className) === targetClassKey
-    ) {
+  nilaiKuConfigs
+    .filter(
+      (cfg) =>
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        normalizeKey(cfg.className) === targetClassKey
+    )
+    .sort((a, b) => (a.updatedAtMs || 0) - (b.updatedAtMs || 0))
+    .forEach((cfg) => {
       configBySubjectKey.set(normalizeKey(cfg.subjectName), cfg);
-    }
-  });
+    });
 
-  // Lookup TP config for RaporKu by normalized subject
-  const tpConfigBySubjectKey = new Map<string, RaporTpConfig>();
-  tpConfigs.forEach((cfg) => {
-    if (cfg.academicYear !== academicYear || cfg.semester !== semester) return;
-    const key = normalizeKey(cfg.subjectName);
-    if (cfg.tingkat === tingkat) {
-      tpConfigBySubjectKey.set(key, cfg);
-    } else if (!cfg.tingkat && cfg.fase === fase && !tpConfigBySubjectKey.has(key)) {
-      tpConfigBySubjectKey.set(key, cfg);
-    }
-  });
-
-  // Index existing RaporKu grades for fast lookup
-  const raporBySubjectAndStudent = new Map<string, RaporGradeRecord>();
-  const raporByDocId = new Map<string, RaporGradeRecord>();
-  raporGrades.forEach((g) => {
-    raporByDocId.set(g.id, g);
-    if (
-      g.academicYear === academicYear &&
-      g.semester === semester &&
-      normalizeKey(g.className) === targetClassKey
-    ) {
-      raporBySubjectAndStudent.set(`${normalizeKey(g.subjectName)}::${g.studentId}`, g);
-    }
-  });
-
-  // Group NilaiKu grades for active scope by canonical subject key
-  const grouped = new Map<
+  // Resolve latest NilaiKu score per (canonicalSubjectKey :: studentId)
+  const liveByKey = new Map<
     string,
     {
-      displayName: string;
-      rawNames: Set<string>;
-      isStandard: boolean;
-      rowsByStudentId: Map<string, NilaiKuMatchedStudentRow>;
+      canonicalSubject: string;
+      student: Student;
+      roundedScore: number;
+      updatedAtMs: number;
     }
   >();
 
@@ -274,122 +296,85 @@ export function buildNilaiKuPullSummaries(params: {
     ) {
       return;
     }
-
     const stu = matchStudent(rec);
     if (!stu) return;
 
     const rawSubj = (rec.subjectName || '').trim();
     if (!rawSubj) return;
     const rawKey = normalizeKey(rawSubj);
-    const canonicalName = canonicalSubjectByKey.get(rawKey) || rawSubj;
-    const groupKey = normalizeKey(canonicalName);
+    const canonicalSubject = canonicalSubjectByKey.get(rawKey) || rawSubj;
+    const groupKey = normalizeKey(canonicalSubject);
 
     const cfg = configBySubjectKey.get(rawKey) || configBySubjectKey.get(groupKey);
     const resolved = resolveEffectiveNilaiKuScore(rec, cfg);
     if (resolved.finalScore === null) return;
 
     const roundedScore = Math.max(0, Math.min(100, Math.round(resolved.finalScore)));
-    const expectedDocId = buildRaporGradeDocId(
+    const mapKey = `${groupKey}::${stu.id}`;
+    const prev = liveByKey.get(mapKey);
+    const updatedAtMs = rec.updatedAtMs || 0;
+    if (!prev || updatedAtMs >= prev.updatedAtMs) {
+      liveByKey.set(mapKey, {
+        canonicalSubject,
+        student: stu,
+        roundedScore,
+        updatedAtMs,
+      });
+    }
+  });
+
+  if (liveByKey.size === 0) return raporGrades;
+
+  const matchedLiveKeys = new Set<string>();
+  const merged: RaporGradeRecord[] = raporGrades.map((g) => {
+    if (
+      g.academicYear !== academicYear ||
+      g.semester !== semester ||
+      normalizeKey(g.className) !== targetClassKey
+    ) {
+      return g;
+    }
+    const mapKey = `${normalizeKey(g.subjectName)}::${g.studentId}`;
+    const live = liveByKey.get(mapKey);
+    if (!live) return g;
+    matchedLiveKeys.add(mapKey);
+    if (g.score === live.roundedScore) return g;
+    return {
+      ...g,
+      score: live.roundedScore,
+      updatedAtMs: Math.max(g.updatedAtMs || 0, live.updatedAtMs),
+    };
+  });
+
+  liveByKey.forEach((live, mapKey) => {
+    if (matchedLiveKeys.has(mapKey)) return;
+    merged.push({
+      id: buildRaporGradeDocId(
+        academicYear,
+        semester,
+        className,
+        live.canonicalSubject,
+        live.student.id
+      ),
+      schoolId: '',
       academicYear,
       semester,
       className,
-      canonicalName,
-      stu.id
-    );
-    const existingRapor =
-      raporBySubjectAndStudent.get(`${groupKey}::${stu.id}`) ||
-      raporByDocId.get(expectedDocId);
-    const existingScore =
-      existingRapor && Number.isFinite(existingRapor.score) ? existingRapor.score : null;
-
-    if (!grouped.has(groupKey)) {
-      grouped.set(groupKey, {
-        displayName: canonicalName,
-        rawNames: new Set<string>(),
-        isStandard: canonicalSubjectByKey.has(rawKey),
-        rowsByStudentId: new Map<string, NilaiKuMatchedStudentRow>(),
-      });
-    }
-
-    const bucket = grouped.get(groupKey)!;
-    bucket.rawNames.add(rawSubj);
-
-    const prevRow = bucket.rowsByStudentId.get(stu.id);
-    if (
-      !prevRow ||
-      (rec.updatedAtMs || 0) >= (prevRow.nilaiKuRecord.updatedAtMs || 0)
-    ) {
-      bucket.rowsByStudentId.set(stu.id, {
-        student: stu,
-        nilaiKuRecord: rec,
-        rawFinalScore: resolved.finalScore,
-        roundedScore,
-        avgFormative: resolved.avgFormative,
-        avgSummativeLm: resolved.avgSummativeLm,
-        sasScore: resolved.sasScore,
-        existingRaporGrade: existingRapor,
-        existingScore,
-        isSameScore: existingScore !== null && existingScore === roundedScore,
-      });
-    }
-  });
-
-  const studentOrder = new Map<string, number>();
-  students.forEach((stu, idx) => studentOrder.set(stu.id, idx));
-
-  const summaries: NilaiKuSubjectSummary[] = [];
-  grouped.forEach((bucket, groupKey) => {
-    const rows = Array.from(bucket.rowsByStudentId.values()).sort(
-      (a, b) => (studentOrder.get(a.student.id) ?? 9999) - (studentOrder.get(b.student.id) ?? 9999)
-    );
-
-    let existingRaporCount = 0;
-    let newCount = 0;
-    let updateDiffCount = 0;
-    let unchangedCount = 0;
-
-    rows.forEach((r) => {
-      if (r.existingRaporGrade) {
-        existingRaporCount += 1;
-        if (r.isSameScore) unchangedCount += 1;
-        else updateDiffCount += 1;
-      } else {
-        newCount += 1;
-      }
-    });
-
-    summaries.push({
-      subjectName: bucket.displayName,
-      nilaiKuSubjectNames: Array.from(bucket.rawNames),
-      isStandardRaporSubject: bucket.isStandard,
-      tpConfig: tpConfigBySubjectKey.get(groupKey),
-      rows,
-      totalClassStudents: students.length,
-      existingRaporCount,
-      newCount,
-      updateDiffCount,
-      unchangedCount,
+      fase,
+      subjectName: live.canonicalSubject,
+      studentId: live.student.id,
+      studentName: (live.student.name || 'Siswa').trim() || 'Siswa',
+      nis: (live.student.nis || '-').trim() || '-',
+      nisn: (live.student.nisn || '-').trim() || '-',
+      score: live.roundedScore,
+      optimalTpIds: [],
+      improvementTpIds: [],
+      description: '',
+      updatedAtMs: live.updatedAtMs,
     });
   });
 
-  summaries.sort((a, b) => {
-    const ia = subjectOrder.get(normalizeKey(a.subjectName)) ?? 999;
-    const ib = subjectOrder.get(normalizeKey(b.subjectName)) ?? 999;
-    return ia - ib || a.subjectName.localeCompare(b.subjectName, 'id');
-  });
-
-  return summaries;
-}
-
-export function getEligibleRowsForPull(
-  rows: NilaiKuMatchedStudentRow[],
-  overwriteMode: NilaiKuOverwriteMode
-): NilaiKuMatchedStudentRow[] {
-  return rows.filter((row) => {
-    if (!row.existingRaporGrade) return true;
-    if (overwriteMode === 'overwrite') return !row.isSameScore;
-    return false;
-  });
+  return merged;
 }
 
 function getTingkatOfClass(className: string): string {
