@@ -2,6 +2,8 @@ import {
   buildRaporGradeDocId,
   computeNilaiKuSummary,
   createDefaultNilaiKuColumns,
+  getFaseFromClassName,
+  getTingkatFromClassName,
   type ClassName,
   type NilaiKuConfig,
   type NilaiKuGradeRecord,
@@ -389,3 +391,171 @@ export function getEligibleRowsForPull(
     return false;
   });
 }
+
+function getTingkatOfClass(className: string): string {
+  const fase = getFaseFromClassName(className);
+  return getTingkatFromClassName(className, fase);
+}
+
+export function resolveKkmFromNilaiKu(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className?: ClassName;
+  tingkat?: string;
+  subjectName: string;
+  nilaiKuConfigs?: NilaiKuConfig[];
+  tpConfig?: RaporTpConfig;
+}): { kkm: number; source: 'nilaiku' | 'tp' | 'default' } {
+  const {
+    academicYear,
+    semester,
+    className,
+    tingkat,
+    subjectName,
+    nilaiKuConfigs = [],
+    tpConfig,
+  } = params;
+
+  const targetSubjKey = normalizeKey(subjectName);
+  const targetClassKey = normalizeKey(className);
+  const effectiveTingkat = tingkat || (className ? getTingkatOfClass(className) : '');
+  const classMatchesTingkat =
+    Boolean(className) && (!effectiveTingkat || getTingkatOfClass(className!) === effectiveTingkat);
+
+  if (targetSubjKey && nilaiKuConfigs.length > 0) {
+    const scopeConfigs = nilaiKuConfigs.filter(
+      (cfg) =>
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        normalizeKey(cfg.subjectName) === targetSubjKey &&
+        typeof cfg.kkm === 'number' &&
+        Number.isFinite(cfg.kkm)
+    );
+
+    if (classMatchesTingkat && targetClassKey) {
+      const exactMatches = scopeConfigs
+        .filter((cfg) => normalizeKey(cfg.className) === targetClassKey)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      if (exactMatches.length > 0) {
+        return { kkm: clampScore100(exactMatches[0].kkm as number), source: 'nilaiku' };
+      }
+    }
+
+    if (effectiveTingkat) {
+      const tingkatMatches = scopeConfigs
+        .filter((cfg) => getTingkatOfClass(cfg.className) === effectiveTingkat)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      if (tingkatMatches.length > 0) {
+        return { kkm: clampScore100(tingkatMatches[0].kkm as number), source: 'nilaiku' };
+      }
+    }
+  }
+
+  if (typeof tpConfig?.kkm === 'number' && Number.isFinite(tpConfig.kkm)) {
+    return { kkm: clampScore100(tpConfig.kkm), source: 'tp' };
+  }
+
+  return { kkm: 75, source: 'default' };
+}
+
+export function buildKkmMapFromNilaiKu(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  tingkat: string;
+  fase: RaporFase;
+  subjectOptions?: string[];
+  nilaiKuConfigs?: NilaiKuConfig[];
+  tpConfigs?: RaporTpConfig[];
+}): Record<string, number> {
+  const {
+    academicYear,
+    semester,
+    className,
+    tingkat,
+    fase,
+    subjectOptions = [],
+    nilaiKuConfigs = [],
+    tpConfigs = [],
+  } = params;
+
+  const canonicalByKey = new Map<string, string>();
+  subjectOptions.forEach((subj) => {
+    const clean = subj.trim();
+    if (clean) canonicalByKey.set(normalizeKey(clean), clean);
+  });
+
+  const toCanonical = (name: string) => canonicalByKey.get(normalizeKey(name)) || name;
+  const map: Record<string, number> = {};
+
+  // 1. Legacy Fase-scoped TP configs
+  tpConfigs.forEach((cfg) => {
+    if (
+      cfg.academicYear === academicYear &&
+      cfg.semester === semester &&
+      !cfg.tingkat &&
+      cfg.fase === fase &&
+      typeof cfg.kkm === 'number' &&
+      Number.isFinite(cfg.kkm)
+    ) {
+      map[toCanonical(cfg.subjectName)] = clampScore100(cfg.kkm);
+    }
+  });
+
+  // 2. Exact Tingkat-scoped TP configs
+  tpConfigs.forEach((cfg) => {
+    if (
+      cfg.academicYear === academicYear &&
+      cfg.semester === semester &&
+      cfg.tingkat === tingkat &&
+      typeof cfg.kkm === 'number' &&
+      Number.isFinite(cfg.kkm)
+    ) {
+      map[toCanonical(cfg.subjectName)] = clampScore100(cfg.kkm);
+    }
+  });
+
+  // 3. NilaiKu configs for same Tingkat (oldest first so newest wins)
+  const targetClassKey = normalizeKey(className);
+  const tingkatNilaiKu = nilaiKuConfigs
+    .filter(
+      (cfg) =>
+        cfg.academicYear === academicYear &&
+        cfg.semester === semester &&
+        getTingkatOfClass(cfg.className) === tingkat &&
+        typeof cfg.kkm === 'number' &&
+        Number.isFinite(cfg.kkm)
+    )
+    .sort((a, b) => (a.updatedAtMs || 0) - (b.updatedAtMs || 0));
+
+  tingkatNilaiKu.forEach((cfg) => {
+    map[toCanonical(cfg.subjectName)] = clampScore100(cfg.kkm as number);
+  });
+
+  // 4. Exact class match in NilaiKu (highest priority, newest wins)
+  const exactNilaiKu = tingkatNilaiKu.filter(
+    (cfg) => normalizeKey(cfg.className) === targetClassKey
+  );
+  exactNilaiKu.forEach((cfg) => {
+    map[toCanonical(cfg.subjectName)] = clampScore100(cfg.kkm as number);
+  });
+
+  return map;
+}
+
+export function resolveDefaultKktpFromNilaiKu(params: {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  className: ClassName;
+  tingkat: string;
+  fase: RaporFase;
+  nilaiKuConfigs?: NilaiKuConfig[];
+  tpConfigs?: RaporTpConfig[];
+}): number {
+  const kkmMap = buildKkmMapFromNilaiKu(params);
+  const values = Object.values(kkmMap).filter((v) => Number.isFinite(v));
+  if (values.length === 0) return 75;
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return Math.round(sum / values.length);
+}
+

@@ -4,14 +4,17 @@ import {
   deleteRaporGradeInFirestore,
   deleteRaporGradesBatchInFirestore,
 } from '../../services/firestoreService';
-import type {
-  ClassName,
-  RaporFase,
-  RaporGradeRecord,
-  RaporTpConfig,
-  Student,
+import {
+  getTingkatFromClassName,
+  type ClassName,
+  type NilaiKuConfig,
+  type RaporFase,
+  type RaporGradeRecord,
+  type RaporTpConfig,
+  type Student,
 } from '../../types';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
+import { resolveKkmFromNilaiKu } from '../../utils/nilaiKuSync';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
@@ -28,6 +31,7 @@ interface RaporSavedGradesTabProps {
   onSubjectChange: (subject: string) => void;
   students: Student[];
   tpConfig?: RaporTpConfig;
+  nilaiKuConfigs?: NilaiKuConfig[];
   savedGrades: RaporGradeRecord[];
 }
 
@@ -44,6 +48,7 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
   onSubjectChange,
   students,
   tpConfig,
+  nilaiKuConfigs = [],
   savedGrades,
 }) => {
   const { showToast } = useToast();
@@ -54,7 +59,23 @@ export const RaporSavedGradesTab: React.FC<RaporSavedGradesTabProps> = ({
     buttons: ConfirmModalButton[];
   }>({ open: false, title: '', message: null, buttons: [] });
 
-  const kkm = tpConfig?.kkm ?? 75;
+  const activeTingkat = useMemo(
+    () => getTingkatFromClassName(activeClass, activeFase),
+    [activeClass, activeFase]
+  );
+  const { kkm } = useMemo(
+    () =>
+      resolveKkmFromNilaiKu({
+        academicYear,
+        semester,
+        className: activeClass,
+        tingkat: activeTingkat,
+        subjectName: selectedSubject,
+        nilaiKuConfigs,
+        tpConfig,
+      }),
+    [academicYear, semester, activeClass, activeTingkat, selectedSubject, nilaiKuConfigs, tpConfig]
+  );
 
   const subjectGrades = useMemo(() => {
     const filtered = savedGrades.filter(

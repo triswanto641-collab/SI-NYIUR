@@ -553,7 +553,9 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
         <RaporTpKkmTab
           academicYear={academicYear}
           semester={semester}
+          activeClass={effectiveClass}
           tpConfigs={tpConfigs}
+          nilaiKuConfigs={nilaiKuConfigs}
           initialTingkat={activeTingkat}
           uid={uid}
         />
@@ -598,6 +600,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           onSubjectChange={setSelectedSubject}
           students={classStudents}
           tpConfig={activeTpConfig}
+          nilaiKuConfigs={nilaiKuConfigs}
           savedGrades={raporGrades}
         />
       )}
@@ -616,6 +619,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           supplements={raporSupplements}
           raporGrades={raporGrades}
           tpConfigs={tpConfigs}
+          nilaiKuConfigs={nilaiKuConfigs}
           customHolidays={customHolidays}
           allAttendanceRecords={allAttendanceRecords}
           uid={uid}
@@ -934,6 +938,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           availableClasses={availableClasses}
           teachersByClass={teachersByClass}
           tpConfigs={tpConfigs}
+          nilaiKuConfigs={nilaiKuConfigs}
           raporGrades={raporGrades}
           activeClass={effectiveClass}
           onClassChange={onClassChange}

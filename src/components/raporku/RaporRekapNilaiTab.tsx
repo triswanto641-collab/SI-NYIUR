@@ -19,6 +19,7 @@ import {
   SENI_BRANCH_OPTIONS,
   type ClassName,
   type HomeroomTeacher,
+  type NilaiKuConfig,
   type RaporGradeRecord,
   type RaporTpConfig,
   type SchoolSettings,
@@ -29,6 +30,7 @@ import {
   downloadRekapNilaiTemplateExcel,
   parseRekapNilaiExcelBuffer,
 } from '../../utils/excelRaporParser';
+import { buildKkmMapFromNilaiKu } from '../../utils/nilaiKuSync';
 import {
   exportRekapNilaiPdfA4Landscape,
   getShortSubjectHeader,
@@ -45,6 +47,7 @@ interface RaporRekapNilaiTabProps {
   availableClasses: ClassName[];
   teachersByClass: Partial<Record<ClassName, HomeroomTeacher>>;
   tpConfigs: RaporTpConfig[];
+  nilaiKuConfigs?: NilaiKuConfig[];
   raporGrades: RaporGradeRecord[];
   activeClass: ClassName;
   onClassChange: (cls: ClassName) => void;
@@ -60,6 +63,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
   availableClasses,
   teachersByClass,
   tpConfigs,
+  nilaiKuConfigs = [],
   raporGrades,
   activeClass,
   onClassChange,
@@ -169,29 +173,20 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
     return resolved;
   }, [activeFase, activeTingkat, academicYear, semester, effectiveClass, tpConfigs, raporGrades]);
 
-  const kkmBySubject = useMemo(() => {
-    const map: Record<string, number> = {};
-    tpConfigs.forEach((cfg) => {
-      if (
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        !cfg.tingkat &&
-        cfg.fase === activeFase
-      ) {
-        map[cfg.subjectName] = cfg.kkm;
-      }
-    });
-    tpConfigs.forEach((cfg) => {
-      if (
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        cfg.tingkat === activeTingkat
-      ) {
-        map[cfg.subjectName] = cfg.kkm;
-      }
-    });
-    return map;
-  }, [tpConfigs, academicYear, semester, activeTingkat, activeFase]);
+  const kkmBySubject = useMemo(
+    () =>
+      buildKkmMapFromNilaiKu({
+        academicYear,
+        semester,
+        className: effectiveClass,
+        tingkat: activeTingkat,
+        fase: activeFase,
+        subjectOptions,
+        nilaiKuConfigs,
+        tpConfigs,
+      }),
+    [academicYear, semester, effectiveClass, activeTingkat, activeFase, subjectOptions, nilaiKuConfigs, tpConfigs]
+  );
 
   const gradeRecordByStudentAndSubject = useMemo(() => {
     const map: Record<string, Record<string, RaporGradeRecord>> = {};
@@ -385,7 +380,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
                   c.subjectName === subj
               );
             if (cfg && cfg.tpItems.length > 0) {
-              const kkm = cfg.kkm ?? 75;
+              const kkm = kkmBySubject[subj] ?? cfg.kkm ?? 75;
               const isAboveKkm = importedScore >= kkm;
               if (optIds.length === 0 && impIds.length === 0) {
                 optIds = isAboveKkm ? cfg.tpItems.slice(0, 2).map((t) => t.id) : [];

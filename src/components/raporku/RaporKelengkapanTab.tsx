@@ -28,6 +28,7 @@ import {
   type AttendanceRecord,
   type ClassName,
   type HolidayItem,
+  type NilaiKuConfig,
   type RaporEkskulItem,
   type RaporGradeRecord,
   type RaporKelengkapanSubTab,
@@ -38,6 +39,7 @@ import {
   type Student,
 } from '../../types';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
+import { resolveDefaultKktpFromNilaiKu } from '../../utils/nilaiKuSync';
 import {
   downloadRaporFisikTemplateExcel,
   downloadRaporKelengkapanTemplateExcel,
@@ -67,6 +69,7 @@ interface RaporKelengkapanTabProps {
   supplements: RaporStudentSupplement[];
   raporGrades: RaporGradeRecord[];
   tpConfigs?: RaporTpConfig[];
+  nilaiKuConfigs?: NilaiKuConfig[];
   customHolidays?: HolidayItem[];
   allAttendanceRecords: AttendanceRecord[];
   uid: string;
@@ -122,6 +125,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
   supplements,
   raporGrades,
   tpConfigs = [],
+  nilaiKuConfigs = [],
   customHolidays = [],
   allAttendanceRecords,
   uid,
@@ -245,29 +249,19 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     [activeClass, activeFase]
   );
 
-  const defaultKktp = useMemo(() => {
-    const exactConfigs = tpConfigs.filter(
-      (cfg) =>
-        cfg.academicYear === academicYear &&
-        cfg.semester === semester &&
-        cfg.tingkat === activeTingkat &&
-        Number.isFinite(cfg.kkm)
-    );
-    const classConfigs =
-      exactConfigs.length > 0
-        ? exactConfigs
-        : tpConfigs.filter(
-            (cfg) =>
-              cfg.academicYear === academicYear &&
-              cfg.semester === semester &&
-              !cfg.tingkat &&
-              cfg.fase === activeFase &&
-              Number.isFinite(cfg.kkm)
-          );
-    if (classConfigs.length === 0) return 75;
-    const sum = classConfigs.reduce((acc, cfg) => acc + Number(cfg.kkm || 75), 0);
-    return Math.round(sum / classConfigs.length);
-  }, [tpConfigs, academicYear, semester, activeTingkat, activeFase]);
+  const defaultKktp = useMemo(
+    () =>
+      resolveDefaultKktpFromNilaiKu({
+        academicYear,
+        semester,
+        className: activeClass,
+        tingkat: activeTingkat,
+        fase: activeFase,
+        nilaiKuConfigs,
+        tpConfigs,
+      }),
+    [academicYear, semester, activeClass, activeTingkat, activeFase, nilaiKuConfigs, tpConfigs]
+  );
 
   const totalHariEfektifSemester = useMemo(() => {
     const yearsMatch = academicYear.match(/(\d{4})\D+(\d{4})/);

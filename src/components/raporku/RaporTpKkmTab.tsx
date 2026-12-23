@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { BookOpenCheck, Lock, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import {
   deleteRaporTpConfigInFirestore,
   deleteRaporTpConfigsBatchInFirestore,
@@ -10,18 +10,23 @@ import {
   getFaseFromTingkat,
   RAPOR_TINGKAT_LIST,
   SENI_BRANCH_OPTIONS,
+  type ClassName,
+  type NilaiKuConfig,
   type RaporTpConfig,
   type RaporTpItem,
   type SeniBranch,
 } from '../../types';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
+import { resolveKkmFromNilaiKu } from '../../utils/nilaiKuSync';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 
 interface RaporTpKkmTabProps {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
+  activeClass?: ClassName;
   tpConfigs: RaporTpConfig[];
+  nilaiKuConfigs?: NilaiKuConfig[];
   initialTingkat: string;
   uid: string;
 }
@@ -48,7 +53,9 @@ function makeEmptyTpRows(
 export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
   academicYear,
   semester,
+  activeClass,
   tpConfigs,
+  nilaiKuConfigs = [],
   initialTingkat,
   uid,
 }) => {
@@ -65,7 +72,6 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
   const faseSubjects = useMemo(() => getBaseSubjectsForFase(derivedFase), [derivedFase]);
   const [selectedBaseSubject, setSelectedBaseSubject] = useState<string>(faseSubjects[0]);
   const [selectedSeniBranch, setSelectedSeniBranch] = useState<SeniBranch>('Seni Musik');
-  const [kkmInput, setKkmInput] = useState<string>('75');
   const [tpRows, setTpRows] = useState<RaporTpItem[]>(() =>
     makeEmptyTpRows(normalizedInitialTingkat, semester, 5)
   );
@@ -113,10 +119,24 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
     );
   }, [tpConfigs, academicYear, semester]);
 
+  // Resolve KKM live from NilaiKu (single source of truth), falling back to saved TP config or 75
+  const { kkm: syncedKkm, source: kkmSource } = useMemo(
+    () =>
+      resolveKkmFromNilaiKu({
+        academicYear,
+        semester,
+        className: activeClass,
+        tingkat: selectedTingkat,
+        subjectName: resolvedSubjectName,
+        nilaiKuConfigs,
+        tpConfig: existingConfig,
+      }),
+    [academicYear, semester, activeClass, selectedTingkat, resolvedSubjectName, nilaiKuConfigs, existingConfig]
+  );
+
   // Sync draft form whenever active (academicYear, semester, selectedTingkat, subject) or saved config changes
   useEffect(() => {
     if (existingConfig) {
-      setKkmInput(String(existingConfig.kkm));
       if (existingConfig.tpItems.length > 0) {
         setTpRows(
           existingConfig.tpItems.map((item, idx) => ({
@@ -131,7 +151,6 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
         setTpRows(makeEmptyTpRows(selectedTingkat, semester, 5));
       }
     } else {
-      setKkmInput('75');
       setTpRows(makeEmptyTpRows(selectedTingkat, semester, 5));
     }
     setIsAtpEditMode(false);
@@ -185,12 +204,6 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
   };
 
   const handleSave = async () => {
-    const parsedKkm = Number(kkmInput);
-    if (!Number.isFinite(parsedKkm) || parsedKkm < 0 || parsedKkm > 100) {
-      showToast('Nilai KKM harus berupa angka antara 0 sampai 100.', 'error');
-      return;
-    }
-
     const filledRows = tpRows.filter((row) => row.description.trim().length > 0);
     if (filledRows.length === 0) {
       showToast(
@@ -211,7 +224,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
 
     if (
       existingConfig &&
-      existingConfig.kkm === Math.round(parsedKkm) &&
+      existingConfig.kkm === Math.round(syncedKkm) &&
       (existingConfig.tingkat || '') === selectedTingkat &&
       (existingConfig.baseSubject || '') === selectedBaseSubject &&
       (existingConfig.seniBranch || '') === nextSeniBranch &&
@@ -225,7 +238,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
       )
     ) {
       setIsAtpEditMode(false);
-      showToast('Data TP & KKM sudah tersimpan (tidak ada perubahan).', 'info');
+      showToast('Data TP sudah tersimpan (tidak ada perubahan).', 'info');
       return;
     }
 
@@ -239,20 +252,20 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
         baseSubject: selectedBaseSubject,
         seniBranch: nextSeniBranch,
         subjectName: resolvedSubjectName,
-        kkm: parsedKkm,
+        kkm: syncedKkm,
         tpItems: nextTpItems,
         existingConfig,
         uid,
       });
       setIsAtpEditMode(false);
       showToast(
-        `TP & KKM (${parsedKkm}) untuk ${selectedTingkat} - ${resolvedSubjectName} (${derivedFase}) berhasil disimpan.`,
+        `TP untuk ${selectedTingkat} - ${resolvedSubjectName} (${derivedFase}) berhasil disimpan (KKM sinkron dari NilaiKu: ${syncedKkm}).`,
         'success'
       );
     } catch (err) {
       console.error('Save RaporKu TP & KKM error:', err);
       showToast(
-        formatAppErrorMessage(err, 'Gagal menyimpan data TP & KKM. Silakan coba lagi.'),
+        formatAppErrorMessage(err, 'Gagal menyimpan data TP. Silakan coba lagi.'),
         'error'
       );
     } finally {
@@ -264,14 +277,14 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
     if (!existingConfig) return;
     setConfirmState({
       open: true,
-      title: 'Hapus TP & KKM Mapel Ini',
+      title: 'Hapus TP Mapel Ini',
       message: (
         <span>
-          Hapus semua Tujuan Pembelajaran dan KKM tersimpan untuk{' '}
+          Hapus semua Tujuan Pembelajaran tersimpan untuk{' '}
           <strong>
             {selectedTingkat} — {resolvedSubjectName}
           </strong>
-          ? Nilai siswa yang sudah diinput tidak ikut terhapus.
+          ? Nilai siswa dan KKM di NilaiKu tidak ikut terhapus.
         </span>
       ),
       buttons: [
@@ -288,9 +301,8 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
             try {
               await deleteRaporTpConfigInFirestore(existingConfig.id);
               setTpRows(makeEmptyTpRows(selectedTingkat, semester, 5));
-              setKkmInput('75');
               showToast(
-                `TP & KKM ${selectedTingkat} — ${resolvedSubjectName} berhasil dihapus.`,
+                `TP ${selectedTingkat} — ${resolvedSubjectName} berhasil dihapus.`,
                 'success'
               );
             } catch (err) {
@@ -503,20 +515,35 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
           <div>
             <label
               htmlFor="rapor-tp-kkm"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
+              className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-700"
             >
-              KKM (Kriteria Ketuntasan Minimal)
+              <span>KKM (Terkunci)</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                <Lock className="h-3 w-3" />
+                NilaiKu
+              </span>
             </label>
-            <input
-              id="rapor-tp-kkm"
-              type="number"
-              min={0}
-              max={100}
-              value={kkmInput}
-              onChange={(e) => setKkmInput(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm font-semibold tabular-nums text-navy-900 focus:border-navy-900 focus:outline-none"
-              placeholder="Contoh: 75"
-            />
+            <div className="relative">
+              <input
+                id="rapor-tp-kkm"
+                type="number"
+                readOnly
+                disabled
+                value={syncedKkm}
+                aria-readonly="true"
+                title="KKM terkunci dan otomatis mengikuti KKM di menu NilaiKu"
+                className="h-10 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-50 px-3 pr-9 font-mono text-sm font-semibold tabular-nums text-navy-900"
+              />
+              <Lock
+                className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+            </div>
+            <p className="mt-1 text-[11px] font-medium text-slate-500">
+              {kkmSource === 'nilaiku'
+                ? 'Terkunci · Sinkron otomatis dari NilaiKu'
+                : 'Terkunci · Ubah KKM melalui menu NilaiKu'}
+            </p>
           </div>
         </div>
 
@@ -526,7 +553,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
             <strong className="text-navy-900">{selectedSeniBranch}</strong>
             {' · '}
             {existingConfig
-              ? `Tersimpan ${existingConfig.tpItems.length} TP dengan KKM ${existingConfig.kkm}.`
+              ? `Tersimpan ${existingConfig.tpItems.length} TP dengan KKM ${syncedKkm}.`
               : 'Belum tersimpan pada kelas & semester ini (tersedia 5 baris kosong siap diisi).'}
           </p>
         )}
@@ -554,7 +581,7 @@ export const RaporTpKkmTab: React.FC<RaporTpKkmTabProps> = ({
                 type="button"
                 onClick={handleDeleteCurrentConfig}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                title="Hapus daftar TP & KKM untuk kelas dan mapel ini"
+                title="Hapus daftar TP untuk kelas dan mapel ini"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Hapus TP Mapel</span>

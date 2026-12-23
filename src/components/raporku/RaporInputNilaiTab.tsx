@@ -28,7 +28,10 @@ import {
   type Student,
 } from '../../types';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
-import { type NilaiKuMatchedStudentRow } from '../../utils/nilaiKuSync';
+import {
+  resolveKkmFromNilaiKu,
+  type NilaiKuMatchedStudentRow,
+} from '../../utils/nilaiKuSync';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
 import { TarikNilaiKuModal } from './TarikNilaiKuModal';
@@ -129,7 +132,19 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     () => getTingkatFromClassName(activeClass, activeFase),
     [activeClass, activeFase]
   );
-  const kkm = tpConfig?.kkm ?? 75;
+  const { kkm } = useMemo(
+    () =>
+      resolveKkmFromNilaiKu({
+        academicYear,
+        semester,
+        className: activeClass,
+        tingkat: activeTingkat,
+        subjectName: selectedSubject,
+        nilaiKuConfigs,
+        tpConfig,
+      }),
+    [academicYear, semester, activeClass, activeTingkat, selectedSubject, nilaiKuConfigs, tpConfig]
+  );
   const tpItems = useMemo(() => tpConfig?.tpItems || [], [tpConfig]);
 
   const savedByStudentId = useMemo(() => {
@@ -674,7 +689,11 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
               Informasi KKM &amp; Tujuan Pembelajaran
             </span>
             <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs">
-              <span className="font-semibold text-navy-900 tabular-nums">
+              <span
+                className="inline-flex items-center gap-1 font-semibold text-navy-900 tabular-nums"
+                title="KKM terkunci dan otomatis mengikuti NilaiKu"
+              >
+                <Lock className="h-3 w-3 text-slate-400" />
                 KKM: {kkm}
               </span>
               <span className="text-slate-500">·</span>

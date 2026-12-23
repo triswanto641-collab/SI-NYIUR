@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
+  AlertTriangle,
   BookOpen,
   Calculator,
   ChevronDown,
@@ -130,6 +131,61 @@ function buildDraftFromGradeRecord(rec: NilaiKuGradeRecord): StudentRowDraft {
     summativeUnits,
     sas: rec.sasScore !== null && Number.isFinite(rec.sasScore) ? String(rec.sasScore) : '',
   };
+}
+
+function normNilaiKuScore(v: number | null | undefined): number | null {
+  return v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 100) / 100;
+}
+
+function areFormativeUnitsEqual(
+  a: NilaiKuFormativeUnit[] = [],
+  b: NilaiKuFormativeUnit[] = []
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (u, idx) =>
+        u.id === b[idx].id &&
+        u.title === b[idx].title &&
+        (u.tps || []).length === (b[idx].tps || []).length &&
+        (u.tps || []).every(
+          (tp, tIdx) =>
+            tp.id === b[idx].tps[tIdx].id &&
+            tp.code === b[idx].tps[tIdx].code &&
+            tp.label === b[idx].tps[tIdx].label
+        )
+    )
+  );
+}
+
+function areSummativeUnitsEqual(
+  a: NilaiKuSummativeUnit[] = [],
+  b: NilaiKuSummativeUnit[] = []
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every((u, idx) => u.id === b[idx].id && u.title === b[idx].title)
+  );
+}
+
+function areFormativeScoresEqual(
+  a: NilaiKuFormativeScoreItem[] = [],
+  b: NilaiKuFormativeScoreItem[] = []
+): boolean {
+  if (a.length !== b.length) return false;
+  const mapA = new Map<string, number>();
+  a.forEach((item) => mapA.set(`${item.unitId}::${item.tpId}`, item.score));
+  return b.every((item) => mapA.get(`${item.unitId}::${item.tpId}`) === item.score);
+}
+
+function areSummativeScoresEqual(
+  a: NilaiKuSummativeScoreItem[] = [],
+  b: NilaiKuSummativeScoreItem[] = []
+): boolean {
+  if (a.length !== b.length) return false;
+  const mapA = new Map<string, number>();
+  a.forEach((item) => mapA.set(item.unitId, item.score));
+  return b.every((item) => mapA.get(item.unitId) === item.score);
 }
 
 export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
@@ -556,6 +612,82 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     return classStudents.some((stu) => rowSummariesByStudentId[stu.id]?.hasAnyDraftText);
   }, [savedGradeIdsForSubject, classStudents, rowSummariesByStudentId]);
 
+  const activeContextKey = `${academicYear}|${semester}|${effectiveClass}|${activeSubject}`;
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (hydratedContextRef.current !== activeContextKey) return false;
+
+    const kkmVal =
+      !parsedKkm.empty && parsedKkm.valid && parsedKkm.value !== null
+        ? normNilaiKuScore(parsedKkm.value)
+        : null;
+
+    if (activeNilaiKuConfig) {
+      const savedKkm = normNilaiKuScore(
+        typeof activeNilaiKuConfig.kkm === 'number' ? activeNilaiKuConfig.kkm : 75
+      );
+      if (kkmVal !== savedKkm) return true;
+      if (!areFormativeUnitsEqual(activeNilaiKuConfig.formativeUnits || [], formativeUnits)) {
+        return true;
+      }
+      if (!areSummativeUnitsEqual(activeNilaiKuConfig.summativeUnits || [], summativeUnits)) {
+        return true;
+      }
+    } else {
+      const defaults = createDefaultNilaiKuColumns();
+      if (kkmVal !== normNilaiKuScore(fallbackKkm)) return true;
+      if (!areFormativeUnitsEqual(defaults.formativeUnits, formativeUnits)) return true;
+      if (!areSummativeUnitsEqual(defaults.summativeUnits, summativeUnits)) return true;
+    }
+
+    for (const stu of classStudents) {
+      const s = rowSummariesByStudentId[stu.id];
+      if (!s) continue;
+      if (s.hasInvalidCell) return true;
+
+      const expectedDocId = buildNilaiKuGradeDocId(
+        academicYear,
+        semester,
+        effectiveClass,
+        activeSubject,
+        stu.id
+      );
+      const existingRecord = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
+
+      if (s.filledCount === 0) {
+        if (existingRecord) return true;
+        continue;
+      }
+
+      if (!existingRecord) return true;
+
+      if (
+        normNilaiKuScore(existingRecord.sasScore) !== normNilaiKuScore(s.sasScore) ||
+        !areFormativeScoresEqual(existingRecord.formativeScores || [], s.formativeScores) ||
+        !areSummativeScoresEqual(existingRecord.summativeUnitScores || [], s.summativeUnitScores)
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }, [
+    activeContextKey,
+    activeNilaiKuConfig,
+    fallbackKkm,
+    parsedKkm,
+    formativeUnits,
+    summativeUnits,
+    classStudents,
+    rowSummariesByStudentId,
+    academicYear,
+    semester,
+    effectiveClass,
+    activeSubject,
+    savedByStudentId,
+    savedByDocId,
+  ]);
+
   // Score input handlers
   const handleFormativeScoreChange = (
     studentId: string,
@@ -920,30 +1052,6 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       }
     }
 
-    const sameFormativeUnits = (
-      a: NilaiKuFormativeUnit[] = [],
-      b: NilaiKuFormativeUnit[] = []
-    ) =>
-      a.length === b.length &&
-      a.every(
-        (u, idx) =>
-          u.id === b[idx].id &&
-          u.title === b[idx].title &&
-          (u.tps || []).length === (b[idx].tps || []).length &&
-          (u.tps || []).every(
-            (tp, tIdx) =>
-              tp.id === b[idx].tps[tIdx].id &&
-              tp.code === b[idx].tps[tIdx].code &&
-              tp.label === b[idx].tps[tIdx].label
-          )
-      );
-    const sameSummativeUnits = (
-      a: NilaiKuSummativeUnit[] = [],
-      b: NilaiKuSummativeUnit[] = []
-    ) =>
-      a.length === b.length &&
-      a.every((u, idx) => u.id === b[idx].id && u.title === b[idx].title);
-
     const safeKkmVal = Math.max(0, Math.min(100, Math.round(parsedKkm.value * 100) / 100));
     const safeFwVal = Math.max(
       0,
@@ -960,28 +1068,8 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       (activeNilaiKuConfig.formativeWeight ?? 40) !== safeFwVal ||
       (activeNilaiKuConfig.summativeWeight ?? 60) !== safeSwVal ||
       (typeof activeNilaiKuConfig.kkm === 'number' ? activeNilaiKuConfig.kkm : 75) !== safeKkmVal ||
-      !sameFormativeUnits(activeNilaiKuConfig.formativeUnits || [], formativeUnits) ||
-      !sameSummativeUnits(activeNilaiKuConfig.summativeUnits || [], summativeUnits);
-
-    const sameFormativeScores = (
-      a: NilaiKuFormativeScoreItem[] = [],
-      b: NilaiKuFormativeScoreItem[] = []
-    ) =>
-      a.length === b.length &&
-      a.every(
-        (item, idx) =>
-          item.unitId === b[idx].unitId &&
-          item.tpId === b[idx].tpId &&
-          item.score === b[idx].score
-      );
-    const sameSummativeScores = (
-      a: NilaiKuSummativeScoreItem[] = [],
-      b: NilaiKuSummativeScoreItem[] = []
-    ) =>
-      a.length === b.length &&
-      a.every((item, idx) => item.unitId === b[idx].unitId && item.score === b[idx].score);
-    const normScore = (v: number | null | undefined) =>
-      v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 100) / 100;
+      !areFormativeUnitsEqual(activeNilaiKuConfig.formativeUnits || [], formativeUnits) ||
+      !areSummativeUnitsEqual(activeNilaiKuConfig.summativeUnits || [], summativeUnits);
 
     const entriesToSave: NilaiKuGradeBatchInput[] = [];
     const docIdsToDeleteIfEmptied: string[] = [];
@@ -1014,11 +1102,11 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
           existingRecord.studentName === cleanStudentName &&
           existingRecord.nis === cleanNis &&
           existingRecord.nisn === cleanNisn &&
-          normScore(existingRecord.stsScore) === null &&
-          normScore(existingRecord.sasScore) === normScore(s.sasScore) &&
-          normScore(existingRecord.finalScore) === normScore(s.finalScore) &&
-          sameFormativeScores(existingRecord.formativeScores || [], s.formativeScores) &&
-          sameSummativeScores(existingRecord.summativeUnitScores || [], s.summativeUnitScores);
+          normNilaiKuScore(existingRecord.stsScore) === null &&
+          normNilaiKuScore(existingRecord.sasScore) === normNilaiKuScore(s.sasScore) &&
+          normNilaiKuScore(existingRecord.finalScore) === normNilaiKuScore(s.finalScore) &&
+          areFormativeScoresEqual(existingRecord.formativeScores || [], s.formativeScores) &&
+          areSummativeScoresEqual(existingRecord.summativeUnitScores || [], s.summativeUnitScores);
 
         if (isUnchanged) return;
       }
@@ -1363,6 +1451,17 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
                   </button>
                 ))}
               </div>
+              {hasUnsavedChanges && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  title="Ada perubahan nilai, kolom, atau KKM yang belum disimpan. Klik Simpan Data agar tidak hilang."
+                  className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300/90 bg-amber-400/25 px-3 text-xs font-semibold text-amber-50 shadow-xs"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span>Belum disimpan</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
