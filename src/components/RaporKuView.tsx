@@ -27,6 +27,8 @@ import {
   type KokurikulerActivity,
   type KokurikulerClassConfig,
   type KokurikulerStudentRecord,
+  type NilaiKuConfig,
+  type NilaiKuGradeRecord,
   type RaporGradeRecord,
   type RaporStudentSupplement,
   type RaporSubTab,
@@ -62,6 +64,8 @@ interface RaporKuViewProps {
   kokurikulerActivities: KokurikulerActivity[];
   kokurikulerClassConfigs: KokurikulerClassConfig[];
   kokurikulerRecords: KokurikulerStudentRecord[];
+  nilaiKuConfigs?: NilaiKuConfig[];
+  nilaiKuGrades?: NilaiKuGradeRecord[];
   activeClass: ClassName;
   onClassChange: (cls: ClassName) => void;
   teacherRestrictedClass: ClassName | '';
@@ -132,6 +136,8 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
   kokurikulerActivities,
   kokurikulerClassConfigs,
   kokurikulerRecords,
+  nilaiKuConfigs = [],
+  nilaiKuGrades = [],
   activeClass,
   onClassChange,
   teacherRestrictedClass,
@@ -556,7 +562,6 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       {/* Sub-Menu 2: Input Nilai */}
       {subTab === 'input-nilai' && (
         <RaporInputNilaiTab
-          settings={settings}
           academicYear={academicYear}
           semester={semester}
           activeClass={effectiveClass}
@@ -569,7 +574,10 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
           onSubjectChange={setSelectedSubject}
           students={classStudents}
           tpConfig={activeTpConfig}
+          allTpConfigs={tpConfigs}
           savedGrades={raporGrades}
+          nilaiKuConfigs={nilaiKuConfigs}
+          nilaiKuGrades={nilaiKuGrades}
           onGoToTpKkm={() => setSubTab('tp-kkm')}
           uid={uid}
         />

@@ -5274,6 +5274,8 @@ export default function App() {
                 kokurikulerActivities={kokurikulerActivities}
                 kokurikulerRecords={kokurikulerRecords}
                 kokurikulerClassConfigs={kokurikulerClassConfigs}
+                nilaiKuConfigs={nilaiKuConfigs}
+                nilaiKuGrades={nilaiKuGrades}
                 activeClass={activeClass}
                 onClassChange={setActiveClass}
                 teacherRestrictedClass={teacherRestrictedClass}

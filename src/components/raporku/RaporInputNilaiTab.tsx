@@ -3,12 +3,11 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
-  Download,
+  DatabaseZap,
   Loader2,
   Lock,
   Save,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -21,22 +20,20 @@ import {
   composeRaporCompetenceDescription,
   getTingkatFromClassName,
   type ClassName,
+  type NilaiKuConfig,
+  type NilaiKuGradeRecord,
   type RaporFase,
   type RaporGradeRecord,
   type RaporTpConfig,
-  type SchoolSettings,
   type Student,
 } from '../../types';
-import {
-  downloadRaporGradesTemplateExcel,
-  parseRaporGradesExcelBuffer,
-} from '../../utils/excelRaporParser';
 import { formatAppErrorMessage } from '../../utils/errorFormatter';
+import { type NilaiKuMatchedStudentRow } from '../../utils/nilaiKuSync';
 import { ConfirmModal, type ConfirmModalButton } from '../ConfirmModal';
 import { useToast } from '../Toast';
+import { TarikNilaiKuModal } from './TarikNilaiKuModal';
 
 interface RaporInputNilaiTabProps {
-  settings: SchoolSettings;
   academicYear: string;
   semester: 'Ganjil' | 'Genap';
   activeClass: ClassName;
@@ -49,7 +46,10 @@ interface RaporInputNilaiTabProps {
   onSubjectChange: (subject: string) => void;
   students: Student[];
   tpConfig?: RaporTpConfig;
+  allTpConfigs?: RaporTpConfig[];
   savedGrades: RaporGradeRecord[];
+  nilaiKuConfigs?: NilaiKuConfig[];
+  nilaiKuGrades?: NilaiKuGradeRecord[];
   onGoToTpKkm: () => void;
   uid: string;
 }
@@ -87,97 +87,7 @@ function parseDraftScore(raw: string): number | null {
   return Math.round(num * 100) / 100;
 }
 
-function isUsefulStudentCode(raw: string | undefined | null): boolean {
-  const clean = String(raw ?? '').trim().toLowerCase();
-  if (!clean) return false;
-  if (clean === '-' || clean === '--' || clean === 'n/a' || clean === 'na' || clean === 'null') {
-    return false;
-  }
-  if (/^0+$/.test(clean)) return false;
-  return true;
-}
-
-function normalizeStudentNameKey(raw: string | undefined | null): string {
-  return String(raw ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-}
-
-function buildStudentLookup(students: Student[]) {
-  const nisnCounts = new Map<string, number>();
-  const nisnNoZeroCounts = new Map<string, number>();
-  const nisCounts = new Map<string, number>();
-  const nisNoZeroCounts = new Map<string, number>();
-  const nameCounts = new Map<string, number>();
-
-  students.forEach((stu) => {
-    if (isUsefulStudentCode(stu.nisn)) {
-      const clean = stu.nisn.trim();
-      const noZero = clean.replace(/^0+/, '');
-      nisnCounts.set(clean, (nisnCounts.get(clean) || 0) + 1);
-      if (noZero) nisnNoZeroCounts.set(noZero, (nisnNoZeroCounts.get(noZero) || 0) + 1);
-    }
-    if (isUsefulStudentCode(stu.nis)) {
-      const clean = stu.nis.trim();
-      const noZero = clean.replace(/^0+/, '');
-      nisCounts.set(clean, (nisCounts.get(clean) || 0) + 1);
-      if (noZero) nisNoZeroCounts.set(noZero, (nisNoZeroCounts.get(noZero) || 0) + 1);
-    }
-    const nameKey = normalizeStudentNameKey(stu.name);
-    if (nameKey) {
-      nameCounts.set(nameKey, (nameCounts.get(nameKey) || 0) + 1);
-    }
-  });
-
-  const byNisn = new Map<string, Student>();
-  const byNisnNoZero = new Map<string, Student>();
-  const byNis = new Map<string, Student>();
-  const byNisNoZero = new Map<string, Student>();
-  const byName = new Map<string, Student>();
-
-  students.forEach((stu) => {
-    if (isUsefulStudentCode(stu.nisn)) {
-      const clean = stu.nisn.trim();
-      const noZero = clean.replace(/^0+/, '');
-      if (nisnCounts.get(clean) === 1) byNisn.set(clean, stu);
-      if (noZero && nisnNoZeroCounts.get(noZero) === 1) byNisnNoZero.set(noZero, stu);
-    }
-    if (isUsefulStudentCode(stu.nis)) {
-      const clean = stu.nis.trim();
-      const noZero = clean.replace(/^0+/, '');
-      if (nisCounts.get(clean) === 1) byNis.set(clean, stu);
-      if (noZero && nisNoZeroCounts.get(noZero) === 1) byNisNoZero.set(noZero, stu);
-    }
-    const nameKey = normalizeStudentNameKey(stu.name);
-    if (nameKey && nameCounts.get(nameKey) === 1) {
-      byName.set(nameKey, stu);
-    }
-  });
-
-  return (row: { name: string; nis: string; nisn: string }): Student | undefined => {
-    const cleanNisn = isUsefulStudentCode(row.nisn) ? row.nisn.trim() : '';
-    const cleanNis = isUsefulStudentCode(row.nis) ? row.nis.trim() : '';
-    const cleanName = normalizeStudentNameKey(row.name);
-
-    const byNameMatch = cleanName ? byName.get(cleanName) : undefined;
-    const byNisnMatch = cleanNisn
-      ? byNisn.get(cleanNisn) || byNisnNoZero.get(cleanNisn.replace(/^0+/, ''))
-      : undefined;
-    const byNisMatch = cleanNis
-      ? byNis.get(cleanNis) || byNisNoZero.get(cleanNis.replace(/^0+/, ''))
-      : undefined;
-
-    // If unique name matches AND code matches someone else due to stale Excel NISN/NIS, prefer name match
-    if (byNameMatch && byNisnMatch && byNameMatch.id !== byNisnMatch.id) {
-      return byNameMatch;
-    }
-    return byNisnMatch || byNisMatch || byNameMatch;
-  };
-}
-
 export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
-  settings,
   academicYear,
   semester,
   activeClass,
@@ -190,17 +100,20 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
   onSubjectChange,
   students,
   tpConfig,
+  allTpConfigs = [],
   savedGrades,
+  nilaiKuConfigs = [],
+  nilaiKuGrades = [],
   onGoToTpKkm,
   uid,
 }) => {
   const { showToast } = useToast();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [drafts, setDrafts] = useState<Record<string, GradeRowDraft>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null);
+  const [showTarikNilaiKuModal, setShowTarikNilaiKuModal] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportDiagnosticSummary | null>(null);
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -357,113 +270,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         description: val,
       },
     }));
-  };
-
-  const handleDownloadTemplate = () => {
-    if (students.length === 0) {
-      showToast('Belum ada siswa pada kelas ini untuk dibuatkan format Excel.', 'info');
-      return;
-    }
-    const filename = downloadRaporGradesTemplateExcel({
-      schoolName: settings.schoolName,
-      className: activeClass,
-      subjectName: selectedSubject,
-      academicYear,
-      semester,
-      kkm,
-      students,
-      draftsByStudent: drafts,
-    });
-    showToast(`Format Excel diunduh: ${filename}`, 'success');
-  };
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    try {
-      const buffer = await file.arrayBuffer();
-      const { rows } = parseRaporGradesExcelBuffer(buffer, file.name);
-
-      const matchStudent = buildStudentLookup(students);
-      const updatesByStudentId: Record<string, Partial<GradeRowDraft>> = {};
-      const invalidScoreEntries: ImportDiagnosticSummary['invalidScoreEntries'] = [];
-      const unmatchedEntries: ImportDiagnosticSummary['unmatchedEntries'] = [];
-      let matchedCount = 0;
-      let scoreImportedCount = 0;
-
-      rows.forEach((row) => {
-        const matched = matchStudent(row);
-        if (!matched) {
-          unmatchedEntries.push({ rowNumber: row.rowNumber, name: row.name });
-          return;
-        }
-        matchedCount++;
-
-        if (row.scoreInvalid) {
-          invalidScoreEntries.push({
-            rowNumber: row.rowNumber,
-            name: matched.name,
-            rawValue: row.rawScoreText,
-          });
-        } else if (row.score !== null) {
-          scoreImportedCount++;
-        }
-
-        const patch: Partial<GradeRowDraft> = {};
-        if (!row.scoreInvalid && row.score !== null) {
-          patch.score = String(row.score);
-        }
-        if (row.description) {
-          patch.description = row.description;
-        }
-        updatesByStudentId[matched.id] = patch;
-        dirtyStudentIdsRef.current.add(matched.id);
-      });
-
-      if (matchedCount > 0) {
-        setDrafts((prev) => {
-          const next = { ...prev };
-          Object.entries(updatesByStudentId).forEach(([studentId, patch]) => {
-            const cur = next[studentId] || makeEmptyDraft();
-            next[studentId] = {
-              ...cur,
-              score: patch.score !== undefined ? patch.score : cur.score,
-              description: patch.description !== undefined ? patch.description : cur.description,
-            };
-          });
-          return next;
-        });
-      }
-
-      setImportSummary({
-        fileName: file.name,
-        matchedCount,
-        scoreImportedCount,
-        invalidScoreEntries,
-        unmatchedEntries,
-      });
-
-      if (matchedCount === 0) {
-        showToast(
-          'Tidak ada nama/NISN siswa pada file Excel yang cocok dengan daftar siswa kelas ini.',
-          'error'
-        );
-      } else if (invalidScoreEntries.length > 0 || unmatchedEntries.length > 0) {
-        showToast(
-          `Impor selesai: ${matchedCount} siswa cocok (${scoreImportedCount} nilai terbaca), namun ada ${invalidScoreEntries.length} nilai tidak valid & ${unmatchedEntries.length} baris tidak cocok. Periksa ringkasan impor.`,
-          'info'
-        );
-      } else {
-        showToast(
-          `Berhasil mengimpor ${scoreImportedCount} nilai siswa. Periksa kembali lalu klik Simpan Data.`,
-          'success'
-        );
-      }
-    } catch (err) {
-      showToast(formatAppErrorMessage(err, 'Gagal membaca file Excel.'), 'error');
-    }
   };
 
   const handleSaveAll = async () => {
@@ -700,12 +506,12 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
       message:
         savedCount > 0 ? (
           <span>
-            Sebanyak <strong>{savedCount} nilai tersimpan</strong> beserta seluruh isian/hasil impor Excel untuk mata pelajaran{' '}
+            Sebanyak <strong>{savedCount} nilai tersimpan</strong> beserta seluruh isian sementara untuk mata pelajaran{' '}
             <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dihapus. Lanjutkan?
           </span>
         ) : (
           <span>
-            Sebanyak <strong>{filledDraftCount} isian/hasil impor nilai sementara</strong> untuk mata pelajaran{' '}
+            Sebanyak <strong>{filledDraftCount} isian nilai sementara</strong> untuk mata pelajaran{' '}
             <strong>{selectedSubject}</strong> di <strong>{activeClass}</strong> akan dibersihkan. Lanjutkan?
           </span>
         ),
@@ -751,6 +557,14 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
     });
   };
 
+  const currentSubjectDraftScores = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    Object.entries(drafts).forEach(([stuId, d]) => {
+      map[stuId] = d.score;
+    });
+    return map;
+  }, [drafts]);
+
   return (
     <div className="space-y-4">
       {/* Header Control Card */}
@@ -768,28 +582,12 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleDownloadTemplate}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              disabled={isSaving || isDeletingAll || students.length === 0}
+              onClick={() => setShowTarikNilaiKuModal(true)}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Download className="h-4 w-4 text-emerald-600" />
-              <span>Download Format Nilai</span>
-            </button>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={handleImportFile}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={isSaving || isDeletingAll}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-            >
-              <Upload className="h-4 w-4 text-sky-600" />
-              <span>Impor Nilai</span>
+              <DatabaseZap className="h-4 w-4 text-emerald-700" />
+              <span>Tarik dari NilaiKu</span>
             </button>
 
             <button
@@ -1176,6 +974,58 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
           </div>
         )}
       </div>
+
+      <TarikNilaiKuModal
+        open={showTarikNilaiKuModal}
+        onClose={() => setShowTarikNilaiKuModal(false)}
+        academicYear={academicYear}
+        semester={semester}
+        activeClass={activeClass}
+        activeFase={activeFase}
+        activeTingkat={activeTingkat}
+        selectedSubject={selectedSubject}
+        subjectOptions={subjectOptions}
+        students={students}
+        nilaiKuConfigs={nilaiKuConfigs}
+        nilaiKuGrades={nilaiKuGrades}
+        raporGrades={savedGrades}
+        tpConfigs={allTpConfigs}
+        uid={uid}
+        currentSubjectDraftScores={currentSubjectDraftScores}
+        onApplyCurrentSubjectDrafts={(rows: NilaiKuMatchedStudentRow[]) => {
+          setDrafts((prev) => {
+            const next = { ...prev };
+            rows.forEach((row) => {
+              const cur = next[row.student.id] || makeEmptyDraft();
+              next[row.student.id] = {
+                ...cur,
+                score: String(row.roundedScore),
+              };
+              dirtyStudentIdsRef.current.add(row.student.id);
+            });
+            return next;
+          });
+          setImportSummary({
+            fileName: `NilaiKu (${selectedSubject})`,
+            matchedCount: rows.length,
+            scoreImportedCount: rows.length,
+            invalidScoreEntries: [],
+            unmatchedEntries: [],
+          });
+          showToast(
+            `${rows.length} nilai akhir dari NilaiKu dimasukkan ke tabel. Silakan periksa & pilih TP lalu klik Simpan Data.`,
+            'success'
+          );
+        }}
+        onSavedDirectly={({ savedStudentIdsForCurrentSubject }) => {
+          savedStudentIdsForCurrentSubject.forEach((stuId) => {
+            dirtyStudentIdsRef.current.delete(stuId);
+          });
+          if (savedStudentIdsForCurrentSubject.length > 0) {
+            setImportSummary(null);
+          }
+        }}
+      />
 
       <ConfirmModal
         open={confirmState.open}
