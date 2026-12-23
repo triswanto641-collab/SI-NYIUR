@@ -28,6 +28,7 @@ import {
   Database,
   ExternalLink,
   FileCheck2,
+  FilePenLine,
   FileSpreadsheet,
   FileText,
   FolderArchive,
@@ -44,7 +45,6 @@ import {
   NotebookPen,
   PanelLeft,
   Settings,
-  Users,
   X,
 } from 'lucide-react';
 import { HomeView } from './components/HomeView';
@@ -65,6 +65,9 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const AdministrasiSuratView = lazyWithRetry(() =>
   import('./components/AdministrasiSuratView').then((m) => ({ default: m.AdministrasiSuratView }))
+);
+const GeneratorSuratView = lazyWithRetry(() =>
+  import('./components/GeneratorSuratView').then((m) => ({ default: m.GeneratorSuratView }))
 );
 const AnnouncementsView = lazyWithRetry(() =>
   import('./components/AnnouncementsView').then((m) => ({ default: m.AnnouncementsView }))
@@ -131,8 +134,8 @@ const SettingsView = lazyWithRetry(() =>
 const StudentCasesView = lazyWithRetry(() =>
   import('./components/StudentCasesView').then((m) => ({ default: m.StudentCasesView }))
 );
-const StudentsView = lazyWithRetry(() =>
-  import('./components/StudentsView').then((m) => ({ default: m.StudentsView }))
+const SemesterRecapView = lazyWithRetry(() =>
+  import('./components/SemesterRecapView').then((m) => ({ default: m.SemesterRecapView }))
 );
 const SupervisiAkademikView = lazyWithRetry(() =>
   import('./components/SupervisiAkademikView').then((m) => ({ default: m.SupervisiAkademikView }))
@@ -1220,7 +1223,10 @@ export default function App() {
               rawRombelLabel === 'Rombongan Belajar' ? 'Pilih Kelas' : rawRombelLabel,
             dailyLabel: d.dailyLabel || DEFAULT_APP_CONFIG.dailyLabel,
             recapLabel: d.recapLabel || DEFAULT_APP_CONFIG.recapLabel,
-            studentsLabel: d.studentsLabel || DEFAULT_APP_CONFIG.studentsLabel,
+            studentsLabel:
+              !d.studentsLabel || d.studentsLabel === 'Data Siswa' || d.studentsLabel === 'Data Siswa Kelas'
+                ? DEFAULT_APP_CONFIG.studentsLabel
+                : d.studentsLabel,
             showVisiMisi: typeof d.showVisiMisi === 'boolean' ? d.showVisiMisi : true,
             showDeveloperBanner:
               typeof d.showDeveloperBanner === 'boolean' ? d.showDeveloperBanner : true,
@@ -3259,6 +3265,7 @@ export default function App() {
       tab === 'sarpras' ||
       tab === 'supervision' ||
       tab === 'letters' ||
+      tab === 'letter-generator' ||
       tab === 'meetings' ||
       tab === 'documentation'
     ) {
@@ -3961,6 +3968,7 @@ export default function App() {
                 activeTab === 'sarpras' ||
                 activeTab === 'supervision' ||
                 activeTab === 'letters' ||
+                activeTab === 'letter-generator' ||
                 activeTab === 'meetings' ||
                 activeTab === 'documentation'
                   ? 'bg-white/10 text-white'
@@ -4084,6 +4092,23 @@ export default function App() {
                 >
                   <Mail className={`h-4 w-4 shrink-0 ${activeTab === 'letters' ? 'text-teal-700' : 'text-teal-300'}`} />
                   <span className="truncate">Administrasi Surat</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('letter-generator');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'letter-generator'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <FilePenLine className={`h-4 w-4 shrink-0 ${activeTab === 'letter-generator' ? 'text-teal-700' : 'text-teal-300'}`} />
+                  <span className="truncate">Generator Surat</span>
                 </button>
 
                 {canAccessMeetings && (
@@ -4591,6 +4616,7 @@ export default function App() {
                 activeTab === 'sarpras' ||
                 activeTab === 'supervision' ||
                 activeTab === 'letters' ||
+                activeTab === 'letter-generator' ||
                 activeTab === 'meetings' ||
                 activeTab === 'documentation' ||
                 activeTab === 'homeroom'
@@ -4659,6 +4685,8 @@ export default function App() {
                   ? 'Supervisi Akademik'
                   : activeTab === 'letters'
                   ? 'Administrasi Surat'
+                  : activeTab === 'letter-generator'
+                  ? 'Generator Surat'
                   : activeTab === 'meetings'
                   ? 'Notulen Rapat'
                   : activeTab === 'documentation'
@@ -4682,6 +4710,8 @@ export default function App() {
                   ? `Instrumen Penilaian & Rekapitulasi Supervisi Guru · ${settings.schoolName}`
                   : activeTab === 'letters'
                   ? `Arsip Surat Masuk, Keluar & Lainnya · ${settings.schoolName}`
+                  : activeTab === 'letter-generator'
+                  ? `Template Surat Dinas Statis & Siap Cetak A4/F4 · ${settings.schoolName}`
                   : activeTab === 'meetings'
                   ? `Catatan Rapat, Pertemuan, Bimtek & Tindak Lanjut · ${settings.schoolName}`
                   : activeTab === 'documentation'
@@ -4727,7 +4757,16 @@ export default function App() {
                 [
                   { id: 'daily', label: appConfig.dailyLabel, Icon: ClipboardCheck },
                   { id: 'recap', label: appConfig.recapLabel, Icon: BarChart3 },
-                  { id: 'students', label: appConfig.studentsLabel, Icon: Users },
+                  {
+                    id: 'students',
+                    label:
+                      !appConfig.studentsLabel ||
+                      appConfig.studentsLabel === 'Data Siswa' ||
+                      appConfig.studentsLabel === 'Data Siswa Kelas'
+                        ? 'Rekap Semester'
+                        : appConfig.studentsLabel,
+                    Icon: CalendarDays,
+                  },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const isActive = activeTab === id;
@@ -4931,7 +4970,15 @@ export default function App() {
                 settings={settings}
                 teacher={activeTeacher}
                 uid={uid}
-                onGoToStudents={() => setActiveTab('students')}
+                onGoToStudents={() => {
+                  if (isAdmin) {
+                    setDataMasterOpen(true);
+                    setActiveTab('master-students');
+                    setActiveCustomMenuId(null);
+                  } else {
+                    setActiveTab('recap');
+                  }
+                }}
                 onGoToModel8355={() => {
                   setActiveTab('model8355');
                   setActiveCustomMenuId(null);
@@ -4958,22 +5005,16 @@ export default function App() {
             )}
 
             {activeTab === 'students' && (
-              <StudentsView
+              <SemesterRecapView
                 activeClass={activeClass}
+                onClassChange={setActiveClass}
+                allowedClasses={absensiClasses}
                 students={activeClassStudents}
                 model8355ByStudent={model8355ByStudent}
+                allAttendanceRecords={allAttendanceRecords}
+                customHolidays={customHolidays}
                 settings={settings}
                 teacher={activeTeacher}
-                uid={uid}
-                onGoToMasterStudents={
-                  isAdmin
-                    ? () => {
-                        setDataMasterOpen(true);
-                        setActiveTab('master-students');
-                        setActiveCustomMenuId(null);
-                      }
-                    : undefined
-                }
               />
             )}
 
@@ -5137,6 +5178,26 @@ export default function App() {
                 archivedByName={userProfile?.displayName || firebaseUser.displayName || 'Guru / Admin'}
                 isAdmin={isAdmin}
                 uid={uid}
+                onOpenGenerator={() => {
+                  setAdministrasiSekolahOpen(true);
+                  setActiveTab('letter-generator');
+                  setActiveCustomMenuId(null);
+                }}
+              />
+            )}
+
+            {activeTab === 'letter-generator' && (
+              <GeneratorSuratView
+                settings={settings}
+                allStudents={allStudents}
+                teachersList={teachersList}
+                schoolLetters={schoolLetters}
+                model8355ByStudent={model8355ByStudent}
+                onOpenArchive={() => {
+                  setAdministrasiSekolahOpen(true);
+                  setActiveTab('letters');
+                  setActiveCustomMenuId(null);
+                }}
               />
             )}
 

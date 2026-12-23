@@ -71,7 +71,7 @@ export const CLOUDFLARE_DASHBOARD_URL = 'https://dash.cloudflare.com/';
 export const SI_NYIUR_WEB_URL = 'https://si-nyiur.triswanto641.workers.dev/';
 export const NETLIFY_PROJECT_URL = CLOUDFLARE_DASHBOARD_URL;
 
-export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'kartu-nisn' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'meetings' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
+export type AppTab = 'home' | 'announcements' | 'ptk' | 'master-students' | 'daily' | 'recap' | 'students' | 'settings' | 'homeroom' | 'cases' | 'jurnalku' | 'model8355' | 'kartu-nisn' | 'schedules' | 'sarpras' | 'supervision' | 'letters' | 'letter-generator' | 'meetings' | 'documentation' | 'library-circulation' | 'library-books' | 'library-assets' | 'modulku' | 'kisisoal' | 'nilaiku' | 'raporku' | 'custom';
 
 export const DOCUMENTATION_CATEGORIES = ['Akademik', 'Kesiswaan', 'Humas', 'Rapat', 'Lainnya'] as const;
 export type DocumentationCategory = (typeof DOCUMENTATION_CATEGORIES)[number];
@@ -229,7 +229,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   rombelLabel: 'Pilih Kelas',
   dailyLabel: 'Absensi Harian',
   recapLabel: 'Rekap Kehadiran',
-  studentsLabel: 'Data Siswa',
+  studentsLabel: 'Rekap Semester',
   showVisiMisi: true,
   showDeveloperBanner: true,
   showLiveClock: true,
@@ -327,7 +327,7 @@ export interface HomeShortcutTargetOption {
 export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOption> = [
   { tab: 'daily', label: 'Absensi Harian', defaultIcon: 'ClipboardCheck', defaultTheme: 'sky' },
   { tab: 'recap', label: 'Rekap Kehadiran', defaultIcon: 'BarChart3', defaultTheme: 'sky' },
-  { tab: 'students', label: 'Data Siswa Kelas', defaultIcon: 'BookOpen', defaultTheme: 'navy' },
+  { tab: 'students', label: 'Rekap Semester', defaultIcon: 'CalendarDays', defaultTheme: 'sky' },
   { tab: 'jurnalku', label: 'JurnalKu', defaultIcon: 'NotebookPen', defaultTheme: 'sky' },
   { tab: 'cases', label: 'Buku Kasus Siswa', defaultIcon: 'BookOpen', defaultTheme: 'rose' },
   { tab: 'modulku', label: 'ModulKu', defaultIcon: 'GraduationCap', defaultTheme: 'indigo' },
@@ -346,6 +346,7 @@ export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOptio
     requiresSupervision: true,
   },
   { tab: 'letters', label: 'Administrasi Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
+  { tab: 'letter-generator', label: 'Generator Surat', defaultIcon: 'NotebookPen', defaultTheme: 'teal' },
   { tab: 'meetings', label: 'Notulen Rapat', defaultIcon: 'NotebookPen', defaultTheme: 'teal' },
   { tab: 'documentation', label: 'Dokumentasi', defaultIcon: 'FolderArchive', defaultTheme: 'teal' },
   { tab: 'announcements', label: 'Pengumuman', defaultIcon: 'Megaphone', defaultTheme: 'amber' },

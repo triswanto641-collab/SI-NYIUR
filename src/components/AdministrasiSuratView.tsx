@@ -4,6 +4,7 @@ import {
   Download,
   Eye,
   FileCheck2,
+  FilePenLine,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -82,6 +83,7 @@ interface AdministrasiSuratViewProps {
   archivedByName: string;
   isAdmin: boolean;
   uid: string;
+  onOpenGenerator?: () => void;
 }
 
 function buildArchiveFilename(params: {
@@ -379,6 +381,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   archivedByName,
   isAdmin,
   uid,
+  onOpenGenerator,
 }) => {
   const { showToast } = useToast();
   const { printDocument } = usePrint();
@@ -1180,6 +1183,17 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
               <Printer className="h-4 w-4" />
               <span>Cetak Agenda (F4)</span>
             </button>
+
+            {onOpenGenerator && (
+              <button
+                type="button"
+                onClick={onOpenGenerator}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-white/25 bg-white/15 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+              >
+                <FilePenLine className="h-4 w-4" />
+                <span>Generator Surat</span>
+              </button>
+            )}
 
             {isAdmin && (
               <button

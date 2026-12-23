@@ -39,6 +39,7 @@ import {
 } from '../types';
 import { mergeRaporGradesWithNilaiKu } from '../utils/nilaiKuSync';
 import { exportRaporBatchPdfA4 } from '../utils/raporPdf';
+import { computeSemesterAttendanceSummary } from '../utils/semesterAttendance';
 import { KokurikulerSection } from './raporku/KokurikulerSection';
 import { RaporInputNilaiTab } from './raporku/RaporInputNilaiTab';
 import { RaporKelengkapanTab } from './raporku/RaporKelengkapanTab';
@@ -423,6 +424,19 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
     return classStudents;
   }, [batchScope, completedStudents, studentsWithGrades, classStudents]);
 
+  const semesterAttendance = useMemo(
+    () =>
+      computeSemesterAttendanceSummary({
+        academicYear,
+        semester,
+        className: effectiveClass,
+        students: classStudents,
+        allAttendanceRecords,
+        customHolidays,
+      }),
+    [academicYear, semester, effectiveClass, classStudents, allAttendanceRecords, customHolidays]
+  );
+
   const batchItems = useMemo(
     () =>
       selectedBatchStudents.map((stu) => {
@@ -430,14 +444,15 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
         const stuSup = supplementByStudentForClass[stu.id];
         const stuKokurikuler = kokurikulerByStudentForClass[stu.id];
         const academicRankLabel = classRankings[stu.id]?.label || '';
+        const stuAtt = semesterAttendance.byStudentId[stu.id];
         return {
           student: stu,
           grades: stuGrades,
           kokurikulerRecord: stuKokurikuler,
           extracurriculars: stuSup?.extracurriculars || [],
-          sick: stuSup?.sick ?? 0,
-          permission: stuSup?.permission ?? 0,
-          absent: stuSup?.absent ?? 0,
+          sick: stuAtt?.s ?? 0,
+          permission: stuAtt?.i ?? 0,
+          absent: stuAtt?.a ?? 0,
           homeroomNote: stuSup?.homeroomNote || '',
           heightCm: stuSup?.heightCm || '',
           weightKg: stuSup?.weightKg || '',
@@ -458,6 +473,7 @@ export const RaporKuView: React.FC<RaporKuViewProps> = ({
       supplementByStudentForClass,
       kokurikulerByStudentForClass,
       classRankings,
+      semesterAttendance,
     ]
   );
 

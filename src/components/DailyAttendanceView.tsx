@@ -659,7 +659,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
               Belum ada data siswa di {activeClass}
             </h3>
             <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-              Impor daftar siswa dari file Excel melalui Model 8355 atau kelola melalui Data Siswa untuk mulai mencatat absensi harian.
+              Impor daftar siswa dari file Excel melalui Model 8355 atau tambahkan melalui Data Master → Siswa agar daftar siswa muncul otomatis di Absensi Harian.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               {onGoToModel8355 && (
@@ -678,7 +678,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
                 className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800"
               >
                 <UserPlus className="h-4 w-4" />
-                <span>Kelola Data Siswa</span>
+                <span>Buka Data Master Siswa</span>
               </button>
               <button
                 type="button"

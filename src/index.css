@@ -427,6 +427,88 @@ body {
   print-color-adjust: exact !important;
 }
 
+/* Generator Surat A4 / F4 Print & Fallback Rules */
+@media print {
+  @page letter-a4-standar {
+    size: 210mm 297mm;
+    margin: 14mm 18mm 15mm 20mm;
+  }
+
+  @page letter-a4-sempit {
+    size: 210mm 297mm;
+    margin: 9mm 12mm 10mm 13mm;
+  }
+
+  @page letter-f4-standar {
+    size: 215mm 330mm;
+    margin: 14mm 18mm 15mm 20mm;
+  }
+
+  @page letter-f4-sempit {
+    size: 215mm 330mm;
+    margin: 9mm 12mm 10mm 13mm;
+  }
+
+  .letter-print-sheet {
+    width: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .letter-page-a4-standar {
+    page: letter-a4-standar;
+  }
+
+  .letter-page-a4-sempit {
+    page: letter-a4-sempit;
+  }
+
+  .letter-page-f4-standar {
+    page: letter-f4-standar;
+  }
+
+  .letter-page-f4-sempit {
+    page: letter-f4-sempit;
+  }
+
+  .letter-kop,
+  .letter-signature-block,
+  .letter-body table,
+  .letter-body tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .letter-body p {
+    orphans: 3;
+    widows: 3;
+  }
+}
+
+.print-fallback-preview .letter-print-sheet {
+  width: 100% !important;
+  min-height: auto !important;
+  max-width: 100% !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.print-fallback-preview .letter-kop,
+.print-fallback-preview .letter-signature-block {
+  break-inside: avoid !important;
+  page-break-inside: avoid !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

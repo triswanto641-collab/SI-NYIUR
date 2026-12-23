@@ -9,7 +9,6 @@ import {
   Lock,
   MessageSquareText,
   Plus,
-  RefreshCw,
   Ruler,
   Save,
   Sparkles,
@@ -51,6 +50,7 @@ import {
   parseRaporPrestasiExcelBuffer,
 } from '../../utils/excelRaporParser';
 import { getEffectiveSchoolDaysInMonth } from '../../utils/holidays';
+import { computeSemesterAttendanceSummary } from '../../utils/semesterAttendance';
 import {
   callCatatanWaliKelasApi,
   callCatatanWaliKelasBatchApi,
@@ -192,6 +192,19 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     [students, raporGrades, academicYear, semester, activeClass]
   );
 
+  const semesterAttendance = useMemo(
+    () =>
+      computeSemesterAttendanceSummary({
+        academicYear,
+        semester,
+        className: activeClass,
+        students,
+        allAttendanceRecords,
+        customHolidays,
+      }),
+    [academicYear, semester, activeClass, students, allAttendanceRecords, customHolidays]
+  );
+
   useEffect(() => {
     const contextKey = `${academicYear}|${semester}|${activeClass}`;
     const isContextSwitch = hydratedContextRef.current !== contextKey;
@@ -204,9 +217,16 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       const next: Record<string, SupplementDraft> = {};
       students.forEach((stu) => {
         const autoRankLabel = academicRankings[stu.id]?.label || '';
+        const att = semesterAttendance.byStudentId[stu.id];
+        const autoSick = String(att?.s ?? 0);
+        const autoPermission = String(att?.i ?? 0);
+        const autoAbsent = String(att?.a ?? 0);
         if (!isContextSwitch && dirtyStudentIdsRef.current.has(stu.id) && prev[stu.id]) {
           next[stu.id] = {
             ...prev[stu.id],
+            sick: autoSick,
+            permission: autoPermission,
+            absent: autoAbsent,
             achievementAcademic: autoRankLabel,
           };
           return;
@@ -214,9 +234,9 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         const existing = savedByStudentId[stu.id];
         if (existing) {
           next[stu.id] = {
-            sick: String(existing.sick ?? 0),
-            permission: String(existing.permission ?? 0),
-            absent: String(existing.absent ?? 0),
+            sick: autoSick,
+            permission: autoPermission,
+            absent: autoAbsent,
             extracurriculars: (existing.extracurriculars || []).slice(0, 5),
             homeroomNote: existing.homeroomNote || '',
             heightCm: existing.heightCm || '',
@@ -231,12 +251,25 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
             promotionTargetClass: existing.promotionTargetClass || '',
           };
         } else {
-          next[stu.id] = makeDefaultDraft(autoRankLabel);
+          next[stu.id] = {
+            ...makeDefaultDraft(autoRankLabel),
+            sick: autoSick,
+            permission: autoPermission,
+            absent: autoAbsent,
+          };
         }
       });
       return next;
     });
-  }, [students, savedByStudentId, academicRankings, activeClass, academicYear, semester]);
+  }, [
+    students,
+    savedByStudentId,
+    academicRankings,
+    semesterAttendance,
+    activeClass,
+    academicYear,
+    semester,
+  ]);
 
   const updateDraft = (studentId: string, updater: (prev: SupplementDraft) => SupplementDraft) => {
     dirtyStudentIdsRef.current.add(studentId);
@@ -294,12 +327,13 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         nilai: g.score,
       }));
     const rankLabel = academicRankings[stu.id]?.label || '';
+    const att = semesterAttendance.byStudentId[stu.id];
     return {
       nilaiMapel,
       kktp: defaultKktp,
-      sakit: Math.max(0, Math.round(Number(draft.sick) || 0)),
-      izin: Math.max(0, Math.round(Number(draft.permission) || 0)),
-      alpha: Math.max(0, Math.round(Number(draft.absent) || 0)),
+      sakit: att?.s ?? 0,
+      izin: att?.i ?? 0,
+      alpha: att?.a ?? 0,
       totalHariEfektif: totalHariEfektifSemester,
       prestasi: [
         rankLabel,
@@ -483,50 +517,6 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
       }
       setGeneratingCatatanStudentId(null);
     }
-  };
-
-  const handleSyncFromDailyAttendance = () => {
-    if (students.length === 0) return;
-    const semesterMonths =
-      semester === 'Ganjil'
-        ? new Set(['07', '08', '09', '10', '11', '12'])
-        : new Set(['01', '02', '03', '04', '05', '06']);
-
-    const counts: Record<string, { S: number; I: number; A: number }> = {};
-    students.forEach((s) => {
-      counts[s.id] = { S: 0, I: 0, A: 0 };
-      dirtyStudentIdsRef.current.add(s.id);
-    });
-
-    allAttendanceRecords.forEach((rec) => {
-      if (rec.className !== activeClass) return;
-      const mm = rec.monthKey.slice(5, 7);
-      if (!semesterMonths.has(mm)) return;
-      if (!counts[rec.studentId]) return;
-      if (rec.status === 'S') counts[rec.studentId].S += 1;
-      else if (rec.status === 'I') counts[rec.studentId].I += 1;
-      else if (rec.status === 'A') counts[rec.studentId].A += 1;
-    });
-
-    setDrafts((prev) => {
-      const next = { ...prev };
-      students.forEach((stu) => {
-        const cur = next[stu.id] || makeDefaultDraft();
-        const c = counts[stu.id] || { S: 0, I: 0, A: 0 };
-        next[stu.id] = {
-          ...cur,
-          sick: String(c.S),
-          permission: String(c.I),
-          absent: String(c.A),
-        };
-      });
-      return next;
-    });
-
-    showToast(
-      `Rekap ketidakhadiran Semester ${semester} berhasil ditarik dari Absensi Harian. Periksa lalu klik Simpan Data.`,
-      'info'
-    );
   };
 
   const handleFillDefaultHealthGood = () => {
@@ -838,11 +828,12 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
           const next = { ...prev };
           Object.entries(patchesByStudentId).forEach(([studentId, row]) => {
             const cur = next[studentId] || makeDefaultDraft();
+            const att = semesterAttendance.byStudentId[studentId];
             next[studentId] = {
               ...cur,
-              sick: row.sick !== null ? String(row.sick) : cur.sick,
-              permission: row.permission !== null ? String(row.permission) : cur.permission,
-              absent: row.absent !== null ? String(row.absent) : cur.absent,
+              sick: String(att?.s ?? 0),
+              permission: String(att?.i ?? 0),
+              absent: String(att?.a ?? 0),
               extracurriculars: row.hasExtracurricularCols
                 ? row.extracurriculars.slice(0, 5)
                 : cur.extracurriculars,
@@ -861,7 +852,7 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
         );
       } else {
         showToast(
-          `Data kelengkapan untuk ${matchedCount} siswa berhasil diimpor. Klik Simpan Data untuk menyimpan permanen.`,
+          `Data kelengkapan untuk ${matchedCount} siswa berhasil diimpor. Kehadiran tetap otomatis dari Rekap Semester.`,
           'success'
         );
       }
@@ -879,15 +870,10 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
     const entriesToSave = [];
     for (const stu of students) {
       const d = drafts[stu.id] || makeDefaultDraft(academicRankings[stu.id]?.label || '');
-      const parseNonNeg = (raw: string) => {
-        const n = Number(raw);
-        if (!Number.isFinite(n)) return 0;
-        return Math.max(0, Math.min(365, Math.round(n)));
-      };
-
-      const sick = parseNonNeg(d.sick);
-      const permission = parseNonNeg(d.permission);
-      const absent = parseNonNeg(d.absent);
+      const att = semesterAttendance.byStudentId[stu.id];
+      const sick = Math.max(0, Math.min(365, Math.round(att?.s ?? 0)));
+      const permission = Math.max(0, Math.min(365, Math.round(att?.i ?? 0)));
+      const absent = Math.max(0, Math.min(365, Math.round(att?.a ?? 0)));
       const extracurriculars = (d.extracurriculars || [])
         .filter((item) => item.name.trim().length > 0)
         .slice(0, 5)
@@ -1163,17 +1149,9 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                 Rekap Ketidakhadiran — {activeClass}
               </p>
               <p className="text-xs text-slate-500">
-                Isi jumlah hari Sakit, Izin, dan Tanpa Keterangan secara manual atau tarik otomatis dari Absensi Harian.
+                Jumlah hari <strong>Sakit</strong>, <strong>Izin</strong>, dan <strong>Tanpa Keterangan</strong> tersinkron otomatis dan terkunci mengikuti <strong>Rekap Semester</strong> pada menu Absensi ({semesterAttendance.periodLabel}).
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleSyncFromDailyAttendance}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Tarik dari Absensi Harian</span>
-            </button>
           </div>
 
           {students.length === 0 ? (
@@ -1188,61 +1166,79 @@ export const RaporKelengkapanTab: React.FC<RaporKelengkapanTabProps> = ({
                     <th className="w-12 px-4 py-3 text-center">No</th>
                     <th className="px-4 py-3 text-left">Nama</th>
                     <th className="w-36 px-4 py-3 text-left">NISN / NIS</th>
-                    <th className="w-32 px-4 py-3 text-center">Sakit (Hari)</th>
-                    <th className="w-32 px-4 py-3 text-center">Izin (Hari)</th>
-                    <th className="w-40 px-4 py-3 text-center">Tanpa Keterangan</th>
+                    <th className="w-36 px-4 py-3 text-center">
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <Lock className="h-3 w-3 text-slate-400" />
+                        Sakit (Hari)
+                      </span>
+                    </th>
+                    <th className="w-36 px-4 py-3 text-center">
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <Lock className="h-3 w-3 text-slate-400" />
+                        Izin (Hari)
+                      </span>
+                    </th>
+                    <th className="w-40 px-4 py-3 text-center">
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <Lock className="h-3 w-3 text-slate-400" />
+                        Tanpa Keterangan
+                      </span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {students.map((stu, idx) => {
-                    const d = drafts[stu.id] || makeDefaultDraft();
+                    const att = semesterAttendance.byStudentId[stu.id];
+                    const sickVal = att?.s ?? 0;
+                    const permVal = att?.i ?? 0;
+                    const absentVal = att?.a ?? 0;
+                    const hadirVal = att?.h ?? 0;
+                    const pctVal = att?.pct ?? 0;
                     return (
                       <tr key={stu.id} className="hover:bg-slate-50/60">
                         <td className="px-4 py-2.5 text-center font-mono text-xs font-semibold tabular-nums text-slate-600">
                           {idx + 1}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900">{stu.name}</td>
+                        <td className="px-4 py-2.5">
+                          <p className="font-semibold text-slate-900">{stu.name}</p>
+                          <p className="text-[11px] font-medium text-emerald-700 tabular-nums">
+                            {att && att.totalRecorded > 0
+                              ? `Hadir: ${hadirVal} hari (${pctVal.toFixed(1)}%)`
+                              : 'Belum ada absensi semester ini'}
+                          </p>
+                        </td>
                         <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-slate-600">
                           {stu.nisn || '-'} / {stu.nis || '-'}
                         </td>
                         <td className="px-4 py-2">
-                          <input
-                            type="number"
-                            min={0}
-                            max={365}
-                            value={d.sick}
-                            onChange={(e) =>
-                              updateDraft(stu.id, (p) => ({ ...p, sick: e.target.value }))
-                            }
-                            aria-label={`Sakit ${stu.name}`}
-                            className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-center font-mono text-sm font-semibold tabular-nums text-slate-900 focus:border-navy-900 focus:outline-none"
-                          />
+                          <div
+                            title="Tersinkron otomatis dari Rekap Semester Absensi (terkunci)"
+                            aria-label={`Sakit ${stu.name} (terkunci)`}
+                            className="flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-sm font-bold tabular-nums text-amber-800 select-none"
+                          >
+                            <Lock className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span>{sickVal}</span>
+                          </div>
                         </td>
                         <td className="px-4 py-2">
-                          <input
-                            type="number"
-                            min={0}
-                            max={365}
-                            value={d.permission}
-                            onChange={(e) =>
-                              updateDraft(stu.id, (p) => ({ ...p, permission: e.target.value }))
-                            }
-                            aria-label={`Izin ${stu.name}`}
-                            className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-center font-mono text-sm font-semibold tabular-nums text-slate-900 focus:border-navy-900 focus:outline-none"
-                          />
+                          <div
+                            title="Tersinkron otomatis dari Rekap Semester Absensi (terkunci)"
+                            aria-label={`Izin ${stu.name} (terkunci)`}
+                            className="flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-sm font-bold tabular-nums text-sky-800 select-none"
+                          >
+                            <Lock className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span>{permVal}</span>
+                          </div>
                         </td>
                         <td className="px-4 py-2">
-                          <input
-                            type="number"
-                            min={0}
-                            max={365}
-                            value={d.absent}
-                            onChange={(e) =>
-                              updateDraft(stu.id, (p) => ({ ...p, absent: e.target.value }))
-                            }
-                            aria-label={`Tanpa Keterangan ${stu.name}`}
-                            className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-center font-mono text-sm font-semibold tabular-nums text-slate-900 focus:border-navy-900 focus:outline-none"
-                          />
+                          <div
+                            title="Tersinkron otomatis dari Rekap Semester Absensi (terkunci)"
+                            aria-label={`Tanpa Keterangan ${stu.name} (terkunci)`}
+                            className="flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-sm font-bold tabular-nums text-rose-800 select-none"
+                          >
+                            <Lock className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span>{absentVal}</span>
+                          </div>
                         </td>
                       </tr>
                     );

@@ -2025,7 +2025,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div>
                   <label htmlFor="cfg-students-label" className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Label Tab Data Siswa
+                    Label Tab Rekap Semester
                   </label>
                   <input
                     id="cfg-students-label"
