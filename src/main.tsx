@@ -12,8 +12,8 @@ import {
 } from './utils/autoRefresh.ts';
 import './index.css';
 
-const MIN_VERSION_CHECK_INTERVAL_MS = 4_000;
-const VERSION_POLL_INTERVAL_MS = 20_000;
+const MIN_VERSION_CHECK_INTERVAL_MS = 60_000;
+const VERSION_POLL_INTERVAL_MS = 5 * 60_000;
 
 stripAutoRefreshQueryParam();
 
