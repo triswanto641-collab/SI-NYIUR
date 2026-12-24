@@ -360,7 +360,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-[11px] leading-tight backdrop-blur-sm">
-            <span className="text-sky-100/80">Update Terakhir:</span>
+            <span className="text-sky-100/80">Update:</span>
             <span className="font-semibold tabular-nums text-white">{lastUpdatedText}</span>
           </div>
         </footer>
