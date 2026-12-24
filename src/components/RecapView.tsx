@@ -33,6 +33,7 @@ interface RecapViewProps {
   customHolidays: HolidayItem[];
   settings: SchoolSettings;
   teacher?: HomeroomTeacher;
+  absensiSubTabs?: React.ReactNode;
 }
 
 export const RecapView: React.FC<RecapViewProps> = ({
@@ -49,6 +50,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
   customHolidays,
   settings,
   teacher,
+  absensiSubTabs,
 }) => {
   const { showToast } = useToast();
   const { printDocument } = usePrint();
@@ -380,7 +382,9 @@ export const RecapView: React.FC<RecapViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Filters & Export Controls */}
-      <div className="no-print flex flex-col gap-4 rounded-2xl border border-emerald-200/80 bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-4 shadow-xs sm:p-5 xl:flex-row xl:items-end xl:justify-between">
+      <div className="no-print flex flex-col gap-3 rounded-2xl border border-emerald-200/80 bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-3.5 shadow-xs sm:p-4">
+        {absensiSubTabs && <div className="flex items-center justify-between">{absensiSubTabs}</div>}
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label htmlFor="recap-class-select" className="mb-1 block text-xs font-semibold text-emerald-950">
@@ -485,6 +489,7 @@ export const RecapView: React.FC<RecapViewProps> = ({
             <Printer className="h-4 w-4" />
             <span>Cetak / Simpan PDF</span>
           </button>
+        </div>
         </div>
       </div>
 

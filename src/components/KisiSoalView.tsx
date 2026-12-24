@@ -745,38 +745,6 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Banner Penjelasan KisiSoal */}
-      <div
-        role="note"
-        className="no-print rounded-2xl border border-sky-200 bg-gradient-to-r from-sky-50 via-white to-sky-50/60 p-4 shadow-xs sm:px-5"
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-sky-700 shadow-xs">
-              <FileCheck2 className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-navy-900 sm:text-base">
-                KisiSoal — Penyusun Kisi-Kisi &amp; Naskah Soal Guru
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-700 sm:text-sm">
-                Guru dapat menyusun kisi-kisi beserta naskah soal (PR, Latihan, Ulangan Harian,
-                Penilaian Tengah Semester, hingga Sumatif Akhir Semester) sesuai pembelajaran dan
-                materi yang diajarkan, dengan pilihan bentuk soal{' '}
-                <strong>Pilihan Ganda, Isian, Essay</strong>, serta pengaturan{' '}
-                <strong>tingkat kesulitan (Mudah, Sedang, Sulit)</strong>.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium">
-              {packets.length} Paket Tersimpan
-            </span>
-          </div>
-        </div>
-      </div>
-
       {/* Navigasi Sub-Tab KisiSoal */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200/80 bg-[linear-gradient(180deg,#F3F8FF_0%,#FFFFFF_70%)] p-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-1.5" role="tablist">

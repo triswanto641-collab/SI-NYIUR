@@ -51,6 +51,7 @@ interface DailyAttendanceViewProps {
   uid: string;
   onGoToStudents: () => void;
   onGoToModel8355?: () => void;
+  absensiSubTabs?: React.ReactNode;
 }
 
 export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
@@ -66,6 +67,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
   uid,
   onGoToStudents,
   onGoToModel8355,
+  absensiSubTabs,
 }) => {
   const { showToast } = useToast();
   const { printDocument } = usePrint();
@@ -330,7 +332,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4">
       {/* Print Header */}
       <div className="print-only mb-4 border-b-2 border-slate-900 pb-3">
         <div className="flex items-center justify-center gap-4 text-center">
@@ -355,7 +357,7 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
       </div>
 
       {/* Action Toolbar */}
-      <div className="no-print flex flex-col gap-4 rounded-2xl border border-emerald-200/80 bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-4 shadow-xs sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="no-print flex flex-col gap-3 rounded-2xl border border-emerald-200/80 bg-[linear-gradient(180deg,#F0FDF9_0%,#FFFFFF_55%)] p-3.5 shadow-xs sm:p-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <label htmlFor="daily-date-picker" className="mb-1 block text-xs font-semibold text-emerald-950">
@@ -413,46 +415,49 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            disabled={savingBatch}
-            onClick={handleMarkAllPresent}
-            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              isInputLocked
-                ? 'bg-emerald-600/60 hover:bg-emerald-600/75'
-                : 'bg-emerald-600 hover:bg-emerald-700'
-            }`}
-          >
-            <CheckCheck className="h-4 w-4" />
-            <span>{savingBatch ? 'Menyimpan...' : 'Tandai Semua Hadir'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={savingBatch}
-            onClick={handleExplicitSave}
-            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              isInputLocked
-                ? 'bg-sky-700/60 hover:bg-sky-700/75'
-                : 'bg-sky-700 hover:bg-sky-800'
-            }`}
-          >
-            <Save className="h-4 w-4" />
-            <span>Simpan Absensi</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              printDocument({
-                title: `Absensi_Harian_${activeClass}_${selectedDate}`,
-                orientation: 'landscape',
-              })
-            }
-            className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-200/90 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-emerald-50"
-          >
-            <Printer className="h-4 w-4 text-sky-700" />
-            <span>Cetak</span>
-          </button>
+        <div className="flex flex-col gap-2 lg:items-end">
+          {absensiSubTabs}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingBatch}
+              onClick={handleMarkAllPresent}
+              className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                isInputLocked
+                  ? 'bg-emerald-600/60 hover:bg-emerald-600/75'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              <CheckCheck className="h-4 w-4" />
+              <span>{savingBatch ? 'Menyimpan...' : 'Tandai Semua Hadir'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={savingBatch}
+              onClick={handleExplicitSave}
+              className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                isInputLocked
+                  ? 'bg-sky-700/60 hover:bg-sky-700/75'
+                  : 'bg-sky-700 hover:bg-sky-800'
+              }`}
+            >
+              <Save className="h-4 w-4" />
+              <span>Simpan Absensi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                printDocument({
+                  title: `Absensi_Harian_${activeClass}_${selectedDate}`,
+                  orientation: 'landscape',
+                })
+              }
+              className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-200/90 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-emerald-50"
+            >
+              <Printer className="h-4 w-4 text-sky-700" />
+              <span>Cetak</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -506,33 +511,61 @@ export const DailyAttendanceView: React.FC<DailyAttendanceViewProps> = ({
       )}
 
       {/* Real-Time Summary Cards */}
-      <div className="print-summary-strip grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-sky-200/80 bg-sky-50/55 p-4">
-          <p className="text-xs font-medium text-sky-900">Total Siswa</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-sky-950">{counts.total}</p>
-          <p className="mt-1 truncate text-xs text-sky-800/80">
+      <div className="print-summary-strip grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="rounded-lg border border-sky-200/80 bg-sky-50/55 px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <p className="truncate text-[11px] font-medium text-sky-900">Total Siswa</p>
+            <p className="font-mono text-base font-bold leading-none tabular-nums text-sky-950 sm:text-lg">
+              {counts.total}
+            </p>
+          </div>
+          <p className="mt-0.5 truncate text-[10px] leading-tight text-sky-800/80">
             {formatIndonesianDateWithDay(selectedDate)}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-emerald-700">Hadir (H)</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-700">{counts.h}</p>
-          <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">{pct(counts.h)}</p>
+        <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <p className="truncate text-[11px] font-medium text-emerald-700">Hadir (H)</p>
+            <p className="font-mono text-base font-bold leading-none tabular-nums text-emerald-700 sm:text-lg">
+              {counts.h}
+            </p>
+          </div>
+          <p className="mt-0.5 text-right font-mono text-[10px] leading-tight tabular-nums text-slate-500">
+            {pct(counts.h)}
+          </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-amber-700">Sakit (S)</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-amber-600">{counts.s}</p>
-          <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">{pct(counts.s)}</p>
+        <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <p className="truncate text-[11px] font-medium text-amber-700">Sakit (S)</p>
+            <p className="font-mono text-base font-bold leading-none tabular-nums text-amber-600 sm:text-lg">
+              {counts.s}
+            </p>
+          </div>
+          <p className="mt-0.5 text-right font-mono text-[10px] leading-tight tabular-nums text-slate-500">
+            {pct(counts.s)}
+          </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-sky-700">Izin (I)</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-sky-700">{counts.i}</p>
-          <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">{pct(counts.i)}</p>
+        <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <p className="truncate text-[11px] font-medium text-sky-700">Izin (I)</p>
+            <p className="font-mono text-base font-bold leading-none tabular-nums text-sky-700 sm:text-lg">
+              {counts.i}
+            </p>
+          </div>
+          <p className="mt-0.5 text-right font-mono text-[10px] leading-tight tabular-nums text-slate-500">
+            {pct(counts.i)}
+          </p>
         </div>
-        <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-4 sm:col-span-1">
-          <p className="text-xs font-medium text-rose-700">Alpa (A)</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-rose-600">{counts.a}</p>
-          <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">{pct(counts.a)}</p>
+        <div className="col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 sm:col-span-1">
+          <div className="flex items-center justify-between gap-1.5">
+            <p className="truncate text-[11px] font-medium text-rose-700">Alpa (A)</p>
+            <p className="font-mono text-base font-bold leading-none tabular-nums text-rose-600 sm:text-lg">
+              {counts.a}
+            </p>
+          </div>
+          <p className="mt-0.5 text-right font-mono text-[10px] leading-tight tabular-nums text-slate-500">
+            {pct(counts.a)}
+          </p>
         </div>
       </div>
 

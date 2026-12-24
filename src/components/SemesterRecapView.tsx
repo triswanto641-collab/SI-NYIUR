@@ -28,6 +28,7 @@ interface SemesterRecapViewProps {
   customHolidays: HolidayItem[];
   settings: SchoolSettings;
   teacher?: HomeroomTeacher;
+  absensiSubTabs?: React.ReactNode;
 }
 
 export const SemesterRecapView: React.FC<SemesterRecapViewProps> = ({
@@ -40,6 +41,7 @@ export const SemesterRecapView: React.FC<SemesterRecapViewProps> = ({
   customHolidays,
   settings,
   teacher,
+  absensiSubTabs,
 }) => {
   const { showToast } = useToast();
   const { printDocument } = usePrint();
@@ -273,7 +275,8 @@ export const SemesterRecapView: React.FC<SemesterRecapViewProps> = ({
   return (
     <section className="space-y-5">
       {/* Control Card */}
-      <div className="no-print rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="no-print rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        {absensiSubTabs && <div className="mb-3">{absensiSubTabs}</div>}
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
           <div className="flex flex-wrap items-end gap-3">
             <div>

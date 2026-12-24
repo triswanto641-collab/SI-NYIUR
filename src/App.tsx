@@ -21,6 +21,7 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
@@ -115,6 +116,9 @@ const KartuNisn = lazyWithRetry(() =>
 );
 const ModulKuView = lazyWithRetry(() =>
   import('./components/ModulKuView').then((m) => ({ default: m.ModulKuView }))
+);
+const RencanaKuView = lazyWithRetry(() =>
+  import('./components/RencanaKuView').then((m) => ({ default: m.RencanaKuView }))
 );
 const NilaiKuView = lazyWithRetry(() =>
   import('./components/NilaiKuView').then((m) => ({ default: m.NilaiKuView }))
@@ -456,7 +460,6 @@ export default function App() {
   const [administrasiSekolahOpen, setAdministrasiSekolahOpen] = useState(false);
   const [administrasiKelasOpen, setAdministrasiKelasOpen] = useState(false);
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
-  const [absensiMenuOpen, setAbsensiMenuOpen] = useState(false);
   const [extraMenusOpen, setExtraMenusOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -869,7 +872,6 @@ export default function App() {
           setAdministrasiSekolahOpen(false);
           setAdministrasiKelasOpen(false);
           setLibraryMenuOpen(false);
-          setAbsensiMenuOpen(false);
           showToastRef.current('Berhasil masuk dan menyinkronkan data dari Cloud Firestore.', 'success');
         } else if (restoredFromOfflineCache) {
           showToastRef.current(
@@ -930,7 +932,6 @@ export default function App() {
       setAdministrasiSekolahOpen(false);
       setAdministrasiKelasOpen(false);
       setLibraryMenuOpen(false);
-      setAbsensiMenuOpen(false);
       try {
         await signOut(auth);
         showToastRef.current(
@@ -2936,7 +2937,6 @@ export default function App() {
       setAdministrasiSekolahOpen(false);
       setAdministrasiKelasOpen(false);
       setLibraryMenuOpen(false);
-      setAbsensiMenuOpen(false);
       showToast('Anda telah keluar dari sesi aplikasi.', 'info');
     } catch (err) {
       console.error('Logout error:', err);
@@ -3276,15 +3276,13 @@ export default function App() {
       tab === 'students' ||
       tab === 'jurnalku' ||
       tab === 'cases' ||
+      tab === 'rencanaku' ||
       tab === 'modulku' ||
       tab === 'kisisoal' ||
       tab === 'nilaiku' ||
       tab === 'raporku'
     ) {
       setAdministrasiKelasOpen(true);
-      if (tab === 'daily' || tab === 'recap' || tab === 'students') {
-        setAbsensiMenuOpen(true);
-      }
     } else if (
       tab === 'library-books' ||
       tab === 'library-circulation' ||
@@ -3767,6 +3765,8 @@ export default function App() {
     ? 'Pustakawan'
     : 'Guru / User';
   const isAbsensiTab = activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
+  const isHarianKuTab = isAbsensiTab || activeTab === 'jurnalku' || activeTab === 'cases';
+  const isAsesmenTab = activeTab === 'kisisoal' || activeTab === 'nilaiku' || activeTab === 'raporku';
   const isLibraryTab =
     activeTab === 'library-circulation' ||
     activeTab === 'library-books' ||
@@ -4162,6 +4162,7 @@ export default function App() {
                 activeTab === 'students' ||
                 activeTab === 'jurnalku' ||
                 activeTab === 'cases' ||
+                activeTab === 'rencanaku' ||
                 activeTab === 'modulku' ||
                 activeTab === 'kisisoal' ||
                 activeTab === 'nilaiku' ||
@@ -4185,99 +4186,40 @@ export default function App() {
 
             {administrasiKelasOpen && (
               <div className="mt-1.5 ml-2 space-y-1.5 border-l border-emerald-300/25 pl-2.5">
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setAbsensiMenuOpen((prev) => !prev)}
-                    aria-expanded={absensiMenuOpen}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                      absensiMenuOpen ||
-                      activeTab === 'daily' ||
-                      activeTab === 'recap' ||
-                      activeTab === 'students'
-                        ? 'bg-white/10 text-white'
-                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <ClipboardCheck className="h-4 w-4 shrink-0 text-sky-300" />
-                      <span className="truncate">Absensi</span>
-                    </span>
-                    <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
-                      {absensiMenuOpen ? (
-                        <ChevronDown className="h-4 w-4" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4" />
-                      )}
-                    </span>
-                  </button>
-
-                  {absensiMenuOpen && (
-                    <nav
-                      className="mt-1.5 ml-2 space-y-1 border-l border-sky-300/25 pl-2.5"
-                      aria-label="Daftar Kelas"
-                    >
-                      {absensiClasses.map((cls) => {
-                        const isSelectedClass = cls === activeClass;
-                        const isHighlighted = isSelectedClass && isAbsensiTab;
-                        return (
-                          <button
-                            key={cls}
-                            type="button"
-                            onClick={() => {
-                              setActiveClass(cls);
-                              setActiveCustomMenuId(null);
-                              if (!isAbsensiTab) {
-                                setActiveTab('daily');
-                              }
-                              setMobileSidebarOpen(false);
-                            }}
-                            className={`flex w-full items-center rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                              isHighlighted
-                                ? 'bg-white text-navy-900 shadow-sm'
-                                : 'text-blue-100/85 hover:bg-white/10 hover:text-white'
-                            }`}
-                          >
-                            <span className="truncate">{cls}</span>
-                          </button>
-                        );
-                      })}
-                    </nav>
-                  )}
-                </div>
-
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTab('jurnalku');
+                    if (!isHarianKuTab) {
+                      setActiveTab('daily');
+                    }
                     setActiveCustomMenuId(null);
                     setMobileSidebarOpen(false);
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'jurnalku'
+                    isHarianKuTab
                       ? 'bg-white text-navy-900 shadow-sm'
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <NotebookPen className={`h-4 w-4 shrink-0 ${activeTab === 'jurnalku' ? 'text-sky-700' : 'text-sky-300'}`} />
-                  <span className="truncate">JurnalKu</span>
+                  <BookOpenCheck className={`h-4 w-4 shrink-0 ${isHarianKuTab ? 'text-sky-700' : 'text-sky-300'}`} />
+                  <span className="truncate">HarianKu</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTab('cases');
+                    setActiveTab('rencanaku');
                     setActiveCustomMenuId(null);
                     setMobileSidebarOpen(false);
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'cases'
+                    activeTab === 'rencanaku'
                       ? 'bg-white text-navy-900 shadow-sm'
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <BookOpen className={`h-4 w-4 shrink-0 ${activeTab === 'cases' ? 'text-rose-700' : 'text-rose-300'}`} />
-                  <span className="truncate">Buku Kasus Siswa</span>
+                  <CalendarRange className={`h-4 w-4 shrink-0 ${activeTab === 'rencanaku' ? 'text-teal-700' : 'text-teal-300'}`} />
+                  <span className="truncate">RencanaKu</span>
                 </button>
 
                 <button
@@ -4300,52 +4242,20 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTab('kisisoal');
+                    if (!isAsesmenTab) {
+                      setActiveTab('kisisoal');
+                    }
                     setActiveCustomMenuId(null);
                     setMobileSidebarOpen(false);
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'kisisoal'
+                    isAsesmenTab
                       ? 'bg-white text-navy-900 shadow-sm'
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <FileCheck2 className={`h-4 w-4 shrink-0 ${activeTab === 'kisisoal' ? 'text-sky-700' : 'text-sky-300'}`} />
-                  <span className="truncate">KisiSoal</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('nilaiku');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'nilaiku'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <ClipboardList className={`h-4 w-4 shrink-0 ${activeTab === 'nilaiku' ? 'text-emerald-700' : 'text-emerald-300'}`} />
-                  <span className="truncate">NilaiKu</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('raporku');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'raporku'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <Award className={`h-4 w-4 shrink-0 ${activeTab === 'raporku' ? 'text-emerald-700' : 'text-emerald-300'}`} />
-                  <span className="truncate">RaporKu</span>
+                  <ClipboardCheck className={`h-4 w-4 shrink-0 ${isAsesmenTab ? 'text-emerald-700' : 'text-emerald-300'}`} />
+                  <span className="truncate">Asesmen</span>
                 </button>
               </div>
             )}
@@ -4627,6 +4537,7 @@ export default function App() {
                 activeTab === 'recap' ||
                 activeTab === 'students' ||
                 activeTab === 'jurnalku' ||
+                activeTab === 'rencanaku' ||
                 activeTab === 'modulku' ||
                 activeTab === 'kisisoal' ||
                 activeTab === 'nilaiku' ||
@@ -4665,6 +4576,8 @@ export default function App() {
                   ? 'JurnalKu'
                   : activeTab === 'cases'
                   ? 'Buku Kasus Siswa'
+                  : activeTab === 'rencanaku'
+                  ? 'RencanaKu'
                   : activeTab === 'modulku'
                   ? 'ModulKu'
                   : activeTab === 'kisisoal'
@@ -4720,6 +4633,8 @@ export default function App() {
                   ? `Pendidik & Tenaga Kependidikan (Guru / Staf) · ${settings.schoolName}`
                   : activeTab === 'master-students'
                   ? `Database Induk Siswa Lintas Kelas · ${settings.schoolName}`
+                  : activeTab === 'rencanaku'
+                  ? `Bank CP/TP/ATP, Program Tahunan (Prota) & Program Semester (Promes) · ${settings.schoolName}`
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
                   : activeTab === 'kisisoal'
@@ -4746,48 +4661,6 @@ export default function App() {
               </p>
             </div>
           </div>
-
-          {/* Zone 2: Primary Class View Tabs (hidden on non-class menus) */}
-          {isAbsensiTab && (
-            <nav
-              className="order-3 flex w-full items-center gap-1 overflow-x-auto border-t border-slate-100 pt-2 lg:order-2 lg:w-auto lg:border-t-0 lg:pt-0"
-              aria-label="Menu Utama"
-            >
-              {(
-                [
-                  { id: 'daily', label: appConfig.dailyLabel, Icon: ClipboardCheck },
-                  { id: 'recap', label: appConfig.recapLabel, Icon: BarChart3 },
-                  {
-                    id: 'students',
-                    label:
-                      !appConfig.studentsLabel ||
-                      appConfig.studentsLabel === 'Data Siswa' ||
-                      appConfig.studentsLabel === 'Data Siswa Kelas'
-                        ? 'Rekap Semester'
-                        : appConfig.studentsLabel,
-                    Icon: CalendarDays,
-                  },
-                ] as const
-              ).map(({ id, label, Icon }) => {
-                const isActive = activeTab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setActiveTab(id)}
-                    className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-sky-700 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-sky-50 hover:text-sky-900'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          )}
 
           {/* Zone 3: Clock, Offline, Fullscreen & PWA Install */}
           <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
@@ -4858,6 +4731,138 @@ export default function App() {
               </button>
             </div>
           )}
+          {isHarianKuTab && (
+            <div className={`no-print mx-auto mb-5 flex flex-col gap-2.5 rounded-2xl border-2 border-orange-600 bg-orange-500 p-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="tablist"
+                aria-label="Tab HarianKu"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isAbsensiTab}
+                  onClick={() => {
+                    if (!isAbsensiTab) setActiveTab('daily');
+                  }}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
+                    isAbsensiTab
+                      ? 'bg-white text-orange-700 shadow-sm'
+                      : 'text-white hover:bg-orange-600/80'
+                  }`}
+                >
+                  <ClipboardCheck className="h-4 w-4 shrink-0" />
+                  <span>Absensi</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'jurnalku'}
+                  onClick={() => setActiveTab('jurnalku')}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
+                    activeTab === 'jurnalku'
+                      ? 'bg-white text-orange-700 shadow-sm'
+                      : 'text-white hover:bg-orange-600/80'
+                  }`}
+                >
+                  <NotebookPen className="h-4 w-4 shrink-0" />
+                  <span>JurnalKu</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'cases'}
+                  onClick={() => setActiveTab('cases')}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
+                    activeTab === 'cases'
+                      ? 'bg-white text-rose-700 shadow-sm ring-1 ring-rose-200'
+                      : 'text-white hover:bg-orange-600/80'
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>Buku Kasus Siswa</span>
+                </button>
+              </div>
+
+              {isAbsensiTab && (
+                <div className="flex items-center gap-2 border-t border-orange-400/70 pt-2 sm:border-t-0 sm:pt-0">
+                  <label htmlFor="harianku-class-select" className="whitespace-nowrap text-xs font-bold text-white">
+                    Kelas:
+                  </label>
+                  <select
+                    id="harianku-class-select"
+                    value={activeClass}
+                    disabled={absensiClasses.length <= 1}
+                    onChange={(e) => setActiveClass(e.target.value as ClassName)}
+                    className="h-9 min-w-[140px] rounded-lg border border-orange-300 bg-white px-3 text-xs font-semibold text-orange-950 focus:border-white focus:outline-none focus:ring-2 focus:ring-white/40 disabled:cursor-default disabled:bg-orange-50 disabled:text-orange-900"
+                  >
+                    {absensiClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isAsesmenTab && (
+            <div className={`no-print mx-auto mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border-2 border-amber-500 bg-yellow-400 p-2.5 shadow-sm ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="tablist"
+                aria-label="Tab Asesmen"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'kisisoal'}
+                  onClick={() => setActiveTab('kisisoal')}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
+                    activeTab === 'kisisoal'
+                      ? 'bg-white text-amber-950 shadow-sm ring-1 ring-amber-500/40'
+                      : 'text-amber-950 hover:bg-yellow-300/80'
+                  }`}
+                >
+                  <FileCheck2 className="h-4 w-4 shrink-0" />
+                  <span>KisiSoal</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'nilaiku'}
+                  onClick={() => setActiveTab('nilaiku')}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
+                    activeTab === 'nilaiku'
+                      ? 'bg-white text-amber-950 shadow-sm ring-1 ring-amber-500/40'
+                      : 'text-amber-950 hover:bg-yellow-300/80'
+                  }`}
+                >
+                  <ClipboardList className="h-4 w-4 shrink-0" />
+                  <span>NilaiKu</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'raporku'}
+                  onClick={() => setActiveTab('raporku')}
+                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
+                    activeTab === 'raporku'
+                      ? 'bg-white text-amber-950 shadow-sm ring-1 ring-amber-500/40'
+                      : 'text-amber-950 hover:bg-yellow-300/80'
+                  }`}
+                >
+                  <Award className="h-4 w-4 shrink-0" />
+                  <span>RaporKu</span>
+                </button>
+              </div>
+              <span className="hidden px-2 text-xs font-bold text-amber-950 sm:inline">
+                Asesmen &amp; Penilaian Kelas
+              </span>
+            </div>
+          )}
+
           <div id="print-workspace" className={`print-container mx-auto ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
             <Suspense
               fallback={
@@ -4958,65 +4963,118 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'daily' && (
-              <DailyAttendanceView
-                activeClass={activeClass}
-                selectedDate={selectedDailyDate}
-                onDateChange={setSelectedDailyDate}
-                students={activeClassStudents}
-                model8355ByStudent={model8355ByStudent}
-                attendanceRecords={dailyRecords}
-                customHolidays={customHolidays}
-                settings={settings}
-                teacher={activeTeacher}
-                uid={uid}
-                onGoToStudents={() => {
-                  if (isAdmin) {
-                    setDataMasterOpen(true);
-                    setActiveTab('master-students');
-                    setActiveCustomMenuId(null);
-                  } else {
-                    setActiveTab('recap');
-                  }
-                }}
-                onGoToModel8355={() => {
-                  setActiveTab('model8355');
-                  setActiveCustomMenuId(null);
-                }}
-              />
-            )}
+            {isAbsensiTab && (() => {
+              const absensiSubTabsNode = (
+                <div
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-emerald-200/80 bg-white/90 p-0.5"
+                  role="tablist"
+                  aria-label="Submenu Absensi"
+                >
+                  {(
+                    [
+                      { id: 'daily', label: appConfig.dailyLabel, Icon: ClipboardCheck },
+                      { id: 'recap', label: appConfig.recapLabel, Icon: BarChart3 },
+                      {
+                        id: 'students',
+                        label:
+                          !appConfig.studentsLabel ||
+                          appConfig.studentsLabel === 'Data Siswa' ||
+                          appConfig.studentsLabel === 'Data Siswa Kelas'
+                            ? 'Rekap Semester'
+                            : appConfig.studentsLabel,
+                        Icon: CalendarDays,
+                      },
+                    ] as const
+                  ).map(({ id, label, Icon }) => {
+                    const isActive = activeTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveTab(id)}
+                        className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-semibold transition-colors ${
+                          isActive
+                            ? 'bg-sky-700 text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-sky-50 hover:text-sky-900'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
 
-            {activeTab === 'recap' && (
-              <RecapView
-                activeClass={activeClass}
-                onClassChange={setActiveClass}
-                allowedClasses={absensiClasses}
-                selectedMonth={recapMonth}
-                selectedYear={recapYear}
-                onMonthChange={setRecapMonth}
-                onYearChange={setRecapYear}
-                students={activeClassStudents}
-                model8355ByStudent={model8355ByStudent}
-                monthlyRecords={monthlyRecords}
-                customHolidays={customHolidays}
-                settings={settings}
-                teacher={activeTeacher}
-              />
-            )}
+              if (activeTab === 'daily') {
+                return (
+                  <DailyAttendanceView
+                    activeClass={activeClass}
+                    selectedDate={selectedDailyDate}
+                    onDateChange={setSelectedDailyDate}
+                    students={activeClassStudents}
+                    model8355ByStudent={model8355ByStudent}
+                    attendanceRecords={dailyRecords}
+                    customHolidays={customHolidays}
+                    settings={settings}
+                    teacher={activeTeacher}
+                    uid={uid}
+                    absensiSubTabs={absensiSubTabsNode}
+                    onGoToStudents={() => {
+                      if (isAdmin) {
+                        setDataMasterOpen(true);
+                        setActiveTab('master-students');
+                        setActiveCustomMenuId(null);
+                      } else {
+                        setActiveTab('recap');
+                      }
+                    }}
+                    onGoToModel8355={() => {
+                      setActiveTab('model8355');
+                      setActiveCustomMenuId(null);
+                    }}
+                  />
+                );
+              }
 
-            {activeTab === 'students' && (
-              <SemesterRecapView
-                activeClass={activeClass}
-                onClassChange={setActiveClass}
-                allowedClasses={absensiClasses}
-                students={activeClassStudents}
-                model8355ByStudent={model8355ByStudent}
-                allAttendanceRecords={allAttendanceRecords}
-                customHolidays={customHolidays}
-                settings={settings}
-                teacher={activeTeacher}
-              />
-            )}
+              if (activeTab === 'recap') {
+                return (
+                  <RecapView
+                    activeClass={activeClass}
+                    onClassChange={setActiveClass}
+                    allowedClasses={absensiClasses}
+                    selectedMonth={recapMonth}
+                    selectedYear={recapYear}
+                    onMonthChange={setRecapMonth}
+                    onYearChange={setRecapYear}
+                    students={activeClassStudents}
+                    model8355ByStudent={model8355ByStudent}
+                    monthlyRecords={monthlyRecords}
+                    customHolidays={customHolidays}
+                    settings={settings}
+                    teacher={activeTeacher}
+                    absensiSubTabs={absensiSubTabsNode}
+                  />
+                );
+              }
+
+              return (
+                <SemesterRecapView
+                  activeClass={activeClass}
+                  onClassChange={setActiveClass}
+                  allowedClasses={absensiClasses}
+                  students={activeClassStudents}
+                  model8355ByStudent={model8355ByStudent}
+                  allAttendanceRecords={allAttendanceRecords}
+                  customHolidays={customHolidays}
+                  settings={settings}
+                  teacher={activeTeacher}
+                  absensiSubTabs={absensiSubTabsNode}
+                />
+              );
+            })()}
 
             {activeTab === 'settings' && (
               <SettingsView
@@ -5262,6 +5320,19 @@ export default function App() {
                 canAccessCirculation={canAccessCirculation}
                 canManageLibrary={canManageLibrary}
                 uid={uid}
+              />
+            )}
+
+            {activeTab === 'rencanaku' && (
+              <RencanaKuView
+                settings={settings}
+                teachersList={teachersList}
+                defaultTeacherName={
+                  loggedInTeacherIdentity.name ||
+                  userProfile?.displayName ||
+                  firebaseUser.displayName ||
+                  ''
+                }
               />
             )}
 
