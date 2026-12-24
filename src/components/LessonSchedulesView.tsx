@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CalendarDays,
   CheckCircle2,
@@ -296,6 +297,36 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
       );
   }, [semesterSchedules, effectiveClass]);
 
+  const dayCompletion = useMemo(() => {
+    const counts: Record<ScheduleDay, number> = {
+      Senin: 0,
+      Selasa: 0,
+      Rabu: 0,
+      Kamis: 0,
+      Jumat: 0,
+    };
+    activeClassItems.forEach((item) => {
+      if (
+        isFixedMondayFlagSlot({
+          day: item.day,
+          startTime: item.startTime,
+          endTime: item.endTime,
+        })
+      ) {
+        return;
+      }
+      counts[item.day] = (counts[item.day] || 0) + 1;
+    });
+    const filledDays = SCHEDULE_DAYS.filter((day) => counts[day] > 0);
+    const missingDays = SCHEDULE_DAYS.filter((day) => counts[day] === 0);
+    return {
+      counts,
+      filledDays,
+      missingDays,
+      isComplete: missingDays.length === 0,
+    };
+  }, [activeClassItems]);
+
   const matrixRows = useMemo(
     () =>
       buildMatrixTimelineRows({
@@ -345,6 +376,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
     presetStartTime?: string,
     presetEndTime?: string
   ) => {
+    if (layoutMode !== 'matrix') return;
     setEditingItem(null);
     setFormClass(effectiveClass);
     setFormDay(presetDay || (selectedDayFilter === 'ALL' ? 'Senin' : selectedDayFilter));
@@ -359,6 +391,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
   };
 
   const openEditModal = (item: LessonScheduleItem) => {
+    if (layoutMode !== 'matrix') return;
     setEditingItem(item);
     setFormClass(isClassLocked ? effectiveClass : item.className);
     setFormDay(item.day);
@@ -508,6 +541,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
   };
 
   const handleDeleteSlot = (item: LessonScheduleItem) => {
+    if (layoutMode !== 'matrix') return;
     setConfirmState({
       open: true,
       title: 'Hapus Jadwal Pelajaran',
@@ -540,10 +574,18 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
   };
 
   const handleSaveSemesterSchedule = async () => {
+    if (layoutMode !== 'matrix') return;
     if (activeClassItems.length === 0) {
       showToast(
         `Belum ada slot mata pelajaran di ${effectiveClass} Semester ${selectedSemester}. Klik "Tambah Jadwal" terlebih dahulu.`,
         'info'
+      );
+      return;
+    }
+    if (!dayCompletion.isComplete) {
+      showToast(
+        `Jadwal belum lengkap sampai Jumat. Lengkapi hari: ${dayCompletion.missingDays.join(', ')} sebelum menyimpan jadwal.`,
+        'error'
       );
       return;
     }
@@ -580,6 +622,7 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
   };
 
   const handleOpenCopyModal = () => {
+    if (layoutMode !== 'matrix') return;
     const firstWithData = visibleClassList.find(
       (cls) => cls !== effectiveClass && (countsByClass[cls] || 0) > 0
     );
@@ -957,98 +1000,185 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
 
       {/* Toolbar (Per Class View) */}
       {viewMode === 'class' && (
-        <div className="no-print flex flex-col gap-3 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex h-10 rounded-lg border border-teal-200/80 bg-teal-50/70 p-1">
-              <button
-                type="button"
-                onClick={() => setLayoutMode('matrix')}
-                className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                  layoutMode === 'matrix'
-                    ? 'bg-teal-700 text-white shadow-sm'
-                    : 'text-teal-900 hover:bg-white'
-                }`}
+        <div className="no-print flex flex-col gap-2.5 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex h-10 rounded-lg border border-teal-200/80 bg-teal-50/70 p-1">
+                <button
+                  type="button"
+                  onClick={() => setLayoutMode('matrix')}
+                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                    layoutMode === 'matrix'
+                      ? 'bg-teal-700 text-white shadow-sm'
+                      : 'text-teal-900 hover:bg-white'
+                  }`}
+                >
+                  Matriks Mingguan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLayoutMode('list')}
+                  className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                    layoutMode === 'list'
+                      ? 'bg-teal-700 text-white shadow-sm'
+                      : 'text-teal-900 hover:bg-white'
+                  }`}
+                >
+                  Daftar Per Hari
+                </button>
+              </div>
+
+              <select
+                aria-label="Filter hari jadwal pelajaran"
+                value={selectedDayFilter}
+                onChange={(e) => setSelectedDayFilter(e.target.value as 'ALL' | ScheduleDay)}
+                className="h-10 rounded-lg border border-teal-200/80 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-teal-700 focus:outline-none"
               >
-                Matriks Mingguan
-              </button>
-              <button
-                type="button"
-                onClick={() => setLayoutMode('list')}
-                className={`whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
-                  layoutMode === 'list'
-                    ? 'bg-teal-700 text-white shadow-sm'
-                    : 'text-teal-900 hover:bg-white'
-                }`}
-              >
-                Daftar Per Hari
-              </button>
+                <option value="ALL">Semua Hari Efektif (Senin–Jumat)</option>
+                {SCHEDULE_DAYS.map((day) => (
+                  <option key={day} value={day}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+
+              <div className="relative flex-1 sm:flex-initial">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari mapel atau guru..."
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 sm:w-56"
+                />
+              </div>
             </div>
 
-            <select
-              aria-label="Filter hari jadwal pelajaran"
-              value={selectedDayFilter}
-              onChange={(e) => setSelectedDayFilter(e.target.value as 'ALL' | ScheduleDay)}
-              className="h-10 rounded-lg border border-teal-200/80 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-teal-700 focus:outline-none"
-            >
-              <option value="ALL">Semua Hari Efektif (Senin–Jumat)</option>
-              {SCHEDULE_DAYS.map((day) => (
-                <option key={day} value={day}>
-                  {day}
-                </option>
-              ))}
-            </select>
-
-            <div className="relative flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari mapel atau guru..."
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15 sm:w-56"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!isClassLocked && (
-              <button
-                type="button"
-                onClick={handleOpenCopyModal}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                <Copy className="h-4 w-4 text-navy-700" />
-                <span>Salin dari Rombel Lain</span>
-              </button>
+            {layoutMode === 'matrix' ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {!isClassLocked && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCopyModal}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    <Copy className="h-4 w-4 text-navy-700" />
+                    <span>Salin dari Rombel Lain</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openAddModal()}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Jadwal</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingBatch || !dayCompletion.isComplete}
+                  onClick={handleSaveSemesterSchedule}
+                  title={
+                    !dayCompletion.isComplete
+                      ? `Lengkapi jadwal sampai Jumat terlebih dahulu. Belum terisi: ${dayCompletion.missingDays.join(', ')}`
+                      : 'Simpan seluruh jadwal Senin–Jumat ke cloud'
+                  }
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                    savingBatch
+                      ? 'bg-emerald-700 text-white opacity-70'
+                      : dayCompletion.isComplete
+                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                      : 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  {savingBatch ? (
+                    <Save className="h-4 w-4 animate-pulse" />
+                  ) : dayCompletion.isComplete ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : (
+                    <Lock className="h-4 w-4" />
+                  )}
+                  <span>
+                    {savingBatch
+                      ? 'Menyimpan...'
+                      : lastSavedText && dayCompletion.isComplete
+                      ? `Simpan (${lastSavedText})`
+                      : 'Simpan Jadwal'}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-600">
+                <Lock className="h-3.5 w-3.5 text-slate-500" />
+                <span>Terkunci · Input &amp; edit hanya di Matriks Mingguan</span>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => openAddModal()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-navy-800"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Tambah Jadwal</span>
-            </button>
-            <button
-              type="button"
-              disabled={savingBatch}
-              onClick={handleSaveSemesterSchedule}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
-            >
-              {savingBatch ? (
-                <Save className="h-4 w-4 animate-pulse" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" />
-              )}
-              <span>
-                {savingBatch
-                  ? 'Menyimpan...'
-                  : lastSavedText
-                  ? `Simpan (${lastSavedText})`
-                  : 'Simpan Jadwal'}
-              </span>
-            </button>
           </div>
+
+          {/* Peringatan / Status Kelengkapan Ringkas di dalam Toolbar */}
+          {layoutMode === 'matrix' && (
+            <div
+              role="status"
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-[11px] leading-tight ${
+                dayCompletion.isComplete
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-amber-200 bg-amber-50/80 text-amber-950'
+              }`}
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                {dayCompletion.isComplete ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                )}
+                {dayCompletion.isComplete ? (
+                  <span>
+                    <strong>Lengkap ({dayCompletion.filledDays.length}/5):</strong>{' '}
+                    Senin–Jumat sudah terisi. Klik <strong>Simpan Jadwal</strong> untuk menyimpan ke cloud.
+                  </span>
+                ) : (
+                  <span>
+                    <strong>Belum lengkap ({dayCompletion.filledDays.length}/5):</strong>{' '}
+                    Lengkapi sampai <strong>Jumat</strong> untuk mengaktifkan Simpan Jadwal · Kurang:{' '}
+                    <strong>{dayCompletion.missingDays.join(', ')}</strong>
+                    {activeClassItems.length === 0 && (
+                      <span className="text-amber-800/90">
+                        {' '}· Jadwal baku Senin &amp; Istirahat I–II aktif
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {SCHEDULE_DAYS.map((day) => {
+                  const count = dayCompletion.counts[day] || 0;
+                  const filled = count > 0;
+                  return filled ? (
+                    <span
+                      key={day}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-800"
+                    >
+                      <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
+                      <span>{day}</span>
+                      <span className="font-mono text-[9px] text-emerald-600">({count})</span>
+                    </span>
+                  ) : (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => openAddModal(day)}
+                      title={`Klik untuk mengisi jadwal hari ${day}`}
+                      className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900 transition-colors hover:border-amber-400 hover:bg-amber-100"
+                    >
+                      <Plus className="h-2.5 w-2.5 text-amber-700" />
+                      <span>{day}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1092,19 +1222,18 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
             </div>
           ) : (
             <div className="space-y-4">
-              {activeClassItems.length === 0 && (
+              {activeClassItems.length === 0 && layoutMode !== 'matrix' && (
                 <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-sky-950">
                   <div>
-                    <strong>Jadwal Baku Sekolah Aktif</strong> — Senin 07.00–07.35 (Upacara Bendera), Istirahat I (08.45–09.00), &amp; Istirahat II (10.45–11.00) otomatis diterapkan untuk {effectiveClass}. Klik <strong>Tambah Jadwal</strong> untuk mengisi mata pelajaran Kurikulum Merdeka.
+                    <strong>Jadwal Baku Sekolah Aktif</strong> — Daftar Per Hari terkunci (hanya lihat). Buka tab <strong>Matriks Mingguan</strong> untuk menambah atau mengubah mata pelajaran Kurikulum Merdeka di {effectiveClass}.
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => openAddModal('Selasa')}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md bg-navy-900 px-3 text-xs font-semibold text-white hover:bg-navy-800"
+                      onClick={() => setLayoutMode('matrix')}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-teal-300 bg-white px-3 text-xs font-semibold text-teal-900 hover:bg-teal-50"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Tambah Jadwal</span>
+                      <span>Buka Matriks Mingguan</span>
                     </button>
                   </div>
                 </div>
@@ -1114,25 +1243,37 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                 /* Weekly Matrix Grid (Senin - Jumat) */
                 <div className="print-table-wrap overflow-x-auto">
                   <table className="print-table w-full min-w-[920px] border-collapse border border-slate-300 text-left text-xs">
-                    <thead>
-                      <tr className="bg-navy-900 text-white">
-                        <th className="w-20 border border-slate-300 px-2 py-2.5 text-center font-semibold">
-                          Nomor
-                        </th>
-                        <th className="w-28 border border-slate-300 px-2.5 py-2.5 text-center font-semibold">
-                          Waktu
-                        </th>
-                        {(selectedDayFilter === 'ALL' ? SCHEDULE_DAYS : [selectedDayFilter]).map(
-                          (day) => (
-                            <th
-                              key={day}
-                              className="border border-slate-300 px-3 py-2.5 text-center font-semibold"
-                            >
-                              {day}
-                            </th>
-                          )
-                        )}
-                      </tr>
+                      <thead>
+                        <tr className="bg-navy-900 text-white">
+                          <th className="w-20 border border-slate-300 px-2 py-2.5 text-center font-semibold">
+                            Nomor
+                          </th>
+                          <th className="w-28 border border-slate-300 px-2.5 py-2.5 text-center font-semibold">
+                            Waktu
+                          </th>
+                          {(selectedDayFilter === 'ALL' ? SCHEDULE_DAYS : [selectedDayFilter]).map(
+                            (day) => {
+                              const count = dayCompletion.counts[day] || 0;
+                              return (
+                                <th
+                                  key={day}
+                                  className="border border-slate-300 px-3 py-2.5 text-center font-semibold"
+                                >
+                                  <span>{day}</span>
+                                  <span
+                                    className={`no-print ml-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                                      count > 0
+                                        ? 'bg-emerald-500/25 text-emerald-100'
+                                        : 'bg-amber-400/25 text-amber-100'
+                                    }`}
+                                  >
+                                    {count > 0 ? `${count} JP` : 'Kosong'}
+                                  </span>
+                                </th>
+                              );
+                            }
+                          )}
+                        </tr>
                     </thead>
                     <tbody>
                       {matrixRows.map((row) => {
@@ -1272,9 +1413,6 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                         <th className="w-48 border border-slate-300 px-3 py-2.5 font-semibold">
                           Keterangan
                         </th>
-                        <th className="no-print w-32 border border-slate-300 px-3 py-2.5 text-right font-semibold">
-                          Aksi
-                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1311,29 +1449,6 @@ export const LessonSchedulesView: React.FC<LessonSchedulesViewProps> = ({
                           </td>
                           <td className="border border-slate-300 px-3 py-2.5 text-slate-600">
                             {row.notes || '-'}
-                          </td>
-                          <td className="no-print border border-slate-300 px-3 py-2.5 text-right">
-                            {row.isFixed || !row.sourceItem ? (
-                              <span className="text-[11px] font-medium text-slate-400">Baku</span>
-                            ) : (
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(row.sourceItem!)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteSlot(row.sourceItem!)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            )}
                           </td>
                         </tr>
                       ))}
