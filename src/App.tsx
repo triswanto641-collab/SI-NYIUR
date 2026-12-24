@@ -21,7 +21,6 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
-  CalendarRange,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
@@ -116,9 +115,6 @@ const KartuNisn = lazyWithRetry(() =>
 );
 const ModulKuView = lazyWithRetry(() =>
   import('./components/ModulKuView').then((m) => ({ default: m.ModulKuView }))
-);
-const RencanaKuView = lazyWithRetry(() =>
-  import('./components/RencanaKuView').then((m) => ({ default: m.RencanaKuView }))
 );
 const NilaiKuView = lazyWithRetry(() =>
   import('./components/NilaiKuView').then((m) => ({ default: m.NilaiKuView }))
@@ -3287,7 +3283,6 @@ export default function App() {
       tab === 'students' ||
       tab === 'jurnalku' ||
       tab === 'cases' ||
-      tab === 'rencanaku' ||
       tab === 'modulku' ||
       tab === 'kisisoal' ||
       tab === 'nilaiku' ||
@@ -3776,7 +3771,7 @@ export default function App() {
     ? 'Pustakawan'
     : 'Guru / User';
   const isAbsensiTab = activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
-  const isHarianKuTab = isAbsensiTab || activeTab === 'jurnalku' || activeTab === 'cases';
+  const isHarianKuTab = isAbsensiTab || activeTab === 'jurnalku';
   const isAsesmenTab = activeTab === 'kisisoal' || activeTab === 'nilaiku' || activeTab === 'raporku';
   const isLibraryTab =
     activeTab === 'library-circulation' ||
@@ -4173,7 +4168,6 @@ export default function App() {
                 activeTab === 'students' ||
                 activeTab === 'jurnalku' ||
                 activeTab === 'cases' ||
-                activeTab === 'rencanaku' ||
                 activeTab === 'modulku' ||
                 activeTab === 'kisisoal' ||
                 activeTab === 'nilaiku' ||
@@ -4219,18 +4213,18 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTab('rencanaku');
+                    setActiveTab('cases');
                     setActiveCustomMenuId(null);
                     setMobileSidebarOpen(false);
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'rencanaku'
+                    activeTab === 'cases'
                       ? 'bg-white text-navy-900 shadow-sm'
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <CalendarRange className={`h-4 w-4 shrink-0 ${activeTab === 'rencanaku' ? 'text-teal-700' : 'text-teal-300'}`} />
-                  <span className="truncate">RencanaKu</span>
+                  <BookOpen className={`h-4 w-4 shrink-0 ${activeTab === 'cases' ? 'text-rose-700' : 'text-rose-300'}`} />
+                  <span className="truncate">Buku Kasus Siswa</span>
                 </button>
 
                 <button
@@ -4548,7 +4542,6 @@ export default function App() {
                 activeTab === 'recap' ||
                 activeTab === 'students' ||
                 activeTab === 'jurnalku' ||
-                activeTab === 'rencanaku' ||
                 activeTab === 'modulku' ||
                 activeTab === 'kisisoal' ||
                 activeTab === 'nilaiku' ||
@@ -4587,8 +4580,6 @@ export default function App() {
                   ? 'JurnalKu'
                   : activeTab === 'cases'
                   ? 'Buku Kasus Siswa'
-                  : activeTab === 'rencanaku'
-                  ? 'RencanaKu'
                   : activeTab === 'modulku'
                   ? 'ModulKu'
                   : activeTab === 'kisisoal'
@@ -4644,8 +4635,6 @@ export default function App() {
                   ? `Pendidik & Tenaga Kependidikan (Guru / Staf) · ${settings.schoolName}`
                   : activeTab === 'master-students'
                   ? `Database Induk Siswa Lintas Kelas · ${settings.schoolName}`
-                  : activeTab === 'rencanaku'
-                  ? `Bank CP/TP/ATP, Program Tahunan (Prota) & Program Semester (Promes) · ${settings.schoolName}`
                   : activeTab === 'modulku'
                   ? `Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C) · ${settings.schoolName}`
                   : activeTab === 'kisisoal'
@@ -4743,7 +4732,7 @@ export default function App() {
             </div>
           )}
           {isHarianKuTab && (
-            <div className={`no-print mx-auto mb-5 flex flex-col gap-2.5 rounded-2xl border-2 border-orange-600 bg-orange-500 p-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+            <div className={`no-print mx-auto mb-5 flex flex-col gap-2.5 rounded-2xl border border-sky-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0369A1_60%,#0284C7_100%)] p-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="tablist"
@@ -4758,8 +4747,8 @@ export default function App() {
                   }}
                   className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
                     isAbsensiTab
-                      ? 'bg-white text-orange-700 shadow-sm'
-                      : 'text-white hover:bg-orange-600/80'
+                      ? 'bg-white text-sky-900 shadow-sm'
+                      : 'text-sky-50 hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   <ClipboardCheck className="h-4 w-4 shrink-0" />
@@ -4772,32 +4761,18 @@ export default function App() {
                   onClick={() => setActiveTab('jurnalku')}
                   className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
                     activeTab === 'jurnalku'
-                      ? 'bg-white text-orange-700 shadow-sm'
-                      : 'text-white hover:bg-orange-600/80'
+                      ? 'bg-white text-sky-900 shadow-sm'
+                      : 'text-sky-50 hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   <NotebookPen className="h-4 w-4 shrink-0" />
                   <span>JurnalKu</span>
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'cases'}
-                  onClick={() => setActiveTab('cases')}
-                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
-                    activeTab === 'cases'
-                      ? 'bg-white text-rose-700 shadow-sm ring-1 ring-rose-200'
-                      : 'text-white hover:bg-orange-600/80'
-                  }`}
-                >
-                  <BookOpen className="h-4 w-4 shrink-0" />
-                  <span>Buku Kasus Siswa</span>
-                </button>
               </div>
 
-              {isAbsensiTab && (
-                <div className="flex items-center gap-2 border-t border-orange-400/70 pt-2 sm:border-t-0 sm:pt-0">
-                  <label htmlFor="harianku-class-select" className="whitespace-nowrap text-xs font-bold text-white">
+              {isAbsensiTab ? (
+                <div className="flex items-center gap-2 border-t border-white/20 pt-2 sm:border-t-0 sm:pt-0">
+                  <label htmlFor="harianku-class-select" className="whitespace-nowrap text-xs font-bold text-sky-50">
                     Kelas:
                   </label>
                   <select
@@ -4805,7 +4780,7 @@ export default function App() {
                     value={activeClass}
                     disabled={absensiClasses.length <= 1}
                     onChange={(e) => setActiveClass(e.target.value as ClassName)}
-                    className="h-9 min-w-[140px] rounded-lg border border-orange-300 bg-white px-3 text-xs font-semibold text-orange-950 focus:border-white focus:outline-none focus:ring-2 focus:ring-white/40 disabled:cursor-default disabled:bg-orange-50 disabled:text-orange-900"
+                    className="h-9 min-w-[140px] rounded-lg border border-sky-200/80 bg-white px-3 text-xs font-semibold text-navy-900 focus:border-white focus:outline-none focus:ring-2 focus:ring-white/40 disabled:cursor-default disabled:bg-sky-50 disabled:text-navy-900"
                   >
                     {absensiClasses.map((cls) => (
                       <option key={cls} value={cls}>
@@ -4814,12 +4789,16 @@ export default function App() {
                     ))}
                   </select>
                 </div>
+              ) : (
+                <span className="hidden px-2 text-xs font-semibold text-sky-50/95 sm:inline">
+                  Presensi &amp; Jurnal Harian Kelas
+                </span>
               )}
             </div>
           )}
 
           {isAsesmenTab && (
-            <div className={`no-print mx-auto mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border-2 border-amber-500 bg-yellow-400 p-2.5 shadow-sm ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+            <div className={`no-print mx-auto mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0D736B_52%,#059669_100%)] p-2.5 shadow-sm ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="tablist"
@@ -4832,8 +4811,8 @@ export default function App() {
                   onClick={() => setActiveTab('kisisoal')}
                   className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
                     activeTab === 'kisisoal'
-                      ? 'bg-white text-amber-950 shadow-sm ring-1 ring-amber-500/40'
-                      : 'text-amber-950 hover:bg-yellow-300/80'
+                      ? 'bg-white text-emerald-900 shadow-sm'
+                      : 'text-emerald-50 hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   <FileCheck2 className="h-4 w-4 shrink-0" />
@@ -4846,8 +4825,8 @@ export default function App() {
                   onClick={() => setActiveTab('nilaiku')}
                   className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
                     activeTab === 'nilaiku'
-                      ? 'bg-white text-amber-950 shadow-sm ring-1 ring-amber-500/40'
-                      : 'text-amber-950 hover:bg-yellow-300/80'
+                      ? 'bg-white text-emerald-900 shadow-sm'
+                      : 'text-emerald-50 hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   <ClipboardList className="h-4 w-4 shrink-0" />
@@ -4860,15 +4839,15 @@ export default function App() {
                   onClick={() => setActiveTab('raporku')}
                   className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
                     activeTab === 'raporku'
-                      ? 'bg-white text-amber-950 shadow-sm ring-1 ring-amber-500/40'
-                      : 'text-amber-950 hover:bg-yellow-300/80'
+                      ? 'bg-white text-emerald-900 shadow-sm'
+                      : 'text-emerald-50 hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   <Award className="h-4 w-4 shrink-0" />
                   <span>RaporKu</span>
                 </button>
               </div>
-              <span className="hidden px-2 text-xs font-bold text-amber-950 sm:inline">
+              <span className="hidden px-2 text-xs font-semibold text-emerald-50/95 sm:inline">
                 Asesmen &amp; Penilaian Kelas
               </span>
             </div>
@@ -5331,19 +5310,6 @@ export default function App() {
                 canAccessCirculation={canAccessCirculation}
                 canManageLibrary={canManageLibrary}
                 uid={uid}
-              />
-            )}
-
-            {activeTab === 'rencanaku' && (
-              <RencanaKuView
-                settings={settings}
-                teachersList={teachersList}
-                defaultTeacherName={
-                  loggedInTeacherIdentity.name ||
-                  userProfile?.displayName ||
-                  firebaseUser.displayName ||
-                  ''
-                }
               />
             )}
 
