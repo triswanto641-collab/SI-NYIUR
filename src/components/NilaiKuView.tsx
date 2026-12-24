@@ -384,6 +384,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
       effectiveClass,
       activeSubject
     );
+    const targetSubjKey = activeSubject.trim().toLowerCase().replace(/\s+/g, ' ');
     return (
       nilaiKuConfigs.find((cfg) => cfg.id === expectedId) ||
       nilaiKuConfigs.find(
@@ -391,7 +392,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
           cfg.academicYear === academicYear &&
           cfg.semester === semester &&
           cfg.className === effectiveClass &&
-          cfg.subjectName === activeSubject
+          cfg.subjectName.trim().toLowerCase().replace(/\s+/g, ' ') === targetSubjKey
       )
     );
   }, [nilaiKuConfigs, academicYear, semester, effectiveClass, activeSubject]);
@@ -409,12 +410,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
 
   const savedByStudentId = useMemo(() => {
     const map: Record<string, NilaiKuGradeRecord> = {};
+    const targetSubjKey = activeSubject.trim().toLowerCase().replace(/\s+/g, ' ');
     nilaiKuGrades.forEach((g) => {
       if (
         g.academicYear === academicYear &&
         g.semester === semester &&
         g.className === effectiveClass &&
-        g.subjectName === activeSubject
+        g.subjectName.trim().toLowerCase().replace(/\s+/g, ' ') === targetSubjKey
       ) {
         map[g.studentId] = g;
       }
@@ -638,10 +640,26 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     return Array.from(ids);
   }, [savedByStudentId, savedByDocId, classStudents, academicYear, semester, effectiveClass, activeSubject]);
 
+  const raporGradeIdsForSubject = useMemo(() => {
+    const ids = new Set<string>();
+    Object.values(raporByStudentId).forEach((g) => ids.add(g.id));
+    classStudents.forEach((stu) => {
+      const expectedRaporDocId = buildRaporGradeDocId(
+        academicYear,
+        semester,
+        effectiveClass,
+        activeSubject,
+        stu.id
+      );
+      if (raporByDocId[expectedRaporDocId]) ids.add(expectedRaporDocId);
+    });
+    return Array.from(ids);
+  }, [raporByStudentId, raporByDocId, classStudents, academicYear, semester, effectiveClass, activeSubject]);
+
   const hasAnyDeletableGrades = useMemo(() => {
-    if (savedGradeIdsForSubject.length > 0) return true;
+    if (savedGradeIdsForSubject.length > 0 || raporGradeIdsForSubject.length > 0) return true;
     return classStudents.some((stu) => rowSummariesByStudentId[stu.id]?.hasAnyDraftText);
-  }, [savedGradeIdsForSubject, classStudents, rowSummariesByStudentId]);
+  }, [savedGradeIdsForSubject, raporGradeIdsForSubject, classStudents, rowSummariesByStudentId]);
 
   const activeContextKey = `${academicYear}|${semester}|${effectiveClass}|${activeSubject}`;
 
@@ -1134,7 +1152,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
           docIdsToDeleteIfEmptied.push(existingRecord.id);
           emptiedStudentIds.push(stu.id);
         }
-        if (existingRapor && existingRecord) {
+        if (existingRapor) {
           raporDocIdsToDelete.push(existingRapor.id);
         }
         return;
@@ -1248,9 +1266,17 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
         const uniqueRaporDeleteIds = Array.from(
           new Set(
             raporDocIdsToDelete.concat(
-              emptiedStudentIds
-                .map((sid) => raporByStudentId[sid]?.id)
-                .filter((id): id is string => Boolean(id))
+              emptiedStudentIds.flatMap((sid) => {
+                const expectedId = buildRaporGradeDocId(
+                  academicYear,
+                  semester,
+                  effectiveClass,
+                  activeSubject,
+                  sid
+                );
+                const existingId = raporByStudentId[sid]?.id || raporByDocId[expectedId]?.id;
+                return existingId ? [existingId, expectedId] : [expectedId];
+              })
             )
           )
         );
@@ -1338,9 +1364,14 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
             setDeletingStudentId(stu.id);
             try {
               await deleteNilaiKuGradeInFirestore(existingSaved.id);
-              if (existingRapor) {
+              const raporDeleteIds = Array.from(
+                new Set(
+                  [existingRapor?.id, expectedRaporDocId].filter((id): id is string => Boolean(id))
+                )
+              );
+              if (raporDeleteIds.length > 0) {
                 try {
-                  await deleteRaporGradesBatchInFirestore([existingRapor.id]);
+                  await deleteRaporGradesBatchInFirestore(raporDeleteIds);
                 } catch (syncErr) {
                   console.error('Delete synced RaporKu grade error:', syncErr);
                 }
@@ -1366,8 +1397,20 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
     const savedCount = savedGradeIdsForSubject.length;
     const raporIdsToRemove = Array.from(
       new Set(
-        classStudents
-          .map((stu) => {
+        raporGradeIdsForSubject.concat(
+          classStudents.flatMap((stu) => {
+            const hasNilaiKuDoc = Boolean(
+              savedByStudentId[stu.id] ||
+                savedByDocId[
+                  buildNilaiKuGradeDocId(
+                    academicYear,
+                    semester,
+                    effectiveClass,
+                    activeSubject,
+                    stu.id
+                  )
+                ]
+            );
             const expectedRaporDocId = buildRaporGradeDocId(
               academicYear,
               semester,
@@ -1375,9 +1418,13 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               activeSubject,
               stu.id
             );
-            return (raporByStudentId[stu.id] || raporByDocId[expectedRaporDocId])?.id;
+            const matchedId = (raporByStudentId[stu.id] || raporByDocId[expectedRaporDocId])?.id;
+            if (hasNilaiKuDoc) {
+              return matchedId ? [matchedId, expectedRaporDocId] : [expectedRaporDocId];
+            }
+            return matchedId ? [matchedId] : [];
           })
-          .filter((id): id is string => Boolean(id))
+        )
       )
     );
 
@@ -1390,6 +1437,11 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
             Sebanyak <strong>{savedCount} nilai siswa tersimpan</strong> beserta seluruh isian pada tabel{' '}
             <strong>{activeSubject}</strong> ({effectiveClass}) akan dihapus
             {raporIdsToRemove.length > 0 ? ' (termasuk nilai tersinkron di RaporKu)' : ''}. Struktur kolom Lingkup Materi &amp; TP tetap dipertahankan. Lanjutkan?
+          </span>
+        ) : raporGradeIdsForSubject.length > 0 ? (
+          <span>
+            Bersihkan <strong>{raporGradeIdsForSubject.length} sisa nilai tersinkron di RaporKu</strong> pada tabel{' '}
+            <strong>{activeSubject}</strong> ({effectiveClass})?
           </span>
         ) : (
           <span>
@@ -1408,7 +1460,7 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               if (savedCount > 0) {
                 await deleteNilaiKuGradesBatchInFirestore(savedGradeIdsForSubject);
               }
-              if (savedCount > 0 && raporIdsToRemove.length > 0) {
+              if (raporIdsToRemove.length > 0) {
                 try {
                   await deleteRaporGradesBatchInFirestore(raporIdsToRemove);
                 } catch (syncErr) {
@@ -1424,7 +1476,9 @@ export const NilaiKuView: React.FC<NilaiKuViewProps> = ({
               showToast(
                 savedCount > 0
                   ? `${savedCount} nilai ${activeSubject} (${effectiveClass}) berhasil dihapus.`
-                  : `Isian nilai sementara ${activeSubject} (${effectiveClass}) dibersihkan.`,
+                  : raporGradeIdsForSubject.length > 0
+                    ? `${raporGradeIdsForSubject.length} sisa nilai tersinkron di RaporKu berhasil dibersihkan.`
+                    : `Isian nilai sementara ${activeSubject} (${effectiveClass}) dibersihkan.`,
                 'success'
               );
             } catch (err) {

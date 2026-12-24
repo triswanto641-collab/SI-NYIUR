@@ -150,7 +150,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
   const resolvedScoreByStudentId = useMemo(() => {
     const map: Record<
       string,
-      { score: number | null; source: 'nilaiku' | 'legacy' | 'empty' }
+      { score: number | null; source: 'nilaiku' | 'empty' }
     > = {};
     students.forEach((stu) => {
       const liveEntry = liveNilaiKuScoreMap[stu.id];
@@ -158,34 +158,10 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
         map[stu.id] = { score: liveEntry.roundedScore, source: 'nilaiku' };
         return;
       }
-      const expectedDocId = buildRaporGradeDocId(
-        academicYear,
-        semester,
-        activeClass,
-        selectedSubject,
-        stu.id
-      );
-      const existing = savedByStudentId[stu.id] || savedByDocId[expectedDocId];
-      if (existing && typeof existing.score === 'number' && Number.isFinite(existing.score)) {
-        map[stu.id] = {
-          score: Math.max(0, Math.min(100, Math.round(existing.score))),
-          source: 'legacy',
-        };
-        return;
-      }
       map[stu.id] = { score: null, source: 'empty' };
     });
     return map;
-  }, [
-    students,
-    liveNilaiKuScoreMap,
-    savedByStudentId,
-    savedByDocId,
-    academicYear,
-    semester,
-    activeClass,
-    selectedSubject,
-  ]);
+  }, [students, liveNilaiKuScoreMap]);
 
   // Hydrate TP & description drafts on context switch while preserving unsaved local edits
   useEffect(() => {
@@ -590,9 +566,7 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                           title={
                             scoreInfo.source === 'nilaiku'
                               ? 'Nilai otomatis dari Nilai Akhir di menu NilaiKu (terkunci)'
-                              : scoreInfo.source === 'legacy'
-                                ? 'Nilai tersimpan sebelumnya (terkunci — perbarui lewat menu NilaiKu)'
-                                : 'Nilai terkunci — silakan isi nilai melalui menu NilaiKu'
+                              : 'Nilai terkunci — silakan isi nilai melalui menu NilaiKu'
                           }
                           aria-label={`Nilai Rapor ${stu.name} (terkunci)`}
                           className={`flex h-10 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border px-2.5 font-mono text-sm font-bold tabular-nums select-none ${
@@ -617,11 +591,6 @@ export const RaporInputNilaiTab: React.FC<RaporInputNilaiTabProps> = ({
                             }`}
                           >
                             {belowKkm ? `< KKM (${kkm})` : 'Tuntas'}
-                          </p>
-                        )}
-                        {scoreInfo.source === 'legacy' && (
-                          <p className="text-center text-[10px] font-medium text-slate-400">
-                            Data lama
                           </p>
                         )}
                       </td>

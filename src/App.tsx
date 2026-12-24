@@ -435,9 +435,12 @@ export default function App() {
     visitedTabs.has('jurnalku') ||
     visitedTabs.has('kisisoal');
   const hasVisitedRaporkuTab = visitedTabs.has('raporku');
+  const hasVisitedRaporGradesTab =
+    visitedTabs.has('raporku') || visitedTabs.has('nilaiku');
   const hasVisitedJurnalkuTab = visitedTabs.has('jurnalku');
   const hasVisitedKisisoalTab = visitedTabs.has('kisisoal');
-  const hasVisitedNilaikuTab = visitedTabs.has('nilaiku');
+  const hasVisitedNilaikuTab =
+    visitedTabs.has('nilaiku') || visitedTabs.has('raporku');
   const hasVisitedSettingsTab = visitedTabs.has('settings');
   const hasVisitedSupervisionTab = visitedTabs.has('supervision');
 
@@ -2038,9 +2041,9 @@ export default function App() {
     return () => unsubRaporTpConfigs();
   }, [authReady, firebaseUser, hasVisitedRaporTpTab]);
 
-  // Tab-Scoped Listeners: RaporKu & Kokurikuler (once RaporKu tab is visited)
+  // Tab-Scoped Listener: RaporKu Grades (shared by RaporKu and NilaiKu for live sync & delete propagation)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !hasVisitedRaporkuTab) return;
+    if (!authReady || !firebaseUser || !hasVisitedRaporGradesTab) return;
 
     const unsubRaporGrades = subscribeFirestoreQuery({
       collectionName: 'raporku_grades',
@@ -2089,6 +2092,15 @@ export default function App() {
         handleListenerErrorRef.current(error, OperationType.LIST, 'raporku_grades', false);
       },
     });
+
+    return () => {
+      unsubRaporGrades();
+    };
+  }, [authReady, firebaseUser, hasVisitedRaporGradesTab]);
+
+  // Tab-Scoped Listeners: RaporKu Supplements & Kokurikuler (once RaporKu tab is visited)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !hasVisitedRaporkuTab) return;
 
     const unsubRaporSupplements = subscribeFirestoreQuery({
       collectionName: 'raporku_kelengkapan',
@@ -2314,7 +2326,6 @@ export default function App() {
     });
 
     return () => {
-      unsubRaporGrades();
       unsubRaporSupplements();
       unsubKokurikulerActivities();
       unsubKokurikulerRecords();
