@@ -217,7 +217,7 @@ export async function exportModel8355ClassPdfF4(params: {
   doc.setTextColor(15, 23, 42);
   doc.text('Mengetahui,', leftX, sigY);
   doc.text('Kepala Sekolah', leftX, sigY + 4.5);
-  drawPrincipalSignatureInPdf(doc, settings, leftX, sigY + 5.5, {
+  drawPrincipalSignatureInPdf(doc, settings, leftX, sigY + 2.5, {
     align: 'left',
     widthMm: 30,
     heightMm: 14,
@@ -227,17 +227,17 @@ export async function exportModel8355ClassPdfF4(params: {
   doc.text(`Wali ${activeClass}`, rightX, sigY + 4.5);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(settings.principalName || '........................................', leftX, sigY + 21);
-  doc.text(teacher?.name || '........................................', rightX, sigY + 21);
+  doc.text(settings.principalName || '........................................', leftX, sigY + 16.5);
+  doc.text(teacher?.name || '........................................', rightX, sigY + 16.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.text(
     settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -',
     leftX,
-    sigY + 25.5
+    sigY + 21
   );
-  doc.text(teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -', rightX, sigY + 25.5);
+  doc.text(teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -', rightX, sigY + 21);
 
   const safeClass = activeClass.replace(/\s+/g, '_');
   const filename = `Model_8355_${safeClass}_F4.pdf`;
@@ -352,19 +352,19 @@ export async function exportModel8355SummaryPdfF4(params: {
   doc.setTextColor(15, 23, 42);
   doc.text(`${city}, ${todayDisplay}`, rightX, sigY);
   doc.text('Kepala Sekolah,', rightX, sigY + 4.5);
-  drawPrincipalSignatureInPdf(doc, settings, rightX, sigY + 5.5, {
+  drawPrincipalSignatureInPdf(doc, settings, rightX, sigY + 2.5, {
     align: 'left',
     widthMm: 30,
     heightMm: 14,
   });
   doc.setFont('helvetica', 'bold');
-  doc.text(settings.principalName || '........................................', rightX, sigY + 21);
+  doc.text(settings.principalName || '........................................', rightX, sigY + 16.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.text(
     settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -',
     rightX,
-    sigY + 25.5
+    sigY + 21
   );
 
   const filename = 'Rekap_Model_8355_Sekolah_F4.pdf';

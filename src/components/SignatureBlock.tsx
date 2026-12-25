@@ -44,7 +44,7 @@ export const SignatureBlock: React.FC<SignatureBlockProps> = ({
             {city}, {dateDisplayText}
           </p>
           <p className="font-medium">Wali {activeClass}</p>
-          <div className="h-16" />
+          <div className="h-10" />
           <p className="font-bold underline decoration-slate-400 underline-offset-4">
             {teacher?.name || '........................................'}
           </p>

@@ -735,7 +735,7 @@ function appendRaporStudentToPdf(
   doc.setFontSize(8.5);
   doc.text('Mengetahui,', centerX, headY, { align: 'center' });
   doc.text('Kepala Sekolah,', centerX, headY + 4.5, { align: 'center' });
-  drawPrincipalSignatureInPdf(doc, settings, centerX, headY + 5.5, {
+  drawPrincipalSignatureInPdf(doc, settings, centerX, headY + 2.5, {
     align: 'center',
     widthMm: 32,
     heightMm: 14,
@@ -746,7 +746,7 @@ function appendRaporStudentToPdf(
     settings.principalName || '........................................',
     110
   ) as string[];
-  doc.text(principalNameLines, centerX, headY + 21, {
+  doc.text(principalNameLines, centerX, headY + 16.5, {
     align: 'center',
   });
   const principalNipOffset = Math.max(0, principalNameLines.length - 1) * 3.8;
@@ -755,7 +755,7 @@ function appendRaporStudentToPdf(
   doc.text(
     settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -',
     centerX,
-    headY + 25.5 + principalNipOffset,
+    headY + 21 + principalNipOffset,
     { align: 'center' }
   );
 }

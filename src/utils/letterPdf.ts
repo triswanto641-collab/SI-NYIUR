@@ -149,12 +149,12 @@ export async function buildLetterArchivePdfBlob(params: {
   y += 5;
   doc.setFont('helvetica', 'bold');
   doc.text('Kepala Sekolah,', sigX, y);
-  drawPrincipalSignatureInPdf(doc, settings, sigX, y + 2, {
+  drawPrincipalSignatureInPdf(doc, settings, sigX, y - 2, {
     align: 'left',
     widthMm: 32,
     heightMm: 14,
   });
-  y += 20;
+  y += 13.5;
   doc.text(settings.principalName || '_________________________', sigX, y);
   y += 4.8;
   doc.setFont('helvetica', 'normal');

@@ -477,9 +477,9 @@ export async function downloadGeneratedLetterPdf(params: {
 
   const roleLines = doc.splitTextToSize(content.signatureRole, sigW) as string[];
   doc.text(roleLines, sigX, y);
-  y += roleLines.length * (lineH * 0.95) + 1.5;
+  y += roleLines.length * (lineH * 0.95);
 
-  const sigSpaceTop = y;
+  const sigSpaceTop = y - 2.5;
   const hasTtd =
     format.showPrincipalSignature &&
     Boolean(schoolSettings?.ttdKepsek && schoolSettings.ttdKepsek.startsWith('data:image/'));
@@ -490,7 +490,7 @@ export async function downloadGeneratedLetterPdf(params: {
       heightMm: LETTER_SIGNATURE_LAYOUT.sigImageHeightMm,
     });
   }
-  y += LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm + 2.5;
+  y += LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm + 1.5;
 
   const signerName = content.signatureName || '........................................';
   doc.setFont('helvetica', 'bold');

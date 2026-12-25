@@ -395,10 +395,10 @@ export const LetterPaperPreview: React.FC<LetterPaperPreviewProps> = ({
           {content.layout === 'centered-title' && (
             <p className="mb-[0.6mm] whitespace-nowrap">{content.signaturePlaceDate}</p>
           )}
-          <p className="mb-[1mm] leading-[1.2]">{content.signatureRole}</p>
+          <p className="mb-0 leading-[1.2]">{content.signatureRole}</p>
 
           <div
-            className="my-[1mm] flex items-center justify-start overflow-visible"
+            className="my-0 flex items-center justify-start overflow-visible"
             style={{
               height: `${LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm}mm`,
             }}
@@ -407,14 +407,14 @@ export const LetterPaperPreview: React.FC<LetterPaperPreviewProps> = ({
               <div
                 style={{
                   width: `${LETTER_SIGNATURE_LAYOUT.sigImageWidthMm}mm`,
-                  height: `${LETTER_SIGNATURE_LAYOUT.sigImageHeightMm}mm`,
+                  height: `${LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm}mm`,
                 }}
                 className="flex items-center justify-start overflow-visible"
               >
                 <PrincipalSignatureImage
                   settings={schoolSettings}
                   align="left"
-                  heightClass="h-[15mm]"
+                  heightClass="h-[10mm]"
                 />
               </div>
             ) : (

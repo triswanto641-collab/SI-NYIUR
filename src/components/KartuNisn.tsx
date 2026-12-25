@@ -595,7 +595,7 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
             <p className="text-[4.7pt] font-bold leading-tight text-slate-900">
               {principalTitle}
             </p>
-            <div className="relative mx-auto flex h-[9.5mm] w-[28mm] items-center justify-center overflow-visible">
+            <div className="relative z-10 mx-auto flex h-[7mm] w-[28mm] items-center justify-center overflow-visible">
               {signatureSrc ? (
                 <img
                   src={signatureSrc}
@@ -913,7 +913,7 @@ function drawPdfCardBack(params: {
     const baseH = 9.6;
     const drawW = baseW * sigT.scale;
     const drawH = baseH * sigT.scale;
-    const centerY = y + 36.2 + baseH / 2 + sigT.offsetY;
+    const centerY = y + 34.4 + baseH / 2 + sigT.offsetY;
     const centerX = sigCenterX + sigT.offsetX;
     drawImageDataUrlInPdf(doc, signatureDataUrl, centerX - drawW / 2, centerY - drawH / 2, drawW, drawH);
   }
@@ -923,14 +923,14 @@ function drawPdfCardBack(params: {
   const nameLineHalf = Math.min(18, Math.max(7, (doc.getTextWidth(principalName) + 1.6) / 2));
   doc.setDrawColor(51, 65, 85);
   doc.setLineWidth(0.25);
-  doc.line(sigCenterX - nameLineHalf, y + 46.2, sigCenterX + nameLineHalf, y + 46.2);
+  doc.line(sigCenterX - nameLineHalf, y + 43.8, sigCenterX + nameLineHalf, y + 43.8);
   doc.setTextColor(15, 23, 42);
-  doc.text(principalName, sigCenterX, y + 48.5, { align: 'center' });
+  doc.text(principalName, sigCenterX, y + 46.1, { align: 'center' });
 
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(4.9);
-  doc.text(principalNip ? `NIP. ${principalNip}` : 'NIP. -', sigCenterX, y + 50.8, {
+  doc.text(principalNip ? `NIP. ${principalNip}` : 'NIP. -', sigCenterX, y + 48.4, {
     align: 'center',
   });
 
@@ -1706,7 +1706,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               <div className="mt-2 w-[210px] overflow-visible rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <p className="text-[10px] text-slate-600">Jelu Air, {printDateLabel}</p>
                 <p className="text-[10px] font-bold text-slate-900">{principalMeta.title}</p>
-                <div className="relative mx-auto flex h-[12.6mm] w-[34.6mm] items-center justify-center overflow-visible">
+                <div className="relative z-10 mx-auto flex h-[9.4mm] w-[34.6mm] items-center justify-center overflow-visible">
                   {activeSignatureSrc ? (
                     <img
                       src={activeSignatureSrc}

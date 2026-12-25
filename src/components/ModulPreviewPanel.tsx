@@ -1064,7 +1064,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
             {hasContent && (
               <div className="signature-block mt-8 border-t border-slate-300 pt-6">
                 <div className="signature-grid grid grid-cols-1 sm:grid-cols-2 gap-8 text-xs text-slate-900">
-                  <div className="space-y-1">
+                  <div>
                     <p className="text-slate-700">Mengetahui,</p>
                     <p className="font-semibold text-slate-900">Kepala Sekolah</p>
                     <PrincipalSignatureImage settings={settings} align="left" />
@@ -1076,12 +1076,12 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
                     </p>
                   </div>
 
-                  <div className="space-y-1">
+                  <div>
                     <p className="text-slate-700">
                       Tanggal, .........................................
                     </p>
                     <p className="font-semibold text-slate-900">Guru Kelas / Penyusun,</p>
-                    <div className="h-16" aria-hidden="true" />
+                    <div className="h-10" aria-hidden="true" />
                     <p className="font-bold underline underline-offset-2 text-slate-900">
                       {namaPenyusunDisplay}
                     </p>

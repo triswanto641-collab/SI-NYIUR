@@ -198,7 +198,7 @@ export async function exportRekapNilaiPdfA4Landscape(params: {
   doc.setTextColor(15, 23, 42);
   doc.text('Mengetahui,', marginX + 10, y);
   doc.text('Kepala Sekolah,', marginX + 10, y + 4.2);
-  drawPrincipalSignatureInPdf(doc, settings, marginX + 10, y + 5.2, {
+  drawPrincipalSignatureInPdf(doc, settings, marginX + 10, y + 2.2, {
     align: 'left',
     widthMm: 30,
     heightMm: 13.5,
@@ -208,20 +208,20 @@ export async function exportRekapNilaiPdfA4Landscape(params: {
   doc.text(`Wali ${className},`, A4_LANDSCAPE_WIDTH_MM - marginX - 70, y + 4.2);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(settings.principalName || '........................................', marginX + 10, y + 20);
-  doc.text(teacher?.name || '........................................', A4_LANDSCAPE_WIDTH_MM - marginX - 70, y + 20);
+  doc.text(settings.principalName || '........................................', marginX + 10, y + 15.8);
+  doc.text(teacher?.name || '........................................', A4_LANDSCAPE_WIDTH_MM - marginX - 70, y + 15.8);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.text(
     settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -',
     marginX + 10,
-    y + 24.5
+    y + 20.2
   );
   doc.text(
     teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -',
     A4_LANDSCAPE_WIDTH_MM - marginX - 70,
-    y + 24.5
+    y + 20.2
   );
 
   const safeClass = className.replace(/[^\w-]+/g, '_');

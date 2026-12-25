@@ -718,7 +718,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
           <div>
             <p>Mengetahui,</p>
             <p>Kepala Sekolah,</p>
-            <PrincipalSignatureImage settings={settings} align="left" heightClass="h-14" />
+            <PrincipalSignatureImage settings={settings} align="left" heightClass="h-10" />
             <p className="font-bold">
               {settings.principalName || '........................................'}
             </p>
@@ -731,7 +731,7 @@ export const RaporRekapNilaiTab: React.FC<RaporRekapNilaiTabProps> = ({
               {settings.city || 'Jakarta'}, {formatIndonesianDate(getLocalDateISO())}
             </p>
             <p>Wali {effectiveClass},</p>
-            <div className="h-14" />
+            <div className="h-10" />
             <p className="font-bold">
               {activeTeacher?.name || '........................................'}
             </p>

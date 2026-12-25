@@ -14,7 +14,7 @@ interface PrincipalSignatureImageProps {
 export const PrincipalSignatureImage: React.FC<PrincipalSignatureImageProps> = ({
   settings,
   align = 'left',
-  heightClass = 'h-16',
+  heightClass = 'h-10',
   className = '',
 }) => {
   const src = typeof settings?.ttdKepsek === 'string' ? settings.ttdKepsek.trim() : '';
@@ -27,7 +27,7 @@ export const PrincipalSignatureImage: React.FC<PrincipalSignatureImageProps> = (
 
   return (
     <div
-      className={`relative flex ${heightClass} items-center overflow-visible ${
+      className={`relative z-10 flex ${heightClass} items-center overflow-visible ${
         align === 'center' ? 'justify-center' : 'justify-start'
       } ${className}`}
     >
@@ -35,10 +35,10 @@ export const PrincipalSignatureImage: React.FC<PrincipalSignatureImageProps> = (
         <img
           src={src}
           alt="Tanda tangan dan stempel Kepala Sekolah"
-          className="pointer-events-none max-h-16 w-auto max-w-[190px] object-contain select-none"
+          className="pointer-events-none max-h-[58px] w-auto max-w-[190px] object-contain select-none"
           style={{
             mixBlendMode: 'multiply',
-            transform: `translate(${offsetX}px, ${offsetY}px) scale(${scale})`,
+            transform: `translate(${offsetX}px, ${offsetY - 2}px) scale(${scale})`,
             transformOrigin: align === 'center' ? 'center center' : 'left center',
           }}
         />

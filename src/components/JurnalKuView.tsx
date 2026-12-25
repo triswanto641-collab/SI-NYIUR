@@ -1305,7 +1305,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               {settings.city || 'Tempat'}, {todayDisplay}
             </p>
             <p>Guru / Wali {effectiveClass},</p>
-            <div className="h-14" />
+            <div className="h-10" />
             <p className="font-bold underline">{resolvedTeacherName}</p>
             <p>{activeTeacher?.nip ? `NIP. ${activeTeacher.nip}` : 'NIP. -'}</p>
           </div>

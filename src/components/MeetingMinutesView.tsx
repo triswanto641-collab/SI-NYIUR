@@ -1724,7 +1724,7 @@ export const MeetingMinutesView: React.FC<MeetingMinutesViewProps> = ({
               <div className="text-center">
                 <p>Mengetahui,</p>
                 <p>Kepala Sekolah</p>
-                <div className="relative mx-auto my-2 flex h-16 items-center justify-center">
+                <div className="relative mx-auto my-0 flex h-10 items-center justify-center">
                   <PrincipalSignatureImage settings={settings} align="center" />
                 </div>
                 <p className="font-bold underline">
@@ -1740,7 +1740,7 @@ export const MeetingMinutesView: React.FC<MeetingMinutesViewProps> = ({
                   {previewItem.meetingDate ? formatIndonesianDate(previewItem.meetingDate) : ''}
                 </p>
                 <p>Notulis</p>
-                <div className="my-2 h-16" />
+                <div className="my-0 h-10" />
                 <p className="font-bold underline">
                   {previewItem.notetakerName || '...........................'}
                 </p>

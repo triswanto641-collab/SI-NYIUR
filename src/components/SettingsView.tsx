@@ -1226,9 +1226,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <div className="flex min-h-[104px] w-full sm:w-52 shrink-0 flex-col items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-center shadow-xs">
+                  <div className="flex min-h-[96px] w-full sm:w-52 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-center shadow-xs">
                     <p className="text-[10px] font-medium text-slate-500">Mengetahui, Kepala Sekolah</p>
-                    <PrincipalSignatureImage settings={formSettings} align="center" heightClass="h-14" />
+                    <PrincipalSignatureImage settings={formSettings} align="center" heightClass="h-10" />
                     <p className="w-full truncate text-[10px] font-bold underline decoration-slate-400 underline-offset-2 text-slate-800">
                       {formSettings.principalName || 'Nama Kepala Sekolah'}
                     </p>
@@ -1262,9 +1262,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             maxHeight: 320,
                             maxDataUrlLength: 220_000,
                             preserveTransparency: true,
+                            forcePng: true,
+                            removeWhiteBackground: true,
                           });
                           setFormSettings((p) => ({ ...p, ttdKepsek: dataUrl }));
-                          showToast('TTD Kepala Sekolah siap. Atur ukuran bila perlu lalu klik "Simpan Pengaturan".', 'success');
+                          showToast('TTD Kepala Sekolah otomatis dikonversi ke PNG transparan. Atur ukuran/posisi bila perlu lalu klik "Simpan Pengaturan".', 'success');
                         } catch (err) {
                           showToast(
                             err instanceof Error ? err.message : 'Gagal memproses gambar TTD Kepala Sekolah.',

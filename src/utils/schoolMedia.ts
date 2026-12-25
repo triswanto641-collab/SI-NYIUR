@@ -116,6 +116,91 @@ export function drawPrincipalSignatureInPdf(
   return drawImageDataUrlInPdf(doc, dataUrl, drawX, drawY, drawW, drawH);
 }
 
+function stripLightBackgroundToTransparent(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const { width, height } = canvas;
+  if (width <= 0 || height <= 0) return;
+
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+
+  // Check border pixels to detect light paper/photo background color
+  let borderCount = 0;
+  let borderLumaSum = 0;
+  let transparentCount = 0;
+  const totalPixels = width * height;
+
+  const sampleBorder = (x: number, y: number) => {
+    const idx = (y * width + x) * 4;
+    const r = data[idx];
+    const g = data[idx + 1];
+    const b = data[idx + 2];
+    const a = data[idx + 3];
+    if (a < 32) return;
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+    if (luma >= 165 && sat <= 48) {
+      borderLumaSum += luma;
+      borderCount += 1;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    sampleBorder(x, 0);
+    sampleBorder(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    sampleBorder(0, y);
+    sampleBorder(width - 1, y);
+  }
+
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 16) transparentCount += 1;
+  }
+
+  // If image is already mostly transparent with no light border, only clean faint white fringes
+  const avgBorderLuma = borderCount > 0 ? borderLumaSum / borderCount : 240;
+  const hasLightPaperBg = borderCount > 0 || transparentCount / totalPixels < 0.05;
+  if (!hasLightPaperBg) return;
+
+  const clearThreshold = Math.min(226, Math.max(195, avgBorderLuma - 18));
+  const softThreshold = Math.max(155, clearThreshold - 42);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a === 0) continue;
+
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC - minC;
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+    if (luma >= clearThreshold && sat <= 38) {
+      data[i] = 0;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+      data[i + 3] = 0;
+    } else if (luma >= softThreshold && sat <= 52) {
+      const lumaFactor = (clearThreshold - luma) / Math.max(1, clearThreshold - softThreshold);
+      const satBoost = sat > 24 ? Math.min(1, (sat - 24) / 28) : 0;
+      const keepRatio = Math.min(1, Math.max(0, Math.max(lumaFactor, satBoost * 0.85)));
+      const nextAlpha = Math.round(a * keepRatio);
+      data[i + 3] = nextAlpha;
+      if (nextAlpha === 0) {
+        data[i] = 0;
+        data[i + 1] = 0;
+        data[i + 2] = 0;
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
 export async function compressSchoolMediaImage(
   file: File,
   options?: {
@@ -123,12 +208,16 @@ export async function compressSchoolMediaImage(
     maxHeight?: number;
     maxDataUrlLength?: number;
     preserveTransparency?: boolean;
+    forcePng?: boolean;
+    removeWhiteBackground?: boolean;
   }
 ): Promise<{ dataUrl: string; width: number; height: number; mimeType: string }> {
   const maxWidth = options?.maxWidth ?? 520;
   const maxHeight = options?.maxHeight ?? 520;
   const maxDataUrlLength = options?.maxDataUrlLength ?? 240_000;
-  const preserveTransparency = options?.preserveTransparency ?? true;
+  const forcePng = options?.forcePng ?? false;
+  const preserveTransparency = forcePng || (options?.preserveTransparency ?? true);
+  const removeWhiteBackground = options?.removeWhiteBackground ?? false;
 
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -169,19 +258,34 @@ export async function compressSchoolMediaImage(
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, w, h);
+    if (!fillWhite && removeWhiteBackground) {
+      stripLightBackgroundToTransparent(canvas);
+    }
     return canvas;
   };
 
   if (preserveTransparency || file.type === 'image/png') {
-    for (let attempt = 0; attempt < 4; attempt++) {
+    const maxAttempts = forcePng ? 8 : 4;
+    let lastPngUrl = '';
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const canvas = renderCanvas(targetW, targetH, false);
       const pngUrl = canvas.toDataURL('image/png');
+      lastPngUrl = pngUrl;
       if (pngUrl.length <= maxDataUrlLength) {
         return { dataUrl: pngUrl, width: targetW, height: targetH, mimeType: 'image/png' };
       }
-      ratio *= 0.72;
+      ratio *= 0.78;
       targetW = Math.max(80, Math.round(srcW * ratio));
-      targetH = Math.max(60, Math.round(srcH * ratio));
+      targetH = Math.max(48, Math.round(srcH * ratio));
+    }
+
+    if (forcePng) {
+      return {
+        dataUrl: lastPngUrl,
+        width: targetW,
+        height: targetH,
+        mimeType: 'image/png',
+      };
     }
   }
 

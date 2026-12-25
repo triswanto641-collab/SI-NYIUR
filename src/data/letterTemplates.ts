@@ -391,7 +391,7 @@ export const DEFAULT_LETTER_FORMAT: LetterFormatSettings = {
  */
 export const LETTER_SIGNATURE_LAYOUT = {
   boxWidthMm: 58,
-  sigAreaHeightMm: 17,
+  sigAreaHeightMm: 10,
   sigImageWidthMm: 34,
   sigImageHeightMm: 15,
 } as const;

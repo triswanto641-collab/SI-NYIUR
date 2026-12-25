@@ -1918,7 +1918,7 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
               <div className="text-center">
                 <p>Mengetahui,</p>
                 <p className="font-semibold">Kepala Sekolah</p>
-                <div className="my-2 flex min-h-14 items-center justify-center">
+                <div className="my-0 flex min-h-10 items-center justify-center">
                   <PrincipalSignatureImage settings={settings} />
                 </div>
                 <p className="font-bold underline">{settings.principalName || '.........................'}</p>
@@ -1930,7 +1930,7 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
                   {settings.city || 'Sambas'}, {formatIndonesianDate(getLocalDateISO())}
                 </p>
                 <p className="font-semibold">Guru Penyusun</p>
-                <div className="my-2 min-h-14" />
+                <div className="my-0 min-h-10" />
                 <p className="font-bold underline">{teacherName.trim() || '.........................'}</p>
                 <p>NIP. {teacherNip.trim() || '-'}</p>
               </div>

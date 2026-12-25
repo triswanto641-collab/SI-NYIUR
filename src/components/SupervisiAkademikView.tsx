@@ -1018,8 +1018,8 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
                       {settings.city || 'Jawai Selatan'}, {formatIndonesianDate(getLocalDateISO())}
                     </p>
                     <p className="font-semibold">Kepala Sekolah,</p>
-                    <div className="my-2 flex justify-center">
-                      <PrincipalSignatureImage settings={settings} align="center" heightClass="h-16" />
+                    <div className="my-0 flex justify-center">
+                      <PrincipalSignatureImage settings={settings} align="center" heightClass="h-10" />
                     </div>
                     <p className="font-bold underline">
                       {settings.principalName || '........................................'}
@@ -1635,8 +1635,8 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
               <div className="text-center">
                 <p>Mengetahui,</p>
                 <p className="font-bold">Kepala Sekolah</p>
-                <div className="my-2 flex justify-center">
-                  <PrincipalSignatureImage settings={settings} align="center" heightClass="h-16" />
+                <div className="my-0 flex justify-center">
+                  <PrincipalSignatureImage settings={settings} align="center" heightClass="h-10" />
                 </div>
                 <p className="font-bold underline">
                   {draft.principalName ||
@@ -1653,7 +1653,7 @@ export const SupervisiAkademikView: React.FC<SupervisiAkademikViewProps> = React
                   {settings.city || 'Jawai Selatan'}, {formatIndonesianDate(draft.supervisionDate)}
                 </p>
                 <p className="font-bold">Guru yang Disupervisi</p>
-                <div className="h-16" />
+                <div className="h-10" />
                 <p className="font-bold underline">
                   {draft.teacherName || '( ..................................................... )'}
                 </p>
