@@ -321,6 +321,12 @@ function clampScaleNumber(val: number | undefined | null, fallback = 1): number 
   return Math.min(2, Math.max(0.5, Math.round(num * 100) / 100));
 }
 
+function clampOffsetXNumber(val: number | undefined | null, fallback = 0): number {
+  const num = Number(val ?? fallback);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(60, Math.max(-60, Math.round(num)));
+}
+
 function clampOffsetNumber(val: number | undefined | null, fallback = 0): number {
   const num = Number(val ?? fallback);
   if (!Number.isFinite(num)) return fallback;
@@ -350,6 +356,7 @@ export async function saveSchoolSettingsAndTeachers(params: {
     logoSekolah: sanitizeSchoolMediaDataUrl(settings.logoSekolah),
     ttdKepsek: sanitizeSchoolMediaDataUrl(settings.ttdKepsek),
     ttdKepsekScale: clampScaleNumber(settings.ttdKepsekScale, 1),
+    ttdKepsekOffsetX: clampOffsetXNumber(settings.ttdKepsekOffsetX, 0),
     ttdKepsekOffsetY: clampOffsetNumber(settings.ttdKepsekOffsetY, 0),
     updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),
@@ -408,6 +415,7 @@ export async function saveSchoolSettingsOnly(params: {
     logoSekolah: sanitizeSchoolMediaDataUrl(settings.logoSekolah),
     ttdKepsek: sanitizeSchoolMediaDataUrl(settings.ttdKepsek),
     ttdKepsekScale: clampScaleNumber(settings.ttdKepsekScale, 1),
+    ttdKepsekOffsetX: clampOffsetXNumber(settings.ttdKepsekOffsetX, 0),
     ttdKepsekOffsetY: clampOffsetNumber(settings.ttdKepsekOffsetY, 0),
     updatedBy: effectiveUid,
     updatedAt: serverTimestamp(),

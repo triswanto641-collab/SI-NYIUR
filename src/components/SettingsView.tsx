@@ -1212,6 +1212,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           ...p,
                           ttdKepsek: '',
                           ttdKepsekScale: 1,
+                          ttdKepsekOffsetX: 0,
                           ttdKepsekOffsetY: 0,
                         }));
                         showToast('TTD Kepala Sekolah dihapus. Klik "Simpan Pengaturan" untuk menerapkan.', 'info');
@@ -1274,43 +1275,82 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     />
 
                     {formSettings.ttdKepsek && (
-                      <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
-                        <label className="block text-[11px] font-medium text-slate-700">
-                          Skala ({(formSettings.ttdKepsekScale ?? 1).toFixed(2)}x)
-                          <input
-                            type="range"
-                            min={0.6}
-                            max={1.6}
-                            step={0.05}
-                            disabled={!canManageSettings}
-                            value={formSettings.ttdKepsekScale ?? 1}
-                            onChange={(e) =>
-                              setFormSettings((p) => ({
-                                ...p,
-                                ttdKepsekScale: Number(e.target.value),
-                              }))
-                            }
-                            className="mt-1 block w-full accent-navy-900"
-                          />
-                        </label>
-                        <label className="block text-[11px] font-medium text-slate-700">
-                          Posisi Vertikal ({formSettings.ttdKepsekOffsetY ?? 0}px)
-                          <input
-                            type="range"
-                            min={-20}
-                            max={20}
-                            step={1}
-                            disabled={!canManageSettings}
-                            value={formSettings.ttdKepsekOffsetY ?? 0}
-                            onChange={(e) =>
-                              setFormSettings((p) => ({
-                                ...p,
-                                ttdKepsekOffsetY: Number(e.target.value),
-                              }))
-                            }
-                            className="mt-1 block w-full accent-navy-900"
-                          />
-                        </label>
+                      <div className="space-y-2 pt-1">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <label className="block text-[11px] font-medium text-slate-700">
+                            Skala ({(formSettings.ttdKepsekScale ?? 1).toFixed(2)}x)
+                            <input
+                              type="range"
+                              min={0.6}
+                              max={1.6}
+                              step={0.05}
+                              disabled={!canManageSettings}
+                              value={formSettings.ttdKepsekScale ?? 1}
+                              onChange={(e) =>
+                                setFormSettings((p) => ({
+                                  ...p,
+                                  ttdKepsekScale: Number(e.target.value),
+                                }))
+                              }
+                              className="mt-1 block w-full accent-navy-900"
+                            />
+                          </label>
+                          <label className="block text-[11px] font-medium text-slate-700">
+                            Geser Kiri / Kanan ({(formSettings.ttdKepsekOffsetX ?? 0) > 0 ? `+${formSettings.ttdKepsekOffsetX}` : formSettings.ttdKepsekOffsetX ?? 0}px)
+                            <input
+                              type="range"
+                              min={-60}
+                              max={60}
+                              step={1}
+                              disabled={!canManageSettings}
+                              value={formSettings.ttdKepsekOffsetX ?? 0}
+                              onChange={(e) =>
+                                setFormSettings((p) => ({
+                                  ...p,
+                                  ttdKepsekOffsetX: Number(e.target.value),
+                                }))
+                              }
+                              className="mt-1 block w-full accent-navy-900"
+                            />
+                          </label>
+                          <label className="block text-[11px] font-medium text-slate-700">
+                            Posisi Vertikal ({(formSettings.ttdKepsekOffsetY ?? 0) > 0 ? `+${formSettings.ttdKepsekOffsetY}` : formSettings.ttdKepsekOffsetY ?? 0}px)
+                            <input
+                              type="range"
+                              min={-20}
+                              max={20}
+                              step={1}
+                              disabled={!canManageSettings}
+                              value={formSettings.ttdKepsekOffsetY ?? 0}
+                              onChange={(e) =>
+                                setFormSettings((p) => ({
+                                  ...p,
+                                  ttdKepsekOffsetY: Number(e.target.value),
+                                }))
+                              }
+                              className="mt-1 block w-full accent-navy-900"
+                            />
+                          </label>
+                        </div>
+                        {canManageSettings &&
+                          ((formSettings.ttdKepsekScale ?? 1) !== 1 ||
+                            (formSettings.ttdKepsekOffsetX ?? 0) !== 0 ||
+                            (formSettings.ttdKepsekOffsetY ?? 0) !== 0) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormSettings((p) => ({
+                                  ...p,
+                                  ttdKepsekScale: 1,
+                                  ttdKepsekOffsetX: 0,
+                                  ttdKepsekOffsetY: 0,
+                                }))
+                              }
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <span>Reset Ukuran &amp; Posisi</span>
+                            </button>
+                          )}
                       </div>
                     )}
                   </div>

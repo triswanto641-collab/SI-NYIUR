@@ -1046,6 +1046,7 @@ export default function App() {
             logoSekolah: typeof d.logoSekolah === 'string' ? d.logoSekolah : '',
             ttdKepsek: typeof d.ttdKepsek === 'string' ? d.ttdKepsek : '',
             ttdKepsekScale: typeof d.ttdKepsekScale === 'number' ? d.ttdKepsekScale : 1,
+            ttdKepsekOffsetX: typeof d.ttdKepsekOffsetX === 'number' ? d.ttdKepsekOffsetX : 0,
             ttdKepsekOffsetY: typeof d.ttdKepsekOffsetY === 'number' ? d.ttdKepsekOffsetY : 0,
             classList:
               parsedClassList && parsedClassList.length > 0 ? parsedClassList : undefined,
@@ -3772,7 +3773,7 @@ export default function App() {
     : 'Guru / User';
   const isAbsensiTab = activeTab === 'daily' || activeTab === 'recap' || activeTab === 'students';
   const isHarianKuTab = isAbsensiTab || activeTab === 'jurnalku';
-  const isAsesmenTab = activeTab === 'kisisoal' || activeTab === 'nilaiku' || activeTab === 'raporku';
+  const isNilaiRaporTab = activeTab === 'nilaiku' || activeTab === 'raporku';
   const isLibraryTab =
     activeTab === 'library-circulation' ||
     activeTab === 'library-books' ||
@@ -4247,20 +4248,37 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!isAsesmenTab) {
-                      setActiveTab('kisisoal');
+                    setActiveTab('kisisoal');
+                    setActiveCustomMenuId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activeTab === 'kisisoal'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <FileCheck2 className={`h-4 w-4 shrink-0 ${activeTab === 'kisisoal' ? 'text-amber-700' : 'text-amber-300'}`} />
+                  <span className="truncate">KisiSoal</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isNilaiRaporTab) {
+                      setActiveTab('nilaiku');
                     }
                     setActiveCustomMenuId(null);
                     setMobileSidebarOpen(false);
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    isAsesmenTab
+                    isNilaiRaporTab
                       ? 'bg-white text-navy-900 shadow-sm'
                       : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <ClipboardCheck className={`h-4 w-4 shrink-0 ${isAsesmenTab ? 'text-emerald-700' : 'text-emerald-300'}`} />
-                  <span className="truncate">Asesmen</span>
+                  <ClipboardCheck className={`h-4 w-4 shrink-0 ${isNilaiRaporTab ? 'text-emerald-700' : 'text-emerald-300'}`} />
+                  <span className="truncate">NilaiRapor</span>
                 </button>
               </div>
             )}
@@ -4797,27 +4815,13 @@ export default function App() {
             </div>
           )}
 
-          {isAsesmenTab && (
+          {isNilaiRaporTab && (
             <div className={`no-print mx-auto mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0D736B_52%,#059669_100%)] p-2.5 shadow-sm ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="tablist"
-                aria-label="Tab Asesmen"
+                aria-label="Tab NilaiRapor"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'kisisoal'}
-                  onClick={() => setActiveTab('kisisoal')}
-                  className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors sm:text-sm ${
-                    activeTab === 'kisisoal'
-                      ? 'bg-white text-emerald-900 shadow-sm'
-                      : 'text-emerald-50 hover:bg-white/15 hover:text-white'
-                  }`}
-                >
-                  <FileCheck2 className="h-4 w-4 shrink-0" />
-                  <span>KisiSoal</span>
-                </button>
                 <button
                   type="button"
                   role="tab"
@@ -4848,7 +4852,7 @@ export default function App() {
                 </button>
               </div>
               <span className="hidden px-2 text-xs font-semibold text-emerald-50/95 sm:inline">
-                Asesmen &amp; Penilaian Kelas
+                Nilai &amp; Rapor Kelas
               </span>
             </div>
           )}

@@ -81,7 +81,9 @@ export function drawImageDataUrlInPdf(
 
 export function drawPrincipalSignatureInPdf(
   doc: jsPDF,
-  settings: Pick<SchoolSettings, 'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetY'> | undefined,
+  settings:
+    | Pick<SchoolSettings, 'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetX' | 'ttdKepsekOffsetY'>
+    | undefined,
   anchorX: number,
   topY: number,
   options?: {
@@ -95,6 +97,10 @@ export function drawPrincipalSignatureInPdf(
 
   const scaleRaw = Number(settings?.ttdKepsekScale ?? 1);
   const scale = Number.isFinite(scaleRaw) ? Math.min(1.6, Math.max(0.6, scaleRaw)) : 1;
+  const offsetXPx = Number(settings?.ttdKepsekOffsetX ?? 0);
+  const offsetXMm = Number.isFinite(offsetXPx)
+    ? Math.min(15, Math.max(-15, offsetXPx * 0.25))
+    : 0;
   const offsetPx = Number(settings?.ttdKepsekOffsetY ?? 0);
   const offsetMm = Number.isFinite(offsetPx)
     ? Math.min(6, Math.max(-6, offsetPx * 0.25))
@@ -104,7 +110,7 @@ export function drawPrincipalSignatureInPdf(
   const baseH = options?.heightMm ?? 14;
   const drawW = baseW * scale;
   const drawH = baseH * scale;
-  const drawX = options?.align === 'center' ? anchorX - drawW / 2 : anchorX;
+  const drawX = (options?.align === 'center' ? anchorX - drawW / 2 : anchorX) + offsetXMm;
   const drawY = topY + (baseH - drawH) / 2 + offsetMm;
 
   return drawImageDataUrlInPdf(doc, dataUrl, drawX, drawY, drawW, drawH);

@@ -19,7 +19,7 @@ interface LetterPaperPreviewProps {
   manualBody: string;
   schoolSettings?: Pick<
     SchoolSettings,
-    'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetY' | 'principalName'
+    'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetX' | 'ttdKepsekOffsetY' | 'principalName'
   > | null;
   previewScale?: number;
   forPrintRoot?: boolean;

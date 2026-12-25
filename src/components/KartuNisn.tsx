@@ -56,9 +56,33 @@ const DEFAULT_PRINCIPAL_TITLE = 'Plt. Kepala Sekolah';
 const DEFAULT_PRINCIPAL_NAME = 'Urai Erna, S.Pd.SD';
 
 const STORAGE_KEY_SIGNATURE = 'si_nyiur_kartu_nisn_ttd_v1';
+const STORAGE_KEY_SIGNATURE_TRANSFORM = 'si_nyiur_kartu_nisn_ttd_transform_v1';
 const STORAGE_KEY_MANUAL_STUDENTS = 'si_nyiur_kartu_nisn_manual_v1';
 const STORAGE_KEY_PHOTOS = 'si_nyiur_kartu_nisn_photos_v1';
 const STORAGE_KEY_PRINCIPAL_META = 'si_nyiur_kartu_nisn_principal_v1';
+
+interface SignatureTransform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+const DEFAULT_SIGNATURE_TRANSFORM: SignatureTransform = {
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+function clampSignatureTransform(raw: Partial<SignatureTransform> | null | undefined): SignatureTransform {
+  const scaleRaw = Number(raw?.scale ?? 1);
+  const offsetXRaw = Number(raw?.offsetX ?? 0);
+  const offsetYRaw = Number(raw?.offsetY ?? 0);
+  return {
+    scale: Number.isFinite(scaleRaw) ? Math.min(2.2, Math.max(0.5, Math.round(scaleRaw * 100) / 100)) : 1,
+    offsetX: Number.isFinite(offsetXRaw) ? Math.min(16, Math.max(-16, Math.round(offsetXRaw * 2) / 2)) : 0,
+    offsetY: Number.isFinite(offsetYRaw) ? Math.min(10, Math.max(-10, Math.round(offsetYRaw * 2) / 2)) : 0,
+  };
+}
 
 // Official fallback sample data shown ONLY when app has no students yet
 const FALLBACK_SAMPLE_STUDENTS: KartuNisnStudent[] = [
@@ -354,6 +378,7 @@ interface CardRenderProps {
   student: KartuNisnStudent;
   logoSrc: string;
   signatureSrc: string;
+  signatureTransform?: SignatureTransform;
   principalTitle: string;
   principalName: string;
   principalNip: string;
@@ -484,11 +509,13 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
   student,
   logoSrc,
   signatureSrc,
+  signatureTransform,
   principalTitle,
   principalName,
   principalNip,
   printDateLabel,
 }) => {
+  const sigTransform = clampSignatureTransform(signatureTransform);
   return (
     <div className="kartu-nisn-card relative flex h-[53.98mm] w-[85.6mm] shrink-0 flex-col overflow-hidden rounded-[2.6mm] border border-red-950/30 bg-white text-slate-900 shadow-sm">
       {/* Subtle Background Emblem & Tut Wuri Handayani Watermark */}
@@ -573,7 +600,11 @@ const KartuNisnBack: React.FC<CardRenderProps> = ({
                 <img
                   src={signatureSrc}
                   alt={`Tanda tangan bercap ${principalName}`}
-                  className="pointer-events-none max-h-[10.5mm] max-w-[28mm] object-contain mix-blend-multiply select-none"
+                  className="pointer-events-none max-h-[9.6mm] max-w-[26mm] object-contain mix-blend-multiply select-none"
+                  style={{
+                    transform: `translate(${sigTransform.offsetX}mm, ${sigTransform.offsetY}mm) scale(${sigTransform.scale})`,
+                    transformOrigin: 'center center',
+                  }}
                 />
               ) : (
                 <span className="text-[4.2pt] italic text-slate-400">
@@ -760,6 +791,7 @@ function drawPdfCardBack(params: {
   logoDataUrl: string | null;
   watermarkDataUrl?: string | null;
   signatureDataUrl: string;
+  signatureTransform?: SignatureTransform;
   principalTitle: string;
   principalName: string;
   principalNip: string;
@@ -773,6 +805,7 @@ function drawPdfCardBack(params: {
     logoDataUrl,
     watermarkDataUrl,
     signatureDataUrl,
+    signatureTransform,
     principalTitle,
     principalName,
     principalNip,
@@ -875,7 +908,14 @@ function drawPdfCardBack(params: {
   doc.text(principalTitle, sigCenterX, y + 35.8, { align: 'center' });
 
   if (signatureDataUrl) {
-    drawImageDataUrlInPdf(doc, signatureDataUrl, sigCenterX - 13, y + 36.2, 26, 9.6);
+    const sigT = clampSignatureTransform(signatureTransform);
+    const baseW = 26;
+    const baseH = 9.6;
+    const drawW = baseW * sigT.scale;
+    const drawH = baseH * sigT.scale;
+    const centerY = y + 36.2 + baseH / 2 + sigT.offsetY;
+    const centerX = sigCenterX + sigT.offsetX;
+    drawImageDataUrlInPdf(doc, signatureDataUrl, centerX - drawW / 2, centerY - drawH / 2, drawW, drawH);
   }
 
   doc.setFont('helvetica', 'bold');
@@ -964,6 +1004,11 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
       nip: typeof saved.nip === 'string' ? saved.nip : '',
     };
   });
+  const [signatureTransform, setSignatureTransform] = useState<SignatureTransform>(() =>
+    clampSignatureTransform(
+      safeReadLocalJson<Partial<SignatureTransform>>(STORAGE_KEY_SIGNATURE_TRANSFORM, {})
+    )
+  );
   const [showSignaturePanel, setShowSignaturePanel] = useState(false);
 
   const effectivePrincipalNip = useMemo(
@@ -1009,6 +1054,11 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
     if (!canEdit) return;
     safeWriteLocal(STORAGE_KEY_PRINCIPAL_META, JSON.stringify(principalMeta));
   }, [canEdit, principalMeta]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    safeWriteLocal(STORAGE_KEY_SIGNATURE_TRANSFORM, JSON.stringify(signatureTransform));
+  }, [canEdit, signatureTransform]);
 
   // Build normalized students directly from Model 8355 + Master Students
   const appStudents = useMemo<KartuNisnStudent[]>(() => {
@@ -1302,6 +1352,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
           logoDataUrl,
           watermarkDataUrl,
           signatureDataUrl: activeSignatureSrc,
+          signatureTransform,
           principalTitle: principalMeta.title || DEFAULT_PRINCIPAL_TITLE,
           principalName: principalMeta.name || DEFAULT_PRINCIPAL_NAME,
           principalNip: effectivePrincipalNip,
@@ -1342,6 +1393,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               logoDataUrl,
               watermarkDataUrl,
               signatureDataUrl: activeSignatureSrc,
+              signatureTransform,
               principalTitle: principalMeta.title || DEFAULT_PRINCIPAL_TITLE,
               principalName: principalMeta.name || DEFAULT_PRINCIPAL_NAME,
               principalNip: effectivePrincipalNip,
@@ -1389,6 +1441,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                 logoDataUrl,
                 watermarkDataUrl,
                 signatureDataUrl: activeSignatureSrc,
+                signatureTransform,
                 principalTitle: principalMeta.title || DEFAULT_PRINCIPAL_TITLE,
                 principalName: principalMeta.name || DEFAULT_PRINCIPAL_NAME,
                 principalNip: effectivePrincipalNip,
@@ -1650,15 +1703,19 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
               <p className="text-[11px] font-semibold text-[#7f1d1d]">
                 Pratinjau pada Sisi Belakang Kartu
               </p>
-              <div className="mt-2 w-[210px] rounded-lg border border-slate-200 bg-white px-3 py-2">
+              <div className="mt-2 w-[210px] overflow-visible rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <p className="text-[10px] text-slate-600">Jelu Air, {printDateLabel}</p>
                 <p className="text-[10px] font-bold text-slate-900">{principalMeta.title}</p>
-                <div className="flex h-12 items-center justify-center">
+                <div className="relative mx-auto flex h-[12.6mm] w-[34.6mm] items-center justify-center overflow-visible">
                   {activeSignatureSrc ? (
                     <img
                       src={activeSignatureSrc}
                       alt="Pratinjau TTD bercap"
-                      className="max-h-12 max-w-[140px] object-contain mix-blend-multiply"
+                      className="pointer-events-none max-h-[12.6mm] max-w-[34.6mm] object-contain mix-blend-multiply select-none"
+                      style={{
+                        transform: `translate(${(signatureTransform.offsetX * 1.33).toFixed(2)}mm, ${(signatureTransform.offsetY * 1.33).toFixed(2)}mm) scale(${signatureTransform.scale})`,
+                        transformOrigin: 'center center',
+                      }}
                     />
                   ) : (
                     <span className="text-[10px] italic text-slate-400">Belum ada gambar TTD bercap</span>
@@ -1673,6 +1730,75 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                   </p>
                 </div>
               </div>
+
+              {activeSignatureSrc && (
+                <div className="mt-4 w-full max-w-[340px] space-y-2.5 rounded-xl border border-red-200 bg-white p-3 text-left shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#6b0f1a]">
+                      Atur Ukuran &amp; Posisi TTD Bercap
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSignatureTransform(DEFAULT_SIGNATURE_TRANSFORM)}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reset</span>
+                    </button>
+                  </div>
+
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Ukuran TTD ({Math.round(signatureTransform.scale * 100)}%)
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.2}
+                      step={0.05}
+                      value={signatureTransform.scale}
+                      onChange={(e) =>
+                        setSignatureTransform((prev) =>
+                          clampSignatureTransform({ ...prev, scale: Number(e.target.value) })
+                        )
+                      }
+                      className="mt-1 block w-full accent-[#8b1e24]"
+                    />
+                  </label>
+
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Geser Kiri / Kanan ({signatureTransform.offsetX > 0 ? `+${signatureTransform.offsetX}` : signatureTransform.offsetX} mm)
+                    <input
+                      type="range"
+                      min={-16}
+                      max={16}
+                      step={0.5}
+                      value={signatureTransform.offsetX}
+                      onChange={(e) =>
+                        setSignatureTransform((prev) =>
+                          clampSignatureTransform({ ...prev, offsetX: Number(e.target.value) })
+                        )
+                      }
+                      className="mt-1 block w-full accent-[#8b1e24]"
+                    />
+                  </label>
+
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Geser Atas / Bawah ({signatureTransform.offsetY > 0 ? `+${signatureTransform.offsetY}` : signatureTransform.offsetY} mm)
+                    <input
+                      type="range"
+                      min={-10}
+                      max={10}
+                      step={0.5}
+                      value={signatureTransform.offsetY}
+                      onChange={(e) =>
+                        setSignatureTransform((prev) =>
+                          clampSignatureTransform({ ...prev, offsetY: Number(e.target.value) })
+                        )
+                      }
+                      className="mt-1 block w-full accent-[#8b1e24]"
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2028,6 +2154,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                       student={selectedStudent}
                       logoSrc={logoSrc}
                       signatureSrc={activeSignatureSrc}
+                      signatureTransform={signatureTransform}
                       principalTitle={principalMeta.title || DEFAULT_PRINCIPAL_TITLE}
                       principalName={principalMeta.name || DEFAULT_PRINCIPAL_NAME}
                       principalNip={effectivePrincipalNip}
@@ -2109,6 +2236,7 @@ export const KartuNisn: React.FC<KartuNisnProps> = ({
                         student={stu}
                         logoSrc={logoSrc}
                         signatureSrc={activeSignatureSrc}
+                        signatureTransform={signatureTransform}
                         principalTitle={principalMeta.title || DEFAULT_PRINCIPAL_TITLE}
                         principalName={principalMeta.name || DEFAULT_PRINCIPAL_NAME}
                         principalNip={effectivePrincipalNip}

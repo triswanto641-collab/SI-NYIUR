@@ -119,6 +119,9 @@
         "ttdKepsekScale": {
           "type": "number"
         },
+        "ttdKepsekOffsetX": {
+          "type": "number"
+        },
         "ttdKepsekOffsetY": {
           "type": "number"
         },

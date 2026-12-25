@@ -58,7 +58,7 @@ export async function downloadGeneratedLetterPdf(params: {
   manualBody: string;
   schoolSettings?: Pick<
     SchoolSettings,
-    'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetY'
+    'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetX' | 'ttdKepsekOffsetY'
   > | null;
 }): Promise<string> {
   const {

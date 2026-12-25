@@ -157,7 +157,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'schoolId', 'schoolName', 'schoolAddress', 'city',
           'academicYear', 'semester', 'principalName', 'principalNip',
-          'logoSekolah', 'ttdKepsek', 'ttdKepsekScale', 'ttdKepsekOffsetY',
+          'logoSekolah', 'ttdKepsek', 'ttdKepsekScale', 'ttdKepsekOffsetX', 'ttdKepsekOffsetY',
           'classList', 'updatedBy', 'updatedAt'
         ])
         && isValidSchoolId(data.schoolId)
@@ -171,6 +171,7 @@ service cloud.firestore {
         && (!('logoSekolah' in data) || isValidSchoolMediaDataUrl(data.logoSekolah))
         && (!('ttdKepsek' in data) || isValidSchoolMediaDataUrl(data.ttdKepsek))
         && (!('ttdKepsekScale' in data) || (data.ttdKepsekScale is number && data.ttdKepsekScale >= 0.5 && data.ttdKepsekScale <= 2))
+        && (!('ttdKepsekOffsetX' in data) || (data.ttdKepsekOffsetX is number && data.ttdKepsekOffsetX >= -60 && data.ttdKepsekOffsetX <= 60))
         && (!('ttdKepsekOffsetY' in data) || (data.ttdKepsekOffsetY is number && data.ttdKepsekOffsetY >= -30 && data.ttdKepsekOffsetY <= 30))
         && (!('classList' in data) || (
           data.classList is list

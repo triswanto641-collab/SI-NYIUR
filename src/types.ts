@@ -562,6 +562,7 @@ export interface SchoolSettings {
   logoSekolah?: string;
   ttdKepsek?: string;
   ttdKepsekScale?: number;
+  ttdKepsekOffsetX?: number;
   ttdKepsekOffsetY?: number;
 }
 
@@ -940,6 +941,7 @@ export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   logoSekolah: '',
   ttdKepsek: '',
   ttdKepsekScale: 1,
+  ttdKepsekOffsetX: 0,
   ttdKepsekOffsetY: 0,
 };
 
