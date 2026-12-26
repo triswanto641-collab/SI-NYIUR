@@ -10,7 +10,7 @@ import {
   type LetterStructuredContent,
 } from '../data/letterTemplates';
 import type { SchoolSettings } from '../types';
-import { drawImageDataUrlInPdf, drawPrincipalSignatureInPdf } from './schoolMedia';
+import { drawImageDataUrlInPdf, drawPrincipalSignatureInBoxPdf } from './schoolMedia';
 
 async function loadImageUrlAsDataUrl(url: string | undefined | null): Promise<string | null> {
   const clean = typeof url === 'string' ? url.trim() : '';
@@ -460,7 +460,8 @@ export async function downloadGeneratedLetterPdf(params: {
     for (const p of content.closingParagraphs) drawParagraph(p);
   }
 
-  // ==================== SIGNATURE BLOCK (identik dengan Preview & geser kanan) ====================
+  // ==================== SIGNATURE BLOCK (identik dengan Preview & Print dalam satuan mm) ====================
+  const roleLineH = baseFontPt * ptToMm * 1.2;
   const sigBlockH = content.signatureNip.trim() ? 39 : 35;
   ensureSpace(sigBlockH + (content.replySlip ? 10 : 0));
 
@@ -472,25 +473,33 @@ export async function downloadGeneratedLetterPdf(params: {
   doc.setFontSize(baseFontPt);
   if (content.layout === 'centered-title') {
     doc.text(content.signaturePlaceDate, sigX, y);
-    y += lineH * 0.98 + 0.6;
+    y += baseFontPt * ptToMm * format.lineHeight + 0.6;
   }
 
+  const roleBaselineY = y;
   const roleLines = doc.splitTextToSize(content.signatureRole, sigW) as string[];
-  doc.text(roleLines, sigX, y);
-  y += roleLines.length * (lineH * 0.95);
+  doc.text(roleLines, sigX, roleBaselineY);
+  // Bottom edge of the role paragraph box (matches CSS leading-[1.2] mb-0)
+  const roleBottomY =
+    roleBaselineY +
+    (Math.max(1, roleLines.length) - 1) * roleLineH +
+    baseFontPt * ptToMm * 0.28;
+  const sigSlotCenterY = roleBottomY + LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm / 2;
+  const sigSlotBottomY = roleBottomY + LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm;
 
-  const sigSpaceTop = y - 2.5;
   const hasTtd =
     format.showPrincipalSignature &&
     Boolean(schoolSettings?.ttdKepsek && schoolSettings.ttdKepsek.startsWith('data:image/'));
   if (hasTtd && schoolSettings) {
-    drawPrincipalSignatureInPdf(doc, schoolSettings, sigX, sigSpaceTop, {
+    drawPrincipalSignatureInBoxPdf(doc, schoolSettings, sigX, sigSlotCenterY, {
       align: 'left',
-      widthMm: LETTER_SIGNATURE_LAYOUT.sigImageWidthMm,
-      heightMm: LETTER_SIGNATURE_LAYOUT.sigImageHeightMm,
+      maxWidthMm: LETTER_SIGNATURE_LAYOUT.sigImageWidthMm,
+      maxHeightMm: LETTER_SIGNATURE_LAYOUT.sigImageHeightMm,
+      baseOffsetYMm: LETTER_SIGNATURE_LAYOUT.sigBaseOffsetYMm,
+      pxToMm: LETTER_SIGNATURE_LAYOUT.pxToMm,
     });
   }
-  y += LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm + 1.5;
+  y = sigSlotBottomY + baseFontPt * ptToMm * 0.92;
 
   const signerName = content.signatureName || '........................................';
   doc.setFont('helvetica', 'bold');
@@ -499,13 +508,13 @@ export async function downloadGeneratedLetterPdf(params: {
   doc.text(signerName, sigX, y);
   doc.setLineWidth(0.3);
   doc.line(sigX, y + 0.7, sigX + nameW, y + 0.7);
-  y += lineH * 0.92;
+  y += baseFontPt * ptToMm * 1.15 + 0.6;
 
   if (content.signatureNip.trim()) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(baseFontPt - 0.5);
+    doc.setFontSize(baseFontPt * 0.94);
     doc.text(`NIP. ${content.signatureNip.trim()}`, sigX, y);
-    y += lineH * 0.85;
+    y += baseFontPt * ptToMm * 1.05;
   }
 
   // ==================== REPLY SLIP (SURAT PINDAH SEKOLAH) ====================

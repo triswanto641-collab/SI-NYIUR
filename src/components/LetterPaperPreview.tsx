@@ -9,7 +9,6 @@ import {
   type LetterStructuredContent,
 } from '../data/letterTemplates';
 import type { SchoolSettings } from '../types';
-import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 
 interface LetterPaperPreviewProps {
   letterhead: LetterheadConfig;
@@ -95,6 +94,19 @@ export const LetterPaperPreview: React.FC<LetterPaperPreviewProps> = ({
 
   const hasDigitalSignature =
     format.showPrincipalSignature && Boolean(schoolSettings?.ttdKepsek?.trim());
+  const sigScaleRaw = Number(schoolSettings?.ttdKepsekScale ?? 1);
+  const sigScale = Number.isFinite(sigScaleRaw)
+    ? Math.min(1.6, Math.max(0.6, sigScaleRaw))
+    : 1;
+  const sigOffsetXRaw = Number(schoolSettings?.ttdKepsekOffsetX ?? 0);
+  const sigOffsetXMm =
+    (Number.isFinite(sigOffsetXRaw) ? Math.min(60, Math.max(-60, sigOffsetXRaw)) : 0) *
+    LETTER_SIGNATURE_LAYOUT.pxToMm;
+  const sigOffsetYRaw = Number(schoolSettings?.ttdKepsekOffsetY ?? 0);
+  const sigOffsetYMm =
+    (Number.isFinite(sigOffsetYRaw) ? Math.min(24, Math.max(-24, sigOffsetYRaw)) : 0) *
+      LETTER_SIGNATURE_LAYOUT.pxToMm +
+    LETTER_SIGNATURE_LAYOUT.sigBaseOffsetYMm;
 
   const paperStyle: React.CSSProperties = {
     width: `${paper.widthMm}mm`,
@@ -398,31 +410,32 @@ export const LetterPaperPreview: React.FC<LetterPaperPreviewProps> = ({
           <p className="mb-0 leading-[1.2]">{content.signatureRole}</p>
 
           <div
-            className="my-0 flex items-center justify-start overflow-visible"
+            className="relative my-0 overflow-visible"
             style={{
+              width: `${LETTER_SIGNATURE_LAYOUT.boxWidthMm}mm`,
               height: `${LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm}mm`,
             }}
           >
-            {hasDigitalSignature ? (
-              <div
+            {hasDigitalSignature && schoolSettings?.ttdKepsek ? (
+              <img
+                src={schoolSettings.ttdKepsek.trim()}
+                alt="Tanda tangan dan stempel Kepala Sekolah"
+                className="pointer-events-none select-none"
                 style={{
+                  position: 'absolute',
+                  left: `${sigOffsetXMm}mm`,
+                  top: `calc(50% + ${sigOffsetYMm}mm)`,
                   width: `${LETTER_SIGNATURE_LAYOUT.sigImageWidthMm}mm`,
-                  height: `${LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm}mm`,
+                  height: `${LETTER_SIGNATURE_LAYOUT.sigImageHeightMm}mm`,
+                  objectFit: 'contain',
+                  objectPosition: 'left center',
+                  transform: `translateY(-50%) scale(${sigScale})`,
+                  transformOrigin: 'left center',
+                  mixBlendMode: 'multiply',
+                  zIndex: 10,
                 }}
-                className="flex items-center justify-start overflow-visible"
-              >
-                <PrincipalSignatureImage
-                  settings={schoolSettings}
-                  align="left"
-                  heightClass="h-[10mm]"
-                />
-              </div>
-            ) : (
-              <div
-                style={{ height: `${LETTER_SIGNATURE_LAYOUT.sigAreaHeightMm}mm` }}
-                aria-hidden="true"
               />
-            )}
+            ) : null}
           </div>
 
           <p className="inline-block border-b border-black font-bold leading-snug">

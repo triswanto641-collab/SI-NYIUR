@@ -116,6 +116,70 @@ export function drawPrincipalSignatureInPdf(
   return drawImageDataUrlInPdf(doc, dataUrl, drawX, drawY, drawW, drawH);
 }
 
+/**
+ * Draw principal signature in jsPDF matching CSS:
+ * width: maxWidthMm, height: maxHeightMm, object-fit: contain,
+ * object-position: left center (or center center),
+ * left: offsetXMm, top: centerY + offsetYMm, transform: translateY(-50%) scale(scale).
+ */
+export function drawPrincipalSignatureInBoxPdf(
+  doc: jsPDF,
+  settings:
+    | Pick<SchoolSettings, 'ttdKepsek' | 'ttdKepsekScale' | 'ttdKepsekOffsetX' | 'ttdKepsekOffsetY'>
+    | undefined,
+  anchorX: number,
+  centerY: number,
+  options: {
+    align?: 'left' | 'center';
+    maxWidthMm: number;
+    maxHeightMm: number;
+    baseOffsetYMm?: number;
+    pxToMm?: number;
+  }
+): boolean {
+  const dataUrl = typeof settings?.ttdKepsek === 'string' ? settings.ttdKepsek.trim() : '';
+  if (!dataUrl.startsWith('data:image/')) return false;
+
+  const pxToMm = options.pxToMm ?? 25.4 / 96;
+  const scaleRaw = Number(settings?.ttdKepsekScale ?? 1);
+  const scale = Number.isFinite(scaleRaw) ? Math.min(1.6, Math.max(0.6, scaleRaw)) : 1;
+  const offsetXPx = Number(settings?.ttdKepsekOffsetX ?? 0);
+  const offsetXMm =
+    (Number.isFinite(offsetXPx) ? Math.min(60, Math.max(-60, offsetXPx)) : 0) * pxToMm;
+  const offsetYPx = Number(settings?.ttdKepsekOffsetY ?? 0);
+  const offsetYMm =
+    (Number.isFinite(offsetYPx) ? Math.min(24, Math.max(-24, offsetYPx)) : 0) * pxToMm +
+    (options.baseOffsetYMm ?? 0);
+
+  const fmt = inferJsPdfImageFormat(dataUrl);
+  let fitW = options.maxWidthMm;
+  let fitH = options.maxHeightMm;
+  try {
+    const props = doc.getImageProperties(dataUrl);
+    const naturalW = Number(props?.width || 0);
+    const naturalH = Number(props?.height || 0);
+    if (naturalW > 0 && naturalH > 0 && options.maxWidthMm > 0 && options.maxHeightMm > 0) {
+      const fit = Math.min(options.maxWidthMm / naturalW, options.maxHeightMm / naturalH);
+      fitW = naturalW * fit;
+      fitH = naturalH * fit;
+    }
+  } catch {
+    // Keep fallback dimensions if image metadata cannot be parsed
+  }
+
+  const drawW = fitW * scale;
+  const drawH = fitH * scale;
+  const drawX = (options.align === 'center' ? anchorX - drawW / 2 : anchorX) + offsetXMm;
+  const drawY = centerY + offsetYMm - drawH / 2;
+
+  try {
+    doc.addImage(dataUrl, fmt, drawX, drawY, drawW, drawH);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function stripLightBackgroundToTransparent(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
