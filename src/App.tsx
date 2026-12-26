@@ -9,11 +9,8 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
-  Armchair,
-  ArrowLeftRight,
   Award,
   BarChart3,
-  BookCopy,
   BookMarked,
   BookOpen,
   BookOpenCheck,
@@ -545,7 +542,6 @@ export default function App() {
   const [dataMasterOpen, setDataMasterOpen] = useState(false);
   const [administrasiSekolahOpen, setAdministrasiSekolahOpen] = useState(false);
   const [administrasiKelasOpen, setAdministrasiKelasOpen] = useState(false);
-  const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
   const [extraMenusOpen, setExtraMenusOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -956,7 +952,6 @@ export default function App() {
           setDataMasterOpen(false);
           setAdministrasiSekolahOpen(false);
           setAdministrasiKelasOpen(false);
-          setLibraryMenuOpen(false);
           showToastRef.current('Berhasil masuk dan menyinkronkan data dari Cloud Firestore.', 'success');
         } else if (restoredFromOfflineCache) {
           showToastRef.current(
@@ -1016,7 +1011,6 @@ export default function App() {
       setDataMasterOpen(false);
       setAdministrasiSekolahOpen(false);
       setAdministrasiKelasOpen(false);
-      setLibraryMenuOpen(false);
       try {
         await signOut(auth);
         showToastRef.current(
@@ -3030,7 +3024,6 @@ export default function App() {
       setDataMasterOpen(false);
       setAdministrasiSekolahOpen(false);
       setAdministrasiKelasOpen(false);
-      setLibraryMenuOpen(false);
       showToast('Anda telah keluar dari sesi aplikasi.', 'info');
     } catch (err) {
       console.error('Logout error:', err);
@@ -3376,12 +3369,6 @@ export default function App() {
       tab === 'raporku'
     ) {
       setAdministrasiKelasOpen(true);
-    } else if (
-      tab === 'library-books' ||
-      tab === 'library-circulation' ||
-      tab === 'library-assets'
-    ) {
-      setLibraryMenuOpen(true);
     }
   };
 
@@ -4370,89 +4357,24 @@ export default function App() {
             )}
           </div>
 
-          {/* Menu Dropdown Baru: Perpustakaan (Tepat di bawah Administrasi Kelas) */}
+          {/* Menu Langsung: Perpustakaan (Tepat di bawah Administrasi Kelas; sub-menu ada di dalam tab) */}
           <div className="mb-3 space-y-1 border-t border-white/10 pt-3">
             <button
               type="button"
-              onClick={() => setLibraryMenuOpen((prev) => !prev)}
-              aria-expanded={libraryMenuOpen}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-                libraryMenuOpen || isLibraryTab
-                  ? 'bg-white/10 text-white'
+              onClick={() => {
+                setActiveTab(canAccessCirculation ? 'library-circulation' : 'library-books');
+                setActiveCustomMenuId(null);
+                setMobileSidebarOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                isLibraryTab
+                  ? 'bg-white text-navy-900 shadow-sm'
                   : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <span className="flex items-center gap-2.5 truncate">
-                <Library className="h-4 w-4 shrink-0 text-amber-300" />
-                <span className="truncate">Perpustakaan</span>
-              </span>
-              <span className="ml-2 flex shrink-0 items-center text-blue-200/80">
-                {libraryMenuOpen ? (
-                  <ChevronDown className="h-4 w-4" />
-                ) : (
-                  <ChevronRight className="h-4 w-4" />
-                )}
-              </span>
+              <Library className={`h-4 w-4 shrink-0 ${isLibraryTab ? 'text-amber-700' : 'text-amber-300'}`} />
+              <span className="truncate">Perpustakaan</span>
             </button>
-
-            {libraryMenuOpen && (
-              <div className="mt-1.5 ml-2 space-y-1 border-l border-amber-300/25 pl-2.5">
-                {canAccessCirculation && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('library-circulation');
-                      setActiveCustomMenuId(null);
-                      setMobileSidebarOpen(false);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                      activeTab === 'library-circulation'
-                        ? 'bg-white text-navy-900 shadow-sm'
-                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <ArrowLeftRight className={`h-4 w-4 shrink-0 ${activeTab === 'library-circulation' ? 'text-amber-700' : 'text-amber-300'}`} />
-                    <span className="truncate">Sirkulasi</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('library-books');
-                    setActiveCustomMenuId(null);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                    activeTab === 'library-books'
-                      ? 'bg-white text-navy-900 shadow-sm'
-                      : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <BookCopy className={`h-4 w-4 shrink-0 ${activeTab === 'library-books' ? 'text-amber-700' : 'text-amber-300'}`} />
-                  <span className="truncate">Data &amp; Aset Buku</span>
-                </button>
-
-                {canManageLibrary && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('library-assets');
-                      setActiveCustomMenuId(null);
-                      setMobileSidebarOpen(false);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-                      activeTab === 'library-assets'
-                        ? 'bg-white text-navy-900 shadow-sm'
-                        : 'text-blue-100/90 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <Armchair className={`h-4 w-4 shrink-0 ${activeTab === 'library-assets' ? 'text-amber-700' : 'text-amber-300'}`} />
-                    <span className="truncate">Aset Perpustakaan Lainnya</span>
-                  </button>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Slot Tersendiri: Menu Tambahan (Terpisah dari Administrasi Sekolah) */}
