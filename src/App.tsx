@@ -373,6 +373,23 @@ function clearCachedVerifiedSession(uid?: string | null): void {
   }
 }
 
+function useGraceActive(active: boolean, graceMs: number): boolean {
+  const [engaged, setEngaged] = useState<boolean>(active);
+
+  useEffect(() => {
+    if (active) {
+      setEngaged(true);
+      return;
+    }
+    const timerId = window.setTimeout(() => {
+      setEngaged(false);
+    }, graceMs);
+    return () => window.clearTimeout(timerId);
+  }, [active, graceMs]);
+
+  return engaged;
+}
+
 export default function App() {
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
@@ -396,49 +413,119 @@ export default function App() {
   const [activeClass, setActiveClass] = useState<ClassName>(CLASS_LIST[0]);
   const [activeSarprasRoom, setActiveSarprasRoom] = useState<SarprasRoom>(SARPRAS_ROOMS[0]);
   const [activeTab, setActiveTab] = useState<AppTab>('home');
-  const [visitedTabs, setVisitedTabs] = useState<Set<AppTab>>(() => new Set<AppTab>(['home']));
   const [activeCustomMenuId, setActiveCustomMenuId] = useState<string | null>(null);
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
+  );
 
   useEffect(() => {
-    setVisitedTabs((prev) => {
-      if (prev.has(activeTab)) return prev;
-      const next = new Set(prev);
-      next.add(activeTab);
-      return next;
-    });
-  }, [activeTab]);
+    if (typeof document === 'undefined') return;
+    const handleVis = () => {
+      setIsPageVisible(document.visibilityState !== 'hidden');
+    };
+    document.addEventListener('visibilitychange', handleVis);
+    return () => document.removeEventListener('visibilitychange', handleVis);
+  }, []);
 
-  const hasVisitedAttendanceTab =
-    visitedTabs.has('daily') ||
-    visitedTabs.has('recap') ||
-    visitedTabs.has('jurnalku') ||
-    visitedTabs.has('raporku') ||
-    visitedTabs.has('settings');
-  const hasVisitedCasesTab = visitedTabs.has('cases');
-  const hasVisitedSchedulesTab = visitedTabs.has('schedules');
-  const hasVisitedSarprasTab = visitedTabs.has('sarpras');
-  const hasVisitedLettersTab = visitedTabs.has('letters');
-  const hasVisitedDocumentationTab = visitedTabs.has('documentation');
-  const hasVisitedMasterStudentsTab = visitedTabs.has('master-students');
-  const hasVisitedLibraryTab =
-    visitedTabs.has('library-books') ||
-    visitedTabs.has('library-circulation') ||
-    visitedTabs.has('library-assets');
-  const hasVisitedModulkuTab = visitedTabs.has('modulku');
-  const hasVisitedRaporTpTab =
-    visitedTabs.has('raporku') ||
-    visitedTabs.has('nilaiku') ||
-    visitedTabs.has('jurnalku') ||
-    visitedTabs.has('kisisoal');
-  const hasVisitedRaporkuTab = visitedTabs.has('raporku');
-  const hasVisitedRaporGradesTab =
-    visitedTabs.has('raporku') || visitedTabs.has('nilaiku');
-  const hasVisitedJurnalkuTab = visitedTabs.has('jurnalku');
-  const hasVisitedKisisoalTab = visitedTabs.has('kisisoal');
-  const hasVisitedNilaikuTab =
-    visitedTabs.has('nilaiku') || visitedTabs.has('raporku');
-  const hasVisitedSettingsTab = visitedTabs.has('settings');
-  const hasVisitedSupervisionTab = visitedTabs.has('supervision');
+  // Keep streams warm briefly (60s hidden / 180s inactive tab) to avoid thrashing reads
+  // while stopping idle background tabs from draining daily Firestore quotas.
+  const isStreamAllowed = useGraceActive(isPageVisible, 60_000);
+  const TAB_LISTENER_GRACE_MS = 180_000;
+
+  const hasVisitedAttendanceTab = useGraceActive(
+    isStreamAllowed &&
+      (activeTab === 'daily' ||
+        activeTab === 'recap' ||
+        activeTab === 'students' ||
+        activeTab === 'jurnalku' ||
+        activeTab === 'raporku' ||
+        activeTab === 'settings'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedCasesTab = useGraceActive(
+    isStreamAllowed && activeTab === 'cases',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedModel8355Tab = useGraceActive(
+    isStreamAllowed &&
+      (activeTab === 'home' ||
+        activeTab === 'daily' ||
+        activeTab === 'recap' ||
+        activeTab === 'students' ||
+        activeTab === 'master-students' ||
+        activeTab === 'cases' ||
+        activeTab === 'model8355' ||
+        activeTab === 'kartu-nisn' ||
+        activeTab === 'letter-generator'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedSchedulesTab = useGraceActive(
+    isStreamAllowed && activeTab === 'schedules',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedSarprasTab = useGraceActive(
+    isStreamAllowed && activeTab === 'sarpras',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedLettersTab = useGraceActive(
+    isStreamAllowed && (activeTab === 'letters' || activeTab === 'letter-generator'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedDocumentationTab = useGraceActive(
+    isStreamAllowed && activeTab === 'documentation',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedMasterStudentsTab = useGraceActive(
+    isStreamAllowed && activeTab === 'master-students',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedLibraryTab = useGraceActive(
+    isStreamAllowed &&
+      (activeTab === 'library-books' ||
+        activeTab === 'library-circulation' ||
+        activeTab === 'library-assets'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedModulkuTab = useGraceActive(
+    isStreamAllowed && activeTab === 'modulku',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedRaporTpTab = useGraceActive(
+    isStreamAllowed &&
+      (activeTab === 'raporku' ||
+        activeTab === 'nilaiku' ||
+        activeTab === 'jurnalku' ||
+        activeTab === 'kisisoal'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedRaporkuTab = useGraceActive(
+    isStreamAllowed && activeTab === 'raporku',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedRaporGradesTab = useGraceActive(
+    isStreamAllowed && (activeTab === 'raporku' || activeTab === 'nilaiku'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedJurnalkuTab = useGraceActive(
+    isStreamAllowed && activeTab === 'jurnalku',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedKisisoalTab = useGraceActive(
+    isStreamAllowed && activeTab === 'kisisoal',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedNilaikuTab = useGraceActive(
+    isStreamAllowed && (activeTab === 'nilaiku' || activeTab === 'raporku'),
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedSettingsTab = useGraceActive(
+    isStreamAllowed && activeTab === 'settings',
+    TAB_LISTENER_GRACE_MS
+  );
+  const hasVisitedSupervisionTab = useGraceActive(
+    isStreamAllowed && activeTab === 'supervision',
+    TAB_LISTENER_GRACE_MS
+  );
 
   useEffect(() => {
     if (
@@ -662,7 +749,6 @@ export default function App() {
         setAllStudents([]);
         setAllAttendanceRecords([]);
         setCustomHolidays([]);
-        setVisitedTabs(new Set<AppTab>(['home']));
         setAuthVerificationLoading(false);
         setAuthReady(true);
       };
@@ -1504,9 +1590,9 @@ export default function App() {
     return () => unsubStudentCases();
   }, [authReady, firebaseUser, hasVisitedCasesTab]);
 
-  // Core Boot Listener: Model 8355 Student Biodata (used on HomeView stats and student forms)
+  // Tab-Scoped Listener: Model 8355 Student Biodata (used on HomeView stats and student forms)
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!authReady || !firebaseUser || !hasVisitedModel8355Tab) return;
 
     const unsubModel8355 = subscribeFirestoreQuery({
       collectionName: 'model_8355',
@@ -1540,7 +1626,7 @@ export default function App() {
     });
 
     return () => unsubModel8355();
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, hasVisitedModel8355Tab]);
 
   // Tab-Scoped Listener: Lesson Schedules
   useEffect(() => {
