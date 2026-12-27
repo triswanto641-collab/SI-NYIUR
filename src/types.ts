@@ -2000,6 +2000,31 @@ function getRecentWeekdayIsoOffsets(baseIso: string, offsets: number[]): string[
   });
 }
 
+/**
+ * Deterministic ordering for JurnalKu entries so Excel template imports and
+ * rombel copies always preserve their exact row order instead of getting
+ * reshuffled alphabetically by manual Hari/Tanggal text or Jumlah JP.
+ */
+export function compareTeachingJournalOrder(
+  a: Pick<TeachingJournalEntry, 'id' | 'createdAtMs' | 'isSampleDraft'>,
+  b: Pick<TeachingJournalEntry, 'id' | 'createdAtMs' | 'isSampleDraft'>
+): number {
+  const sampleDiff = (a.isSampleDraft ? 1 : 0) - (b.isSampleDraft ? 1 : 0);
+  if (sampleDiff !== 0) return sampleDiff;
+
+  // Treat pending serverTimestamp() (0) as newest so newly imported rows stay
+  // cleanly at the bottom in exact sequential ID order before server ack.
+  const aCreated = a.createdAtMs && a.createdAtMs > 0 ? a.createdAtMs : Number.MAX_SAFE_INTEGER;
+  const bCreated = b.createdAtMs && b.createdAtMs > 0 ? b.createdAtMs : Number.MAX_SAFE_INTEGER;
+  if (aCreated !== bCreated) return aCreated - bCreated;
+
+  const aId = String(a.id || '');
+  const bId = String(b.id || '');
+  if (aId < bId) return -1;
+  if (aId > bId) return 1;
+  return 0;
+}
+
 export function buildSampleTeachingJournalDrafts(params: {
   academicYear: string;
   semester: 'Ganjil' | 'Genap';

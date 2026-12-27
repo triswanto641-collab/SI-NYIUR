@@ -28,6 +28,7 @@ import {
 import {
   buildSampleTeachingJournalDrafts,
   CLASS_LIST,
+  compareTeachingJournalOrder,
   formatIndonesianDate,
   formatJournalDateWithDay,
   getFaseFromClassName,
@@ -189,12 +190,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           j.className === effectiveClass
       )
       .filter((j) => subjectFilter === 'ALL' || j.subjectName === subjectFilter)
-      .sort((a, b) => {
-        if (a.journalDate !== b.journalDate) return a.journalDate.localeCompare(b.journalDate);
-        const jamCompare = a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true });
-        if (jamCompare !== 0) return jamCompare;
-        return (a.createdAtMs || 0) - (b.createdAtMs || 0);
-      });
+      .sort(compareTeachingJournalOrder);
   }, [journals, academicYear, semester, effectiveClass, subjectFilter]);
 
   const extraSavedSubjects = useMemo(() => {
@@ -376,12 +372,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           j.semester === semester &&
           j.className === effectivePullSourceClass
       )
-      .sort((a, b) => {
-        if (a.journalDate !== b.journalDate) return a.journalDate.localeCompare(b.journalDate);
-        const jamCompare = a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true });
-        if (jamCompare !== 0) return jamCompare;
-        return (a.createdAtMs || 0) - (b.createdAtMs || 0);
-      });
+      .sort(compareTeachingJournalOrder);
   }, [journals, academicYear, semester, effectivePullSourceClass]);
 
   const pullSourceSubjects = useMemo(() => {
@@ -734,10 +725,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
 
   const displayedEntries = useMemo(() => {
     const merged = [...savedEntriesForScope, ...sampleDrafts];
-    return merged.sort((a, b) => {
-      if (a.journalDate !== b.journalDate) return a.journalDate.localeCompare(b.journalDate);
-      return a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true });
-    });
+    return merged.sort(compareTeachingJournalOrder);
   }, [savedEntriesForScope, sampleDrafts]);
 
   const todayDisplay = useMemo(() => formatIndonesianDate(getLocalDateISO()), []);

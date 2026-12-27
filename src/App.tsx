@@ -258,6 +258,7 @@ import {
   type StudentCase,
   type TeacherAccountItem,
   type TeacherItem,
+  compareTeachingJournalOrder,
   type TeachingJournalEntry,
   type UserProfile,
 } from './types';
@@ -2452,12 +2453,7 @@ export default function App() {
             updatedAtMs,
           });
         });
-        list.sort(
-          (a, b) =>
-            a.journalDate.localeCompare(b.journalDate) ||
-            a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true }) ||
-            (a.createdAtMs || 0) - (b.createdAtMs || 0)
-        );
+        list.sort(compareTeachingJournalOrder);
         setTeachingJournals(list);
       },
       onError: (error) => {

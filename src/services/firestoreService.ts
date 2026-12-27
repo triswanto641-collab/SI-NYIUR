@@ -5959,7 +5959,12 @@ export async function createTeachingJournalInFirestore(
   if (!effectiveUid) {
     throw new Error('Sesi pengguna belum siap. Silakan muat ulang atau masuk kembali.');
   }
-  const id = generateSafeId('jrn');
+  const stamp = Date.now().toString(36).padStart(9, '0');
+  const nonce =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+  const id = `jrn_${stamp}_${nonce}`;
   const path = `teaching_journals/${id}`;
   const normalized = buildNormalizedTeachingJournalPayload(params);
 
@@ -6021,10 +6026,16 @@ export async function saveTeachingJournalsBatchInFirestore(params: {
   }
   if (params.entries.length === 0) return [];
 
+  const batchStamp = Date.now().toString(36).padStart(9, '0');
+  const batchNonce =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+
   const createdIds: string[] = [];
   const ops: Array<(batch: ResilientWriteBatch) => void> = params.entries.map(
-    (entry) => {
-      const id = generateSafeId('jrn');
+    (entry, index) => {
+      const id = `jrn_${batchStamp}_${batchNonce}_${String(index).padStart(5, '0')}`;
       createdIds.push(id);
       const normalized = buildNormalizedTeachingJournalPayload({
         ...entry,
