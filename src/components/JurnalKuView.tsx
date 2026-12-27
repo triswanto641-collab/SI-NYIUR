@@ -1,20 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CalendarDays,
   Check,
   Copy,
+  Download,
   FileDown,
   FileSpreadsheet,
   Lock,
   NotebookPen,
   Pencil,
   Plus,
-  Printer,
   RotateCcw,
   Save,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -45,7 +46,6 @@ import { exportJurnalKuPdfA4 } from '../utils/jurnalPdf';
 import { getSchoolLogoSrc } from '../utils/schoolMedia';
 import { ConfirmModal, type ConfirmModalButton } from './ConfirmModal';
 import { PrincipalSignatureImage } from './PrincipalSignatureImage';
-import { usePrint } from './PrintProvider';
 import { useToast } from './Toast';
 
 interface JurnalKuViewProps {
@@ -77,6 +77,60 @@ interface JournalDraftFormState {
 
 const CUSTOM_SUBJECT_OPTION = '__CUSTOM_SUBJECT__';
 
+interface ParsedImportJournalRow {
+  rowIndex: number;
+  subjectNameFromFile: string;
+  jamKe: string;
+  tpNumber: string;
+  learningObjective: string;
+  activitySummary: string;
+  reflectionFollowUp: string;
+  journalDate: string;
+}
+
+function normalizeExcelHeader(raw: unknown): string {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[._/\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseExcelDateOrText(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 20000 && raw < 80000) {
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed && parsed.y && parsed.m && parsed.d) {
+      return `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(2, '0')}-${String(
+        parsed.d
+      ).padStart(2, '0')}`;
+    }
+  }
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}-${String(
+      raw.getDate()
+    ).padStart(2, '0')}`;
+  }
+  return String(raw).trim().slice(0, 120);
+}
+
+function extractSubjectPrefixFromObjective(rawObjective: string): {
+  subjectName: string;
+  objective: string;
+} {
+  const match = /^\s*\[([^\[\]\n]{1,120})\]\s*\r?\n([\s\S]*)$/.exec(rawObjective);
+  if (match) {
+    return {
+      subjectName: match[1].trim(),
+      objective: match[2].trim(),
+    };
+  }
+  return {
+    subjectName: '',
+    objective: rawObjective.trim(),
+  };
+}
+
 export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   journals,
   settings,
@@ -91,7 +145,6 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   uid,
 }) => {
   const { showToast } = useToast();
-  const { printDocument } = usePrint();
 
   const isClassLocked = Boolean(!isAdmin && teacherRestrictedClass);
   const effectiveClass = isClassLocked ? teacherRestrictedClass : activeClass;
@@ -249,6 +302,15 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   const [savingRowId, setSavingRowId] = useState<string | null>(null);
   const [savingAllSamples, setSavingAllSamples] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importRows, setImportRows] = useState<ParsedImportJournalRow[]>([]);
+  const [importSkippedInvalidCount, setImportSkippedInvalidCount] = useState(0);
+  const [importDefaultSubject, setImportDefaultSubject] = useState<string>('Bahasa Indonesia');
+  const [importCustomSubject, setImportCustomSubject] = useState<string>('');
+  const [importSkipDuplicates, setImportSkipDuplicates] = useState(true);
+  const [importingTemplate, setImportingTemplate] = useState(false);
   const [pullModalOpen, setPullModalOpen] = useState(false);
   const [pullSourceClass, setPullSourceClass] = useState<ClassName | ''>('');
   const [pullSubjectFilter, setPullSubjectFilter] = useState<string>('ALL');
@@ -415,6 +477,258 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
       );
     } finally {
       setPullingFromRombel(false);
+    }
+  };
+
+  const resolvedImportDefaultSubject =
+    importDefaultSubject === CUSTOM_SUBJECT_OPTION
+      ? importCustomSubject.trim()
+      : importDefaultSubject.trim();
+
+  const importCandidateRows = useMemo(() => {
+    return importRows.map((row) => ({
+      ...row,
+      resolvedSubjectName: row.subjectNameFromFile || resolvedImportDefaultSubject || 'Bahasa Indonesia',
+    }));
+  }, [importRows, resolvedImportDefaultSubject]);
+
+  const importRowsToSave = useMemo(() => {
+    if (!importSkipDuplicates) return importCandidateRows;
+    return importCandidateRows.filter(
+      (row) =>
+        !existingTargetFingerprints.has(
+          buildJournalFingerprint({
+            subjectName: row.resolvedSubjectName,
+            journalDate: row.journalDate,
+            jamKe: row.jamKe,
+            tpNumber: row.tpNumber,
+            learningObjective: row.learningObjective,
+            activitySummary: row.activitySummary,
+            reflectionFollowUp: row.reflectionFollowUp,
+          })
+        )
+    );
+  }, [importCandidateRows, importSkipDuplicates, existingTargetFingerprints]);
+
+  const importDuplicateCount = importCandidateRows.length - importRowsToSave.length;
+
+  const handleDownloadTemplateExcel = () => {
+    const templateRows = [
+      {
+        'JUMLAH JP': '2 JP',
+        'NO TP': 'TP 1',
+        'TUJUAN PEMBELAJARAN':
+          'Contoh: Memahami konsep dasar materi pembelajaran sesuai capaian pada pertemuan ini.',
+        'MATERI POKOK': 'Contoh: Konsep dasar dan penerapan materi dalam kehidupan sehari-hari.',
+        PENILAIAN: 'Contoh: Observasi diskusi kelompok dan tes tertulis singkat.',
+        'HARI/TANGGAL': 'Januari 2027 (minggu ke 1 s.d. ke 2)',
+      },
+    ];
+
+    const guideRows = [
+      { Kolom: 'JUMLAH JP', Keterangan: 'Jumlah jam pelajaran (contoh: 2 JP, 3 JP). Wajib diisi.' },
+      { Kolom: 'NO TP', Keterangan: 'Nomor Tujuan Pembelajaran (contoh: TP 1, TP 2). Boleh dikosongkan.' },
+      { Kolom: 'TUJUAN PEMBELAJARAN', Keterangan: 'Uraian tujuan pembelajaran (maksimal 600 karakter). Wajib diisi.' },
+      { Kolom: 'MATERI POKOK', Keterangan: 'Ringkasan materi pokok pembelajaran (maksimal 1200 karakter). Wajib diisi.' },
+      { Kolom: 'PENILAIAN', Keterangan: 'Bentuk asesmen / penilaian (maksimal 800 karakter). Boleh dikosongkan.' },
+      {
+        Kolom: 'HARI/TANGGAL',
+        Keterangan:
+          'Bisa diisi tanggal atau teks manual (maksimal 120 karakter), contoh: Januari 2027 (minggu ke 1 s.d. ke 2).',
+      },
+      {
+        Kolom: 'Catatan',
+        Keterangan:
+          'Hapus atau ubah baris contoh pada sheet Template_JurnalKu. Anda juga dapat menambahkan kolom opsional MATA PELAJARAN jika satu file berisi beberapa mapel.',
+      },
+      {
+        Kolom: 'Target Aktif Saat Unduh',
+        Keterangan: `${effectiveClass} | Semester ${semester} (${academicYear}) | ${
+          subjectFilter === 'ALL' ? 'Pilih mapel saat impor' : subjectFilter
+        }`,
+      },
+    ];
+
+    const wsTemplate = XLSX.utils.json_to_sheet(templateRows);
+    wsTemplate['!cols'] = [
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 46 },
+      { wch: 44 },
+      { wch: 38 },
+      { wch: 34 },
+    ];
+
+    const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+    wsGuide['!cols'] = [{ wch: 24 }, { wch: 80 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsTemplate, 'Template_JurnalKu');
+    XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk');
+
+    const safeCls = effectiveClass.replace(/\s+/g, '_');
+    const safeSubj =
+      subjectFilter === 'ALL' ? 'Semua_Mapel' : subjectFilter.replace(/[^\w]+/g, '_');
+    XLSX.writeFile(wb, `Template_JurnalKu_${safeCls}_${semester}_${safeSubj}.xlsx`);
+    showToast('Template Excel JurnalKu berhasil diunduh.', 'success');
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        showToast('File Excel tidak memiliki lembar kerja (sheet).', 'error');
+        return;
+      }
+
+      const worksheet = workbook.Sheets[firstSheetName];
+      const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+        header: 1,
+        defval: '',
+        blankrows: false,
+      });
+
+      if (rawMatrix.length < 2) {
+        showToast('Isi template masih kosong. Tambahkan minimal 1 baris data.', 'error');
+        return;
+      }
+
+      const headerRow = (rawMatrix[0] as unknown[]).map(normalizeExcelHeader);
+      const findColIndex = (candidates: string[]): number =>
+        headerRow.findIndex((h) => candidates.some((c) => h === c || h.includes(c)));
+
+      const jpIdx = findColIndex(['JUMLAH JP', 'JP', 'JAM KE']);
+      const tpIdx = findColIndex(['NO TP', 'NOMOR TP', 'TP NUMBER']);
+      const objIdx = findColIndex(['TUJUAN PEMBELAJARAN', 'TUJUAN']);
+      const matIdx = findColIndex(['MATERI POKOK', 'MATERI', 'RINGKASAN KEGIATAN']);
+      const penIdx = findColIndex(['PENILAIAN', 'ASESMEN', 'REFLEKSI']);
+      const dateIdx = findColIndex(['HARI TANGGAL', 'HARI', 'TANGGAL', 'DATE']);
+      const subjIdx = findColIndex(['MATA PELAJARAN', 'MAPEL']);
+
+      if (objIdx === -1 && matIdx === -1) {
+        showToast(
+          'Format header tidak sesuai. Gunakan file dari Unduh Template JurnalKu.',
+          'error'
+        );
+        return;
+      }
+
+      const parsed: ParsedImportJournalRow[] = [];
+      let skippedInvalid = 0;
+
+      for (let i = 1; i < rawMatrix.length; i += 1) {
+        const row = rawMatrix[i] as unknown[];
+        const readStr = (idx: number) => (idx >= 0 ? String(row[idx] ?? '').trim() : '');
+
+        const rawJp = readStr(jpIdx);
+        const rawTp = readStr(tpIdx);
+        const rawObjFull = readStr(objIdx);
+        const rawMat = readStr(matIdx);
+        const rawPen = readStr(penIdx);
+        const rawDate = dateIdx >= 0 ? parseExcelDateOrText(row[dateIdx]) : '';
+        const rawSubjCol = readStr(subjIdx);
+
+        // Skip completely empty rows
+        if (!rawJp && !rawTp && !rawObjFull && !rawMat && !rawPen && !rawDate && !rawSubjCol) {
+          continue;
+        }
+
+        const extracted = extractSubjectPrefixFromObjective(rawObjFull);
+        const finalObjective = extracted.objective.slice(0, 600);
+        const finalMaterial = rawMat.slice(0, 1200);
+        if (!finalObjective || !finalMaterial) {
+          skippedInvalid += 1;
+          continue;
+        }
+
+        parsed.push({
+          rowIndex: i + 1,
+          subjectNameFromFile: (rawSubjCol || extracted.subjectName).slice(0, 120),
+          jamKe: (rawJp || '2 JP').slice(0, 40),
+          tpNumber: rawTp.slice(0, 40),
+          learningObjective: finalObjective,
+          activitySummary: finalMaterial,
+          reflectionFollowUp: rawPen.slice(0, 800),
+          journalDate: (rawDate || getLocalDateISO()).slice(0, 120),
+        });
+      }
+
+      if (parsed.length === 0) {
+        showToast(
+          'Tidak ada baris valid yang dapat diimpor. Pastikan kolom Tujuan Pembelajaran & Materi Pokok terisi.',
+          'error'
+        );
+        return;
+      }
+
+      setImportFileName(file.name);
+      setImportRows(parsed);
+      setImportSkippedInvalidCount(skippedInvalid);
+      setImportDefaultSubject(
+        subjectFilter !== 'ALL' ? subjectFilter : subjectOptions[0] || 'Bahasa Indonesia'
+      );
+      setImportCustomSubject('');
+      setImportSkipDuplicates(true);
+      setImportModalOpen(true);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? `Gagal membaca file Excel: ${err.message}` : 'Gagal membaca file Excel.',
+        'error'
+      );
+    }
+  };
+
+  const handleConfirmImportTemplate = async () => {
+    const needsDefaultSubject = importRowsToSave.some((row) => !row.subjectNameFromFile);
+    if (needsDefaultSubject && !resolvedImportDefaultSubject) {
+      showToast('Mata pelajaran wajib dipilih atau diisi untuk baris impor.', 'error');
+      return;
+    }
+    if (importRowsToSave.length === 0) {
+      showToast('Tidak ada baris baru untuk diimpor.', 'info');
+      return;
+    }
+
+    setImportingTemplate(true);
+    try {
+      await saveTeachingJournalsBatchInFirestore({
+        entries: importRowsToSave.map((item) => ({
+          academicYear,
+          semester,
+          className: effectiveClass,
+          subjectName: item.resolvedSubjectName,
+          journalDate: item.journalDate,
+          jamKe: item.jamKe,
+          tpNumber: item.tpNumber,
+          learningObjective: item.learningObjective,
+          activitySummary: item.activitySummary,
+          reflectionFollowUp: item.reflectionFollowUp,
+          teacherName: resolvedTeacherName,
+        })),
+        uid,
+      });
+      setSamplesDismissedKey(scopeKey);
+      setSampleDrafts([]);
+      setEditingRowId(null);
+      setImportModalOpen(false);
+      setImportRows([]);
+      showToast(
+        `${importRowsToSave.length} catatan jurnal berhasil diimpor ke ${effectiveClass}.`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal mengimpor template jurnal.',
+        'error'
+      );
+    } finally {
+      setImportingTemplate(false);
     }
   };
 
@@ -750,35 +1064,19 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
     }
   };
 
-  const handlePrint = () => {
-    const safeSubj = subjectFilter === 'ALL' ? 'Semua Mata Pelajaran' : subjectFilter;
-    printDocument({
-      title: `JurnalKu - ${effectiveClass} (${semester}) - ${safeSubj}`,
-      orientation: 'landscape',
-      paperSize: 'A4',
-    });
-  };
-
   return (
     <div className="space-y-5">
       {/* Control & Filter Card */}
       <section className="no-print overflow-hidden rounded-2xl border border-sky-200/80 bg-white shadow-xs">
         <div className="bg-[linear-gradient(132deg,#0B2D48_0%,#155E8E_55%,#059669_100%)] p-5 text-white">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-emerald-100 shadow-xs">
                 <NotebookPen className="h-5 w-5" />
               </div>
-              <div>
-                <h2 className="text-base font-bold text-white">
-                  Jurnal Harian Mengajar Guru (JurnalKu)
-                </h2>
-                <p className="mt-0.5 text-xs text-sky-100/90">
-                  Catat pelaksanaan pembelajaran harian per kelas, semester, dan mata pelajaran
-                  dengan format Jumlah JP, No TP, Tujuan Pembelajaran, Materi Pokok, Penilaian, dan
-                  Hari/Tanggal.
-                </p>
-              </div>
+              <h2 className="text-base font-bold text-white">
+                Jurnal Harian Mengajar Guru (JurnalKu)
+              </h2>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -810,15 +1108,6 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
                 <span>Excel</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/20"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                <span>Cetak</span>
               </button>
 
               <button
@@ -927,6 +1216,34 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               ))}
             </select>
           </div>
+        </div>
+
+        {/* Excel Template Download & Import Bar inside the same card */}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-sky-100 bg-sky-50/45 px-5 py-3">
+          <input
+            ref={importFileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={handleImportFileChange}
+            className="hidden"
+          />
+            <button
+              type="button"
+              onClick={handleDownloadTemplateExcel}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 text-xs font-semibold text-emerald-800 shadow-xs transition-colors hover:border-emerald-300 hover:bg-emerald-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Unduh Template JurnalKu</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => importFileInputRef.current?.click()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Impor Template JurnalKu</span>
+            </button>
         </div>
       </section>
 
@@ -1680,6 +1997,191 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                   {pullingFromRombel
                     ? 'Menarik Jurnal...'
                     : `Tarik & Simpan (${pullEntriesToCopy.length})`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Excel Template Preview Modal */}
+      {importModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!importingTemplate) setImportModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 bg-emerald-50/70 px-5 py-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-emerald-950">
+                  <Upload className="h-4 w-4 text-emerald-700" />
+                  <span>Impor Template JurnalKu</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  File: <strong>{importFileName}</strong> · Tujuan:{' '}
+                  <strong>{effectiveClass}</strong> (Semester {semester}, {academicYear})
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={importingTemplate}
+                onClick={() => setImportModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-600 disabled:opacity-50"
+                aria-label="Tutup modal impor template"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="jurnalku-import-subject"
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Mata Pelajaran (untuk baris tanpa kolom Mapel)
+                  </label>
+                  <select
+                    id="jurnalku-import-subject"
+                    value={importDefaultSubject}
+                    onChange={(e) => setImportDefaultSubject(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 focus:border-emerald-700 focus:outline-none"
+                  >
+                    {subjectOptions.map((subj) => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_SUBJECT_OPTION}>+ Ketik Mata Pelajaran Lain...</option>
+                  </select>
+                  {importDefaultSubject === CUSTOM_SUBJECT_OPTION && (
+                    <input
+                      type="text"
+                      placeholder="Nama mata pelajaran..."
+                      value={importCustomSubject}
+                      onChange={(e) => setImportCustomSubject(e.target.value)}
+                      className="mt-1.5 h-9 w-full rounded-lg border border-slate-200 px-3 text-xs text-slate-800 focus:border-emerald-700 focus:outline-none"
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-end">
+                  <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={importSkipDuplicates}
+                      onChange={(e) => setImportSkipDuplicates(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                    />
+                    <span>
+                      Lewati catatan yang isinya sudah sama di <strong>{effectiveClass}</strong>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5 text-xs">
+                <span className="text-slate-700">
+                  Terbaca <strong>{importCandidateRows.length}</strong> baris valid
+                  {importSkippedInvalidCount > 0
+                    ? ` · ${importSkippedInvalidCount} baris dilewati (TP/Materi kosong)`
+                    : ''}
+                  {importSkipDuplicates && importDuplicateCount > 0
+                    ? ` · ${importDuplicateCount} sudah ada (dilewati)`
+                    : ''}
+                </span>
+                <span className="font-bold text-emerald-700">
+                  {importRowsToSave.length} siap diimpor
+                </span>
+              </div>
+
+              <div className="max-h-64 overflow-auto rounded-lg border border-slate-200">
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead className="sticky top-0 bg-slate-100 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                    <tr>
+                      <th className="px-2 py-2 text-center">JUMLAH JP</th>
+                      <th className="px-2 py-2 text-center">NO TP</th>
+                      <th className="px-2.5 py-2">TUJUAN PEMBELAJARAN</th>
+                      <th className="px-2.5 py-2">MATERI POKOK</th>
+                      <th className="px-2.5 py-2">PENILAIAN</th>
+                      <th className="px-2.5 py-2">HARI/TANGGAL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {importCandidateRows.map((row) => {
+                      const isDup =
+                        importSkipDuplicates &&
+                        existingTargetFingerprints.has(
+                          buildJournalFingerprint({
+                            subjectName: row.resolvedSubjectName,
+                            journalDate: row.journalDate,
+                            jamKe: row.jamKe,
+                            tpNumber: row.tpNumber,
+                            learningObjective: row.learningObjective,
+                            activitySummary: row.activitySummary,
+                            reflectionFollowUp: row.reflectionFollowUp,
+                          })
+                        );
+                      return (
+                        <tr
+                          key={`${row.rowIndex}-${row.jamKe}-${row.tpNumber}`}
+                          className={isDup ? 'bg-slate-50 text-slate-400 line-through' : 'bg-white'}
+                        >
+                          <td className="whitespace-nowrap px-2 py-2 text-center font-medium">
+                            {row.jamKe || '-'}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2 text-center">
+                            {row.tpNumber || '-'}
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <span className="mb-0.5 inline-block rounded bg-indigo-50 px-1 py-0.5 text-[9px] font-semibold text-indigo-700">
+                              {row.resolvedSubjectName}
+                            </span>
+                            <p className="line-clamp-2">{row.learningObjective}</p>
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <p className="line-clamp-2">{row.activitySummary}</p>
+                          </td>
+                          <td className="px-2.5 py-2">
+                            <p className="line-clamp-2">{row.reflectionFollowUp || '-'}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-2.5 py-2">
+                            {formatJournalDateWithDay(row.journalDate)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={importingTemplate}
+                onClick={() => setImportModalOpen(false)}
+                className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={importingTemplate || importRowsToSave.length === 0}
+                onClick={handleConfirmImportTemplate}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>
+                  {importingTemplate
+                    ? 'Mengimpor...'
+                    : `Impor & Simpan (${importRowsToSave.length})`}
                 </span>
               </button>
             </div>
