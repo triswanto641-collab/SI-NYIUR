@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  Copy,
   FileDown,
   FileSpreadsheet,
   Lock,
@@ -28,7 +29,9 @@ import {
   CLASS_LIST,
   formatIndonesianDate,
   formatJournalDateWithDay,
+  getFaseFromClassName,
   getLocalDateISO,
+  getTingkatFromClassName,
   resolveSubjectsForClassAndSemester,
   type AttendanceRecord,
   type ClassName,
@@ -105,6 +108,20 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
     }
     return base;
   }, [availableClasses, effectiveClass]);
+
+  const activeTingkat = useMemo(
+    () => getTingkatFromClassName(effectiveClass, getFaseFromClassName(effectiveClass)),
+    [effectiveClass]
+  );
+
+  // Other rombels in the exact same grade level (e.g. Kelas 6 B <-> Kelas 6 A)
+  const parallelClasses = useMemo(() => {
+    return classList.filter((cls) => {
+      if (cls === effectiveClass) return false;
+      const clsTingkat = getTingkatFromClassName(cls, getFaseFromClassName(cls));
+      return clsTingkat === activeTingkat;
+    });
+  }, [classList, effectiveClass, activeTingkat]);
 
   useEffect(() => {
     setSemester(settings.semester || 'Ganjil');
@@ -232,12 +249,174 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   const [savingRowId, setSavingRowId] = useState<string | null>(null);
   const [savingAllSamples, setSavingAllSamples] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [pullModalOpen, setPullModalOpen] = useState(false);
+  const [pullSourceClass, setPullSourceClass] = useState<ClassName | ''>('');
+  const [pullSubjectFilter, setPullSubjectFilter] = useState<string>('ALL');
+  const [pullSkipDuplicates, setPullSkipDuplicates] = useState(true);
+  const [pullingFromRombel, setPullingFromRombel] = useState(false);
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
     title: string;
     message: React.ReactNode;
     buttons: ConfirmModalButton[];
   }>({ open: false, title: '', message: null, buttons: [] });
+
+  const buildJournalFingerprint = (entry: {
+    subjectName: string;
+    journalDate: string;
+    jamKe: string;
+    tpNumber?: string;
+    learningObjective: string;
+    activitySummary: string;
+    reflectionFollowUp: string;
+  }): string => {
+    return [
+      entry.subjectName,
+      entry.journalDate,
+      entry.jamKe,
+      entry.tpNumber || '',
+      entry.learningObjective,
+      entry.activitySummary,
+      entry.reflectionFollowUp,
+    ]
+      .map((val) => String(val || '').trim().toLowerCase().replace(/\s+/g, ' '))
+      .join('||');
+  };
+
+  // Count saved entries per parallel rombel for the active academic year & semester
+  const parallelCountsByClass = useMemo(() => {
+    const map: Record<string, number> = {};
+    parallelClasses.forEach((cls) => {
+      map[cls] = 0;
+    });
+    journals.forEach((j) => {
+      if (j.academicYear === academicYear && j.semester === semester && j.className in map) {
+        map[j.className] += 1;
+      }
+    });
+    return map;
+  }, [journals, parallelClasses, academicYear, semester]);
+
+  const effectivePullSourceClass = useMemo<ClassName | ''>(() => {
+    if (pullSourceClass && parallelClasses.includes(pullSourceClass)) {
+      return pullSourceClass;
+    }
+    const withData = parallelClasses.find((cls) => (parallelCountsByClass[cls] || 0) > 0);
+    return withData || parallelClasses[0] || '';
+  }, [pullSourceClass, parallelClasses, parallelCountsByClass]);
+
+  const pullSourceEntriesAll = useMemo(() => {
+    if (!effectivePullSourceClass) return [];
+    return journals
+      .filter(
+        (j) =>
+          j.academicYear === academicYear &&
+          j.semester === semester &&
+          j.className === effectivePullSourceClass
+      )
+      .sort((a, b) => {
+        if (a.journalDate !== b.journalDate) return a.journalDate.localeCompare(b.journalDate);
+        const jamCompare = a.jamKe.localeCompare(b.jamKe, 'id', { numeric: true });
+        if (jamCompare !== 0) return jamCompare;
+        return (a.createdAtMs || 0) - (b.createdAtMs || 0);
+      });
+  }, [journals, academicYear, semester, effectivePullSourceClass]);
+
+  const pullSourceSubjects = useMemo(() => {
+    const set = new Set<string>();
+    pullSourceEntriesAll.forEach((e) => {
+      if (e.subjectName.trim()) set.add(e.subjectName.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [pullSourceEntriesAll]);
+
+  const effectivePullSubjectFilter = useMemo(() => {
+    if (pullSubjectFilter === 'ALL') return 'ALL';
+    return pullSourceSubjects.includes(pullSubjectFilter) ? pullSubjectFilter : 'ALL';
+  }, [pullSubjectFilter, pullSourceSubjects]);
+
+  const existingTargetFingerprints = useMemo(() => {
+    const set = new Set<string>();
+    journals.forEach((j) => {
+      if (
+        j.academicYear === academicYear &&
+        j.semester === semester &&
+        j.className === effectiveClass
+      ) {
+        set.add(buildJournalFingerprint(j));
+      }
+    });
+    return set;
+  }, [journals, academicYear, semester, effectiveClass]);
+
+  const pullCandidateEntries = useMemo(() => {
+    return pullSourceEntriesAll.filter(
+      (e) => effectivePullSubjectFilter === 'ALL' || e.subjectName === effectivePullSubjectFilter
+    );
+  }, [pullSourceEntriesAll, effectivePullSubjectFilter]);
+
+  const pullEntriesToCopy = useMemo(() => {
+    if (!pullSkipDuplicates) return pullCandidateEntries;
+    return pullCandidateEntries.filter(
+      (e) => !existingTargetFingerprints.has(buildJournalFingerprint(e))
+    );
+  }, [pullCandidateEntries, pullSkipDuplicates, existingTargetFingerprints]);
+
+  const pullDuplicateCount = pullCandidateEntries.length - pullEntriesToCopy.length;
+
+  const handleOpenPullModal = () => {
+    const withData = parallelClasses.find((cls) => (parallelCountsByClass[cls] || 0) > 0);
+    setPullSourceClass(withData || parallelClasses[0] || '');
+    setPullSubjectFilter(subjectFilter !== 'ALL' ? subjectFilter : 'ALL');
+    setPullSkipDuplicates(true);
+    setPullModalOpen(true);
+  };
+
+  const handlePullFromRombel = async () => {
+    if (!effectivePullSourceClass) {
+      showToast('Pilih rombel sumber terlebih dahulu.', 'error');
+      return;
+    }
+    if (pullEntriesToCopy.length === 0) {
+      showToast('Tidak ada catatan baru untuk ditarik.', 'info');
+      return;
+    }
+
+    setPullingFromRombel(true);
+    try {
+      await saveTeachingJournalsBatchInFirestore({
+        entries: pullEntriesToCopy.map((item) => ({
+          academicYear,
+          semester,
+          className: effectiveClass,
+          subjectName: item.subjectName,
+          journalDate: item.journalDate,
+          jamKe: item.jamKe,
+          tpNumber: item.tpNumber || '',
+          learningObjective: item.learningObjective,
+          activitySummary: item.activitySummary,
+          reflectionFollowUp: item.reflectionFollowUp,
+          teacherName: resolvedTeacherName,
+        })),
+        uid,
+      });
+      setSamplesDismissedKey(scopeKey);
+      setSampleDrafts([]);
+      setEditingRowId(null);
+      setPullModalOpen(false);
+      showToast(
+        `${pullEntriesToCopy.length} catatan jurnal berhasil ditarik dari ${effectivePullSourceClass} ke ${effectiveClass}.`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal menarik jurnal dari rombel sumber.',
+        'error'
+      );
+    } finally {
+      setPullingFromRombel(false);
+    }
+  };
 
   const displayedEntries = useMemo(() => {
     const merged = [...savedEntriesForScope, ...sampleDrafts];
@@ -658,18 +837,32 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
         {/* Selector Row: Kelas, Semester, Mata Pelajaran */}
         <div className="grid grid-cols-1 gap-3 bg-[linear-gradient(180deg,#F0F9FF_0%,#FFFFFF_65%)] p-5 sm:grid-cols-3">
           <div>
-            <label
-              htmlFor="jurnalku-class-select"
-              className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-sky-950"
-            >
-              <span>Kelas</span>
-              {isClassLocked && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-                  <Lock className="h-2.5 w-2.5" />
-                  Terkunci Wali Kelas
-                </span>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+              <label
+                htmlFor="jurnalku-class-select"
+                className="flex items-center gap-1.5 text-xs font-semibold text-sky-950"
+              >
+                <span>Kelas</span>
+                {isClassLocked && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                    <Lock className="h-2.5 w-2.5" />
+                    Terkunci Wali Kelas
+                  </span>
+                )}
+              </label>
+
+              {parallelClasses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenPullModal}
+                  title={`Tarik catatan jurnal dari rombel ${activeTingkat} lainnya`}
+                  className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 transition-colors hover:border-sky-300 hover:bg-sky-100"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Tarik dari Rombel</span>
+                </button>
               )}
-            </label>
+            </div>
             <select
               id="jurnalku-class-select"
               value={effectiveClass}
@@ -1298,6 +1491,201 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Pull Journals From Parallel Rombel Modal */}
+      {pullModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!pullingFromRombel) setPullModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 bg-sky-50/70 px-5 py-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-sky-950">
+                  <Copy className="h-4 w-4 text-sky-700" />
+                  <span>Tarik Jurnal dari Rombel {activeTingkat}</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Salin catatan jurnal ke <strong>{effectiveClass}</strong> (Semester {semester},{' '}
+                  {academicYear}) tanpa mengetik ulang. Data rombel sumber tetap aman.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={pullingFromRombel}
+                onClick={() => setPullModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-600 disabled:opacity-50"
+                aria-label="Tutup modal tarik rombel"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="jurnalku-pull-source"
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Tarik dari Rombel Sumber
+                  </label>
+                  <select
+                    id="jurnalku-pull-source"
+                    value={effectivePullSourceClass}
+                    onChange={(e) => {
+                      setPullSourceClass(e.target.value as ClassName);
+                      setPullSubjectFilter('ALL');
+                    }}
+                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none"
+                  >
+                    {parallelClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls} ({parallelCountsByClass[cls] || 0} catatan)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="jurnalku-pull-subject"
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Mata Pelajaran
+                  </label>
+                  <select
+                    id="jurnalku-pull-subject"
+                    value={effectivePullSubjectFilter}
+                    onChange={(e) => setPullSubjectFilter(e.target.value)}
+                    disabled={pullSourceSubjects.length === 0}
+                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 focus:border-sky-700 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                  >
+                    <option value="ALL">
+                      Semua Mata Pelajaran ({pullSourceEntriesAll.length} catatan)
+                    </option>
+                    {pullSourceSubjects.map((subj) => {
+                      const count = pullSourceEntriesAll.filter((e) => e.subjectName === subj).length;
+                      return (
+                        <option key={subj} value={subj}>
+                          {subj} ({count} catatan)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={pullSkipDuplicates}
+                  onChange={(e) => setPullSkipDuplicates(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-sky-700 focus:ring-sky-600"
+                />
+                <span>
+                  Lewati catatan yang isinya sudah sama di <strong>{effectiveClass}</strong>{' '}
+                  (mencegah data ganda)
+                </span>
+              </label>
+
+              {/* Summary strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-100 bg-sky-50/60 px-3.5 py-2.5 text-xs">
+                <span className="text-slate-700">
+                  Ditemukan <strong>{pullCandidateEntries.length}</strong> catatan di{' '}
+                  <strong>{effectivePullSourceClass || '-'}</strong>
+                  {pullSkipDuplicates && pullDuplicateCount > 0
+                    ? ` · ${pullDuplicateCount} sudah ada (dilewati)`
+                    : ''}
+                </span>
+                <span className="font-bold text-emerald-700">
+                  {pullEntriesToCopy.length} siap ditarik
+                </span>
+              </div>
+
+              {/* Preview table */}
+              {pullCandidateEntries.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 py-8 text-center text-xs text-slate-500">
+                  Belum ada catatan jurnal tersimpan di <strong>{effectivePullSourceClass}</strong>{' '}
+                  untuk Semester {semester}.
+                </div>
+              ) : (
+                <div className="max-h-56 overflow-auto rounded-lg border border-slate-200">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-100 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                      <tr>
+                        <th className="px-2.5 py-2">Mapel</th>
+                        <th className="px-2 py-2 text-center">JP</th>
+                        <th className="px-2 py-2 text-center">No TP</th>
+                        <th className="px-2.5 py-2">Tujuan Pembelajaran</th>
+                        <th className="px-2.5 py-2">Hari/Tanggal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pullCandidateEntries.map((item) => {
+                        const isDup =
+                          pullSkipDuplicates &&
+                          existingTargetFingerprints.has(buildJournalFingerprint(item));
+                        return (
+                          <tr
+                            key={item.id}
+                            className={isDup ? 'bg-slate-50 text-slate-400 line-through' : 'bg-white'}
+                          >
+                            <td className="whitespace-nowrap px-2.5 py-2 font-medium">
+                              {item.subjectName}
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-2 text-center">
+                              {item.jamKe || '-'}
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-2 text-center">
+                              {item.tpNumber || '-'}
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <span className="line-clamp-2">{item.learningObjective || '-'}</span>
+                            </td>
+                            <td className="whitespace-nowrap px-2.5 py-2">
+                              {formatJournalDateWithDay(item.journalDate)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={pullingFromRombel}
+                onClick={() => setPullModalOpen(false)}
+                className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={pullingFromRombel || pullEntriesToCopy.length === 0}
+                onClick={handlePullFromRombel}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-700 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>
+                  {pullingFromRombel
+                    ? 'Menarik Jurnal...'
+                    : `Tarik & Simpan (${pullEntriesToCopy.length})`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={confirmState.open}
