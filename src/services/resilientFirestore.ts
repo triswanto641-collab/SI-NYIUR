@@ -1,6 +1,7 @@
 import {
   deleteDoc,
   doc,
+  enableNetwork,
   getDoc,
   getDocFromCache,
   getDocs,
@@ -65,32 +66,184 @@ export interface ResilientQuerySnapshot<T = DocumentData> {
   };
 }
 
+const SUPABASE_FALLBACK_COOLDOWN_MS = 15 * 60 * 1000;
+const WAKE_REFRESH_THROTTLE_MS = 15 * 1000;
+const NETWORK_ENABLE_THROTTLE_MS = 5 * 1000;
+const RECONNECT_BACKOFF_MS = [5_000, 15_000, 30_000, 60_000] as const;
+const QUOTA_RETRY_WITHOUT_SUPABASE_MS = 15 * 60 * 1000;
+
 let supabaseFallbackActive = false;
+let supabaseFallbackActivatedAtMs = 0;
+let supabaseFallbackPacificDay = '';
 const fallbackListeners = new Set<(active: boolean) => void>();
 const collectionListeners = new Map<string, Set<() => void>>();
+const reconnectListeners = new Set<() => void>();
+const supabaseWakeListeners = new Set<() => void>();
+let syncLifecycleAttached = false;
+let lastWakeRefreshAtMs = 0;
+let lastNetworkEnableAtMs = 0;
 
-export function isSupabaseFallbackActive(): boolean {
-  return supabaseFallbackActive;
+function getPacificDateKey(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
 
-export function activateSupabaseFallback(context?: string): void {
-  if (!isSupabaseConfigured()) return;
-  if (!supabaseFallbackActive) {
-    supabaseFallbackActive = true;
-    console.warn(
-      `Kuota harian Firestore penuh${context ? ` (${context})` : ''}; beralih otomatis ke Supabase backup_records.`
-    );
-    fallbackListeners.forEach((cb) => {
+function isPermanentPermissionError(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code || '').toLowerCase();
+  const msg = String((error as { message?: unknown } | null)?.message || error || '').toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    msg.includes('permission-denied') ||
+    msg.includes('missing or insufficient permissions')
+  );
+}
+
+function isDeviceOnline(): boolean {
+  return typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+}
+
+function isPageCurrentlyVisible(): boolean {
+  return typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
+}
+
+function ensureNetworkEnabledThrottled(): void {
+  if (!isDeviceOnline()) return;
+  const now = Date.now();
+  if (now - lastNetworkEnableAtMs < NETWORK_ENABLE_THROTTLE_MS) return;
+  lastNetworkEnableAtMs = now;
+  void enableNetwork(db).catch(() => {
+    // Ignore transient network re-enable errors
+  });
+}
+
+function notifyFallbackListeners(active: boolean): void {
+  fallbackListeners.forEach((cb) => {
+    try {
+      cb(active);
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
+function maybeResetSupabaseFallback(): boolean {
+  if (!supabaseFallbackActive) return false;
+  if (!isDeviceOnline()) return false;
+  const now = Date.now();
+  const currentDay = getPacificDateKey();
+  const dayChanged = Boolean(supabaseFallbackPacificDay && currentDay !== supabaseFallbackPacificDay);
+  const cooldownElapsed =
+    supabaseFallbackActivatedAtMs > 0 &&
+    now - supabaseFallbackActivatedAtMs >= SUPABASE_FALLBACK_COOLDOWN_MS;
+  if (!dayChanged && !cooldownElapsed) return false;
+  supabaseFallbackActive = false;
+  supabaseFallbackActivatedAtMs = 0;
+  supabaseFallbackPacificDay = '';
+  console.info('Mencoba kembali sinkronisasi real-time Firestore otomatis.');
+  notifyFallbackListeners(false);
+  return true;
+}
+
+function isFallbackActiveForCall(): boolean {
+  if (!supabaseFallbackActive) return false;
+  if (maybeResetSupabaseFallback()) return false;
+  return isSupabaseConfigured();
+}
+
+function triggerWakeSync(reason: 'online' | 'visible' | 'focus'): void {
+  if (!isDeviceOnline()) return;
+  if (reason !== 'online' && !isPageCurrentlyVisible()) return;
+
+  if (reason === 'online' || reconnectListeners.size > 0) {
+    ensureNetworkEnabledThrottled();
+  }
+
+  maybeResetSupabaseFallback();
+
+  if (reconnectListeners.size > 0) {
+    const callbacks = Array.from(reconnectListeners);
+    callbacks.forEach((cb) => {
       try {
-        cb(true);
+        cb();
       } catch {
-        // Ignore listener errors
+        // Ignore reconnect callback errors
+      }
+    });
+  }
+
+  if (supabaseWakeListeners.size > 0) {
+    const now = Date.now();
+    if (reason === 'online' || now - lastWakeRefreshAtMs >= WAKE_REFRESH_THROTTLE_MS) {
+      lastWakeRefreshAtMs = now;
+      const callbacks = Array.from(supabaseWakeListeners);
+      callbacks.forEach((cb) => {
+        try {
+          cb();
+        } catch {
+          // Ignore wake refresh callback errors
+        }
+      });
+    }
+  }
+}
+
+function ensureSyncLifecycleListeners(): void {
+  if (syncLifecycleAttached || typeof window === 'undefined') return;
+  syncLifecycleAttached = true;
+
+  window.addEventListener('online', () => {
+    triggerWakeSync('online');
+  });
+  window.addEventListener('focus', () => {
+    if (reconnectListeners.size > 0 || supabaseWakeListeners.size > 0 || supabaseFallbackActive) {
+      triggerWakeSync('focus');
+    }
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        triggerWakeSync('visible');
       }
     });
   }
 }
 
+export function isSupabaseFallbackActive(): boolean {
+  return supabaseFallbackActive;
+}
+
+export function resetSupabaseFallback(): void {
+  if (!supabaseFallbackActive) return;
+  supabaseFallbackActive = false;
+  supabaseFallbackActivatedAtMs = 0;
+  supabaseFallbackPacificDay = '';
+  notifyFallbackListeners(false);
+}
+
+export function activateSupabaseFallback(context?: string): void {
+  if (!isSupabaseConfigured()) return;
+  ensureSyncLifecycleListeners();
+  supabaseFallbackActivatedAtMs = Date.now();
+  supabaseFallbackPacificDay = getPacificDateKey();
+  if (!supabaseFallbackActive) {
+    supabaseFallbackActive = true;
+    console.warn(
+      `Kuota harian Firestore penuh${context ? ` (${context})` : ''}; beralih sementara ke Supabase backup_records.`
+    );
+    notifyFallbackListeners(true);
+  }
+}
+
 export function onSupabaseFallbackChange(cb: (active: boolean) => void): () => void {
+  ensureSyncLifecycleListeners();
   fallbackListeners.add(cb);
   return () => {
     fallbackListeners.delete(cb);
@@ -448,7 +601,7 @@ export async function resilientGetDoc(
 ): Promise<ResilientDocSnapshot<Record<string, any>>> {
   const { collectionName, docId } = extractRefLocation(ref);
 
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     return readDocFromSupabaseOrCache(ref);
   }
 
@@ -487,7 +640,7 @@ export async function resilientCheckDocExistsLocalOnly(
     seedDocCache(collectionName, docId, cached.data() as Record<string, any>, false);
     return true;
   }
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     const fallbackSnap = await readDocFromSupabaseOrCache(ref);
     return fallbackSnap.exists();
   }
@@ -511,7 +664,7 @@ export async function resilientCheckDocExists(
     return true;
   }
 
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     const snap = await readDocFromSupabaseOrCache(ref);
     return snap.exists();
   }
@@ -543,7 +696,7 @@ export async function resilientGetDocs(
   q: Query<DocumentData>,
   opts: ResilientGetDocsOptions
 ): Promise<ResilientQuerySnapshot<Record<string, any>>> {
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     return readQueryFromSupabaseOrCache(q, opts);
   }
 
@@ -585,7 +738,7 @@ export async function resilientSetDoc(
   const { collectionName, docId } = extractRefLocation(ref);
   const merge = Boolean(options && 'merge' in options && options.merge);
 
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     await upsertBackupRecord({ collectionName, docId, data, merge });
     notifyCollectionsChanged([collectionName]);
     return;
@@ -644,7 +797,7 @@ export async function resilientUpdateDoc(
 ): Promise<void> {
   const { collectionName, docId } = extractRefLocation(ref);
 
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     await performSupabaseUpdate(collectionName, docId, data, ref);
     return;
   }
@@ -668,7 +821,7 @@ export async function resilientUpdateDoc(
 export async function resilientDeleteDoc(ref: DocumentReference<DocumentData>): Promise<void> {
   const { collectionName, docId } = extractRefLocation(ref);
 
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     await deleteBackupRecord({ collectionName, docId });
     notifyCollectionsChanged([collectionName]);
     return;
@@ -822,7 +975,7 @@ export function resilientWriteBatch(): ResilientWriteBatch {
     async commit() {
       if (ops.length === 0) return;
 
-      if (supabaseFallbackActive && isSupabaseConfigured()) {
+      if (isFallbackActiveForCall()) {
         await commitQueuedOpsToSupabase(ops);
         return;
       }
@@ -919,7 +1072,7 @@ export async function resilientRunTransaction<T>(
     return result;
   };
 
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
+  if (isFallbackActiveForCall()) {
     return executeSupabaseTransaction();
   }
 
@@ -985,12 +1138,24 @@ export function subscribeFirestoreDoc(params: {
   onError?: (error: unknown) => void;
 }): () => void {
   const { collectionName, docId, ref, onNext, onError } = params;
+  ensureSyncLifecycleListeners();
   let disposed = false;
   let usingSupabaseStream = false;
   let deliveredNonEmpty = false;
+  let needsReconnect = false;
+  let reconnectAttempts = 0;
+  let reconnectTimer: number | null = null;
+  let nextAllowedReconnectAtMs = 0;
   let unsubFs: (() => void) | null = null;
   let unsubCol: (() => void) | null = null;
   let unsubFallbackFlag: (() => void) | null = null;
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
 
   const deliverLocalDocFallback = async (): Promise<boolean> => {
     if (disposed || isDocDeletedInSession(collectionName, docId)) return false;
@@ -1065,30 +1230,64 @@ export function subscribeFirestoreDoc(params: {
     }
   };
 
-  const switchToSupabase = (originalError?: unknown) => {
-    if (disposed || usingSupabaseStream || !isSupabaseConfigured()) return;
-    usingSupabaseStream = true;
+  const handleSupabaseWake = () => {
+    if (!disposed && usingSupabaseStream) {
+      void refreshFromSupabase();
+    }
+  };
+
+  const attemptReconnect = () => {
+    if (disposed || usingSupabaseStream || !needsReconnect || !isDeviceOnline()) return;
+    if (nextAllowedReconnectAtMs > 0 && Date.now() < nextAllowedReconnectAtMs) {
+      return;
+    }
+    clearReconnectTimer();
+    attachFirestoreListener();
+  };
+
+  const scheduleReconnect = (isQuotaError: boolean) => {
+    if (disposed || usingSupabaseStream) return;
+    needsReconnect = true;
+    reconnectListeners.add(attemptReconnect);
+    clearReconnectTimer();
+    if (isQuotaError) {
+      nextAllowedReconnectAtMs = Date.now() + QUOTA_RETRY_WITHOUT_SUPABASE_MS;
+    } else {
+      nextAllowedReconnectAtMs = 0;
+    }
+    if (typeof window === 'undefined' || !isDeviceOnline() || !isPageCurrentlyVisible()) {
+      return;
+    }
+    const delayMs = isQuotaError
+      ? QUOTA_RETRY_WITHOUT_SUPABASE_MS
+      : RECONNECT_BACKOFF_MS[Math.min(reconnectAttempts, RECONNECT_BACKOFF_MS.length - 1)];
+    reconnectAttempts += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      attemptReconnect();
+    }, delayMs);
+  };
+
+  const attachFirestoreListener = () => {
+    if (disposed || usingSupabaseStream) return;
+    clearReconnectTimer();
     if (unsubFs) {
       unsubFs();
       unsubFs = null;
     }
-    unsubCol = subscribeCollectionChange(collectionName, () => {
-      void refreshFromSupabase();
-    });
-    void refreshFromSupabase(originalError);
-  };
+    needsReconnect = false;
+    nextAllowedReconnectAtMs = 0;
+    reconnectListeners.delete(attemptReconnect);
 
-  unsubFallbackFlag = onSupabaseFallbackChange((active) => {
-    if (active) switchToSupabase();
-  });
-
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
-    switchToSupabase();
-  } else {
     unsubFs = onSnapshot(
       ref,
       (snap) => {
         if (disposed || usingSupabaseStream) return;
+        needsReconnect = false;
+        nextAllowedReconnectAtMs = 0;
+        reconnectAttempts = 0;
+        clearReconnectTimer();
+        reconnectListeners.delete(attemptReconnect);
         if (snap.exists()) {
           const d = snap.data() as Record<string, any>;
           deliveredNonEmpty = true;
@@ -1099,12 +1298,19 @@ export function subscribeFirestoreDoc(params: {
       },
       (error) => {
         if (disposed) return;
-        if (isFirestoreQuotaExceededError(error) && isSupabaseConfigured()) {
+        if (unsubFs) {
+          unsubFs();
+          unsubFs = null;
+        }
+        const isQuota = isFirestoreQuotaExceededError(error);
+        if (isQuota && isSupabaseConfigured()) {
           activateSupabaseFallback(`${collectionName}/${docId}`);
           switchToSupabase(error);
           return;
         }
-        if (isFirestoreQuotaExceededError(error) || isTransientFirestoreOfflineError(error)) {
+        const isOffline = isTransientFirestoreOfflineError(error);
+        if (isQuota || isOffline) {
+          scheduleReconnect(isQuota);
           void deliverLocalDocFallback().finally(() => {
             if (!disposed) {
               onError?.(error);
@@ -1112,13 +1318,63 @@ export function subscribeFirestoreDoc(params: {
           });
           return;
         }
+        if (!isPermanentPermissionError(error)) {
+          scheduleReconnect(false);
+        }
         onError?.(error);
       }
     );
+  };
+
+  const switchToSupabase = (originalError?: unknown) => {
+    if (disposed || usingSupabaseStream || !isSupabaseConfigured()) return;
+    usingSupabaseStream = true;
+    needsReconnect = false;
+    clearReconnectTimer();
+    reconnectListeners.delete(attemptReconnect);
+    if (unsubFs) {
+      unsubFs();
+      unsubFs = null;
+    }
+    unsubCol = subscribeCollectionChange(collectionName, () => {
+      void refreshFromSupabase();
+    });
+    supabaseWakeListeners.add(handleSupabaseWake);
+    void refreshFromSupabase(originalError);
+  };
+
+  const switchToFirestore = () => {
+    if (disposed || !usingSupabaseStream) return;
+    usingSupabaseStream = false;
+    if (unsubCol) {
+      unsubCol();
+      unsubCol = null;
+    }
+    supabaseWakeListeners.delete(handleSupabaseWake);
+    reconnectAttempts = 0;
+    attachFirestoreListener();
+  };
+
+  unsubFallbackFlag = onSupabaseFallbackChange((active) => {
+    if (active) {
+      switchToSupabase();
+    } else {
+      switchToFirestore();
+    }
+  });
+
+  if (isFallbackActiveForCall()) {
+    switchToSupabase();
+  } else {
+    attachFirestoreListener();
   }
 
   return () => {
     disposed = true;
+    needsReconnect = false;
+    clearReconnectTimer();
+    reconnectListeners.delete(attemptReconnect);
+    supabaseWakeListeners.delete(handleSupabaseWake);
     if (unsubFs) unsubFs();
     if (unsubCol) unsubCol();
     if (unsubFallbackFlag) unsubFallbackFlag();
@@ -1143,11 +1399,16 @@ export function subscribeFirestoreQuery(params: {
     onNext,
     onError,
   } = params;
+  ensureSyncLifecycleListeners();
   let disposed = false;
   let usingSupabaseStream = false;
   let hasDeliveredFirestoreSnapshot = false;
   let hasDeliveredNonEmptyCache = false;
   let hasCompletedFallbackWrite = false;
+  let needsReconnect = false;
+  let reconnectAttempts = 0;
+  let reconnectTimer: number | null = null;
+  let nextAllowedReconnectAtMs = 0;
   let unsubFs: (() => void) | null = null;
   let unsubCol: (() => void) | null = null;
   let unsubFallbackFlag: (() => void) | null = null;
@@ -1157,6 +1418,13 @@ export function subscribeFirestoreQuery(params: {
     if (localHydrateTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(localHydrateTimer);
       localHydrateTimer = null;
+    }
+  };
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
   };
 
@@ -1238,29 +1506,58 @@ export function subscribeFirestoreQuery(params: {
     }
   };
 
-  const switchToSupabase = (originalError?: unknown) => {
-    if (disposed || usingSupabaseStream || !isSupabaseConfigured()) return;
-    usingSupabaseStream = true;
+  const handleSupabaseWake = () => {
+    if (!disposed && usingSupabaseStream) {
+      void refreshFromSupabase(false);
+    }
+  };
+
+  const attemptReconnect = () => {
+    if (disposed || usingSupabaseStream || !needsReconnect || !isDeviceOnline()) return;
+    if (nextAllowedReconnectAtMs > 0 && Date.now() < nextAllowedReconnectAtMs) {
+      return;
+    }
+    clearReconnectTimer();
+    attachFirestoreListener();
+  };
+
+  const scheduleReconnect = (isQuotaError: boolean) => {
+    if (disposed || usingSupabaseStream) return;
+    needsReconnect = true;
+    reconnectListeners.add(attemptReconnect);
+    clearReconnectTimer();
+    if (isQuotaError) {
+      nextAllowedReconnectAtMs = Date.now() + QUOTA_RETRY_WITHOUT_SUPABASE_MS;
+    } else {
+      nextAllowedReconnectAtMs = 0;
+    }
+    if (typeof window === 'undefined' || !isDeviceOnline() || !isPageCurrentlyVisible()) {
+      return;
+    }
+    const delayMs = isQuotaError
+      ? QUOTA_RETRY_WITHOUT_SUPABASE_MS
+      : RECONNECT_BACKOFF_MS[Math.min(reconnectAttempts, RECONNECT_BACKOFF_MS.length - 1)];
+    reconnectAttempts += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      attemptReconnect();
+    }, delayMs);
+  };
+
+  const attachFirestoreListener = () => {
+    if (disposed || usingSupabaseStream) return;
+    clearReconnectTimer();
     clearLocalHydrateTimer();
     if (unsubFs) {
       unsubFs();
       unsubFs = null;
     }
-    unsubCol = subscribeCollectionChange(collectionName, () => {
-      void refreshFromSupabase(true);
-    });
-    void refreshFromSupabase(false, originalError);
-  };
+    needsReconnect = false;
+    nextAllowedReconnectAtMs = 0;
+    reconnectListeners.delete(attemptReconnect);
 
-  unsubFallbackFlag = onSupabaseFallbackChange((active) => {
-    if (active) switchToSupabase();
-  });
-
-  if (supabaseFallbackActive && isSupabaseConfigured()) {
-    switchToSupabase();
-  } else {
     // Only hydrate from IndexedDB/memory cache if onSnapshot does not deliver promptly
-    if (typeof window !== 'undefined') {
+    if (!hasDeliveredFirestoreSnapshot && typeof window !== 'undefined') {
       localHydrateTimer = window.setTimeout(() => {
         localHydrateTimer = null;
         void deliverLocalQueryFallback(true);
@@ -1272,6 +1569,12 @@ export function subscribeFirestoreQuery(params: {
       (snap) => {
         if (disposed || usingSupabaseStream) return;
         clearLocalHydrateTimer();
+        clearReconnectTimer();
+        needsReconnect = false;
+        nextAllowedReconnectAtMs = 0;
+        reconnectAttempts = 0;
+        reconnectListeners.delete(attemptReconnect);
+
         const isFirstSnapshot = !hasDeliveredFirestoreSnapshot;
         hasDeliveredFirestoreSnapshot = true;
 
@@ -1345,12 +1648,19 @@ export function subscribeFirestoreQuery(params: {
       (error) => {
         if (disposed) return;
         clearLocalHydrateTimer();
-        if (isFirestoreQuotaExceededError(error) && isSupabaseConfigured()) {
+        if (unsubFs) {
+          unsubFs();
+          unsubFs = null;
+        }
+        const isQuota = isFirestoreQuotaExceededError(error);
+        if (isQuota && isSupabaseConfigured()) {
           activateSupabaseFallback(collectionName);
           switchToSupabase(error);
           return;
         }
-        if (isFirestoreQuotaExceededError(error) || isTransientFirestoreOfflineError(error)) {
+        const isOffline = isTransientFirestoreOfflineError(error);
+        if (isQuota || isOffline) {
+          scheduleReconnect(isQuota);
           void deliverLocalQueryFallback(false).finally(() => {
             if (!disposed) {
               onError?.(error);
@@ -1358,14 +1668,65 @@ export function subscribeFirestoreQuery(params: {
           });
           return;
         }
+        if (!isPermanentPermissionError(error)) {
+          scheduleReconnect(false);
+        }
         onError?.(error);
       }
     );
+  };
+
+  const switchToSupabase = (originalError?: unknown) => {
+    if (disposed || usingSupabaseStream || !isSupabaseConfigured()) return;
+    usingSupabaseStream = true;
+    needsReconnect = false;
+    clearLocalHydrateTimer();
+    clearReconnectTimer();
+    reconnectListeners.delete(attemptReconnect);
+    if (unsubFs) {
+      unsubFs();
+      unsubFs = null;
+    }
+    unsubCol = subscribeCollectionChange(collectionName, () => {
+      void refreshFromSupabase(true);
+    });
+    supabaseWakeListeners.add(handleSupabaseWake);
+    void refreshFromSupabase(false, originalError);
+  };
+
+  const switchToFirestore = () => {
+    if (disposed || !usingSupabaseStream) return;
+    usingSupabaseStream = false;
+    if (unsubCol) {
+      unsubCol();
+      unsubCol = null;
+    }
+    supabaseWakeListeners.delete(handleSupabaseWake);
+    reconnectAttempts = 0;
+    attachFirestoreListener();
+  };
+
+  unsubFallbackFlag = onSupabaseFallbackChange((active) => {
+    if (active) {
+      switchToSupabase();
+    } else {
+      switchToFirestore();
+    }
+  });
+
+  if (isFallbackActiveForCall()) {
+    switchToSupabase();
+  } else {
+    attachFirestoreListener();
   }
 
   return () => {
     disposed = true;
+    needsReconnect = false;
     clearLocalHydrateTimer();
+    clearReconnectTimer();
+    reconnectListeners.delete(attemptReconnect);
+    supabaseWakeListeners.delete(handleSupabaseWake);
     if (unsubFs) unsubFs();
     if (unsubCol) unsubCol();
     if (unsubFallbackFlag) unsubFallbackFlag();

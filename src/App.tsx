@@ -604,6 +604,7 @@ export default function App() {
   const initialCustomMenusLoadedRef = useRef(false);
   const knownCustomMenuIdsRef = useRef<Set<string>>(new Set());
   const meetingMinutesLoadedRef = useRef(false);
+  const meetingMinutesLoadedAtRef = useRef(0);
 
   const [lastSeenAnnouncementMs, setLastSeenAnnouncementMs] = useState<number>(0);
   const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState<boolean>(() =>
@@ -636,6 +637,10 @@ export default function App() {
     const unsubFallback = onSupabaseFallbackChange((active) => {
       if (active) {
         markQuotaExceededRef.current();
+      } else {
+        setFirestoreQuotaExceeded(false);
+        setQuotaBannerDismissed(false);
+        quotaToastShownRef.current = false;
       }
     });
     const unsubPerm = onSupabasePermissionDenied((reason) => {
@@ -735,6 +740,7 @@ export default function App() {
         setMeetingMinutes([]);
         setMeetingMinutesLoading(false);
         meetingMinutesLoadedRef.current = false;
+        meetingMinutesLoadedAtRef.current = 0;
         initialAppConfigLoadedRef.current = false;
         lastConfigVersionRef.current = DEFAULT_APP_CONFIG.configVersion;
         lastReloadTokenRef.current = DEFAULT_APP_CONFIG.forceReloadToken;
@@ -3120,17 +3126,24 @@ export default function App() {
   );
   const canManageAllMeetings = canEditSupervision;
 
+  const MEETING_MINUTES_STALE_MS = 2 * 60 * 1000;
+
   const loadMeetingMinutes = useCallback(
     async (force = false) => {
       if (!firebaseUser || !canAccessMeetings) return;
-      if (!force && meetingMinutesLoadedRef.current) return;
+      const isFresh =
+        meetingMinutesLoadedRef.current &&
+        Date.now() - meetingMinutesLoadedAtRef.current < MEETING_MINUTES_STALE_MS;
+      if (!force && isFresh) return;
       meetingMinutesLoadedRef.current = true;
       setMeetingMinutesLoading(true);
       try {
         const items = await listMeetingMinutesOnceFromFirestore(300);
         setMeetingMinutes(items);
+        meetingMinutesLoadedAtRef.current = Date.now();
       } catch (err) {
         meetingMinutesLoadedRef.current = false;
+        meetingMinutesLoadedAtRef.current = 0;
         handleListenerErrorRef.current(err, OperationType.LIST, 'meeting_minutes', false);
       } finally {
         setMeetingMinutesLoading(false);
@@ -3139,17 +3152,19 @@ export default function App() {
     [firebaseUser, canAccessMeetings]
   );
 
-  // Lazy one-time fetch for Notulen Rapat (zero ongoing onSnapshot listener to preserve daily quota)
+  // Lazy fetch for Notulen Rapat: refreshes gently on tab reopen/wake if stale (>2m),
+  // with zero ongoing onSnapshot listener or polling to preserve daily quota.
   useEffect(() => {
     if (!authReady || !firebaseUser || !canAccessMeetings) {
       setMeetingMinutes([]);
       meetingMinutesLoadedRef.current = false;
+      meetingMinutesLoadedAtRef.current = 0;
       return;
     }
-    if (activeTab === 'meetings') {
+    if (activeTab === 'meetings' && isPageVisible) {
       void loadMeetingMinutes(false);
     }
-  }, [authReady, firebaseUser, canAccessMeetings, activeTab, loadMeetingMinutes]);
+  }, [authReady, firebaseUser, canAccessMeetings, activeTab, isPageVisible, loadMeetingMinutes]);
 
   // Tab-Scoped Listener: Academic Supervisions (Full for Kepala Sekolah/Operator/Admin Utama; Self-Only Recap for Registered Guru)
   useEffect(() => {
