@@ -1838,10 +1838,11 @@ export interface TeachingJournalEntry {
   className: ClassName;
   subjectName: string;
   journalDate: string; // YYYY-MM-DD
-  jamKe: string;
-  learningObjective: string;
-  activitySummary: string;
-  reflectionFollowUp: string;
+  jamKe: string; // Jumlah JP (e.g. "2 JP")
+  tpNumber?: string; // No TP (e.g. "TP 1")
+  learningObjective: string; // Tujuan Pembelajaran
+  activitySummary: string; // Materi Pokok
+  reflectionFollowUp: string; // Penilaian
   teacherName: string;
   createdBy?: string;
   createdAtMs?: number;
@@ -2020,6 +2021,7 @@ export function buildSampleTeachingJournalDrafts(params: {
     date: string,
     subjectName: string,
     jamKe: string,
+    tpNumber: string,
     learningObjective: string,
     activitySummary: string,
     reflectionFollowUp: string
@@ -2035,6 +2037,7 @@ export function buildSampleTeachingJournalDrafts(params: {
     subjectName,
     journalDate: date,
     jamKe,
+    tpNumber,
     learningObjective,
     activitySummary,
     reflectionFollowUp,
@@ -2048,28 +2051,31 @@ export function buildSampleTeachingJournalDrafts(params: {
         1,
         date1,
         specificSubject,
-        '1 - 2',
+        '2 JP',
+        'TP 1',
         `Memahami konsep dasar dan kosakata kunci pada materi awal ${specificSubject} di ${params.className}.`,
-        `Apersepsi bersama siswa, menyimak penjelasan guru melalui media visual, diskusi kelompok kecil, serta latihan terbimbing.`,
-        `Sebagian besar siswa aktif berdiskusi; 2 siswa perlu pendampingan ulang pada latihan mandiri di pertemuan berikutnya.`
+        `Konsep dasar dan istilah penting ${specificSubject} pada konteks kehidupan sehari-hari.`,
+        `Observasi keaktifan diskusi kelompok dan penilaian latihan tertulis sederhana.`
       ),
       makeEntry(
         2,
         date2,
         specificSubject,
-        '3 - 4',
+        '2 JP',
+        'TP 2',
         `Menerapkan pemahaman materi ${specificSubject} melalui pemecahan masalah sederhana dalam konteks sehari-hari.`,
-        `Mengulas materi sebelumnya, praktik mengerjakan LKPD berpasangan, presentasi singkat hasil kerja siswa, dan penguatan konsep.`,
-        `Siswa antusias mempresentasikan jawaban; tindak lanjut memberikan soal pengayaan bagi kelompok yang sudah tuntas.`
+        `Penerapan konsep ${specificSubject} melalui studi kasus dan lembar kerja berpasangan.`,
+        `Unjuk kerja presentasi hasil LKPD dan rubrik ketepatan penyelesaian soal.`
       ),
       makeEntry(
         3,
         date3,
         specificSubject,
-        '1 - 2',
+        '2 JP',
+        'TP 3',
         `Mengevaluasi ketercapaian tujuan pembelajaran ${specificSubject} melalui asesmen formatif singkat.`,
-        `Tanya jawab interaktif, kuis formatif tertulis, pembahasan bersama di papan tulis, serta refleksi pembelajaran hari ini.`,
-        `Ketuntasan klasikal mencapai target; siswa yang masih keliru diberikan bimbingan remedial selama 15 menit usai jam pelajaran.`
+        `Penguatan dan review materi ${specificSubject} sebagai persiapan evaluasi berkala.`,
+        `Tes formatif tertulis (5 soal uraian singkat) dan umpan balik langsung.`
       ),
     ];
   }
@@ -2079,34 +2085,43 @@ export function buildSampleTeachingJournalDrafts(params: {
       1,
       date1,
       'Bahasa Indonesia',
-      '1 - 2',
+      '2 JP',
+      'TP 1',
       fase === 'Fase A'
         ? 'Membaca dan menulis kata sederhana serta memahami isi teks pendek dengan lafal yang tepat.'
         : 'Mengidentifikasi gagasan pokok dan informasi penting dari teks bacaan nonfiksi dengan tepat.',
-      `Pembiasaan membaca nyaring 10 menit, tanya jawab isi bacaan, kerja kelompok mengisi LKPD, dan mempresentasikan hasil diskusi.`,
-      `Siswa cukup lancar memahami isi teks; tindak lanjut membimbing 2 siswa dalam merangkai kalimat efektif.`
+      fase === 'Fase A'
+        ? 'Membaca kata sederhana dan memahami isi teks bacaan pendek.'
+        : 'Gagasan pokok dan kalimat pendukung pada teks bacaan nonfiksi.',
+      `Unjuk kerja membaca nyaring dan latihan tertulis mengidentifikasi isi teks.`
     ),
     makeEntry(
       2,
       date2,
       'Matematika',
-      '3 - 4',
+      '2 JP',
+      'TP 2',
       fase === 'Fase A'
         ? 'Melakukan operasi penjumlahan dan pengurangan bilangan cacah menggunakan benda konkret.'
         : 'Menyelesaikan masalah kontekstual yang berkaitan dengan operasi hitung pecahan dan bilangan cacah.',
-      `Eksplorasi menggunakan alat peraga kelas, demonstrasi langkah penyelesaian di papan tulis, latihan mandiri, dan umpan balik langsung.`,
-      `Siswa terbantu dengan alat peraga konkret; pertemuan berikut perlu tambahan latihan soal cerita bertingkat.`
+      fase === 'Fase A'
+        ? 'Penjumlahan dan pengurangan bilangan cacah sampai 20.'
+        : 'Operasi hitung pecahan dan bilangan cacah dalam soal cerita.',
+      `Tes tertulis latihan mandiri dan observasi proses penggunaan alat peraga.`
     ),
     makeEntry(
       3,
       date3,
       fallbackSubject3,
-      '5 - 6',
+      '2 JP',
+      'TP 3',
       fase === 'Fase A'
         ? 'Mengenal aturan di lingkungan sekolah dan menunjukkan sikap tertib serta saling menghargai.'
         : 'Mengamati perubahan wujud benda serta keterkaitannya dengan peristiwa dalam kehidupan sehari-hari.',
-      `Pengamatan gambar/video kontekstual, percobaan atau simulasi kelompok di kelas, dan menyimpulkan materi bersama guru.`,
-      `Pembelajaran berlangsung aktif dan kondusif; tindak lanjut memberi proyek mini pengamatan di rumah.`
+      fase === 'Fase A'
+        ? 'Aturan dan tata tertib di lingkungan sekolah.'
+        : 'Macam-macam perubahan wujud benda (mencair, membeku, menguap).',
+      `Penilaian sikap (observasi), tanya jawab lisan, dan lembar pengamatan siswa.`
     ),
   ];
 }

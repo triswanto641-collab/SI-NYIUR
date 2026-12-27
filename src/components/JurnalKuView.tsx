@@ -26,7 +26,6 @@ import {
 import {
   buildSampleTeachingJournalDrafts,
   CLASS_LIST,
-  computeJournalAttendanceSummary,
   formatIndonesianDate,
   formatJournalDateWithDay,
   getLocalDateISO,
@@ -67,6 +66,7 @@ interface JournalDraftFormState {
   subjectName: string;
   customSubjectName: string;
   jamKe: string;
+  tpNumber: string;
   learningObjective: string;
   activitySummary: string;
   reflectionFollowUp: string;
@@ -77,10 +77,8 @@ const CUSTOM_SUBJECT_OPTION = '__CUSTOM_SUBJECT__';
 export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   journals,
   settings,
-  allStudents,
   availableClasses,
   teachersByClass,
-  allAttendanceRecords,
   tpConfigs,
   activeClass,
   onClassChange,
@@ -196,10 +194,11 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   // Inline table editing state (works on both saved rows and sample rows)
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [inlineForm, setInlineForm] = useState<JournalDraftFormState>({
-    journalDate: getLocalDateISO(),
+    journalDate: '',
     subjectName: 'Bahasa Indonesia',
     customSubjectName: '',
-    jamKe: '1 - 2',
+    jamKe: '2 JP',
+    tpNumber: '',
     learningObjective: '',
     activitySummary: '',
     reflectionFollowUp: '',
@@ -208,10 +207,11 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   // New journal modal / quick composer
   const [composerOpen, setComposerOpen] = useState(false);
   const [newForm, setNewForm] = useState<JournalDraftFormState>({
-    journalDate: getLocalDateISO(),
+    journalDate: '',
     subjectName: subjectOptions[0] || 'Bahasa Indonesia',
     customSubjectName: '',
-    jamKe: '1 - 2',
+    jamKe: '2 JP',
+    tpNumber: '',
     learningObjective: '',
     activitySummary: '',
     reflectionFollowUp: '',
@@ -220,7 +220,11 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   useEffect(() => {
     if (subjectFilter !== 'ALL') {
       setNewForm((prev) => ({ ...prev, subjectName: subjectFilter }));
-    } else if (subjectOptions.length > 0 && !subjectOptions.includes(newForm.subjectName)) {
+    } else if (
+      newForm.subjectName !== CUSTOM_SUBJECT_OPTION &&
+      subjectOptions.length > 0 &&
+      !subjectOptions.includes(newForm.subjectName)
+    ) {
       setNewForm((prev) => ({ ...prev, subjectName: subjectOptions[0] }));
     }
   }, [subjectFilter, subjectOptions, newForm.subjectName]);
@@ -244,17 +248,6 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
   }, [savedEntriesForScope, sampleDrafts]);
 
   const todayDisplay = useMemo(() => formatIndonesianDate(getLocalDateISO()), []);
-
-  const attendanceForNewDate = useMemo(
-    () =>
-      computeJournalAttendanceSummary({
-        attendanceRecords: allAttendanceRecords,
-        allStudents,
-        className: effectiveClass,
-        journalDate: newForm.journalDate,
-      }),
-    [allAttendanceRecords, allStudents, effectiveClass, newForm.journalDate]
-  );
 
   const resolveSubjectInput = (form: JournalDraftFormState): string => {
     if (form.subjectName === CUSTOM_SUBJECT_OPTION) {
@@ -293,7 +286,8 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
       journalDate: entry.journalDate || getLocalDateISO(),
       subjectName: isInOptions ? entry.subjectName : CUSTOM_SUBJECT_OPTION,
       customSubjectName: isInOptions ? '' : entry.subjectName,
-      jamKe: entry.jamKe || '1 - 2',
+      jamKe: entry.jamKe || '2 JP',
+      tpNumber: entry.tpNumber || '',
       learningObjective: entry.learningObjective || '',
       activitySummary: entry.activitySummary || '',
       reflectionFollowUp: entry.reflectionFollowUp || '',
@@ -307,15 +301,20 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
       return;
     }
     if (!inlineForm.jamKe.trim()) {
-      showToast('Kolom Jam Ke- wajib diisi.', 'error');
+      showToast('Kolom Jumlah JP wajib diisi.', 'error');
       return;
     }
     if (!inlineForm.learningObjective.trim()) {
-      showToast('Tujuan Pembelajaran / Materi Pokok wajib diisi.', 'error');
+      showToast('Tujuan Pembelajaran wajib diisi.', 'error');
       return;
     }
     if (!inlineForm.activitySummary.trim()) {
-      showToast('Ringkasan Kegiatan Pembelajaran wajib diisi.', 'error');
+      showToast('Materi Pokok wajib diisi.', 'error');
+      return;
+    }
+
+    if (!inlineForm.journalDate.trim()) {
+      showToast('Kolom Hari / Tanggal wajib diisi.', 'error');
       return;
     }
 
@@ -327,8 +326,9 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           semester,
           className: effectiveClass,
           subjectName: resolvedSubject,
-          journalDate: inlineForm.journalDate,
+          journalDate: inlineForm.journalDate.trim(),
           jamKe: inlineForm.jamKe.trim(),
+          tpNumber: inlineForm.tpNumber.trim(),
           learningObjective: inlineForm.learningObjective.trim(),
           activitySummary: inlineForm.activitySummary.trim(),
           reflectionFollowUp: inlineForm.reflectionFollowUp.trim(),
@@ -347,8 +347,9 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           semester,
           className: effectiveClass,
           subjectName: resolvedSubject,
-          journalDate: inlineForm.journalDate,
+          journalDate: inlineForm.journalDate.trim(),
           jamKe: inlineForm.jamKe.trim(),
+          tpNumber: inlineForm.tpNumber.trim(),
           learningObjective: inlineForm.learningObjective.trim(),
           activitySummary: inlineForm.activitySummary.trim(),
           reflectionFollowUp: inlineForm.reflectionFollowUp.trim(),
@@ -377,6 +378,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           subjectName: item.subjectName,
           journalDate: item.journalDate,
           jamKe: item.jamKe,
+          tpNumber: item.tpNumber || '',
           learningObjective: item.learningObjective,
           activitySummary: item.activitySummary,
           reflectionFollowUp: item.reflectionFollowUp,
@@ -406,15 +408,20 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
       return;
     }
     if (!newForm.jamKe.trim()) {
-      showToast('Kolom Jam Ke- wajib diisi.', 'error');
+      showToast('Kolom Jumlah JP wajib diisi.', 'error');
       return;
     }
     if (!newForm.learningObjective.trim()) {
-      showToast('Tujuan Pembelajaran / Materi Pokok wajib diisi.', 'error');
+      showToast('Tujuan Pembelajaran wajib diisi.', 'error');
       return;
     }
     if (!newForm.activitySummary.trim()) {
-      showToast('Ringkasan Kegiatan Pembelajaran wajib diisi.', 'error');
+      showToast('Materi Pokok wajib diisi.', 'error');
+      return;
+    }
+
+    if (!newForm.journalDate.trim()) {
+      showToast('Kolom Hari / Tanggal wajib diisi.', 'error');
       return;
     }
 
@@ -425,8 +432,9 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
         semester,
         className: effectiveClass,
         subjectName: resolvedSubject,
-        journalDate: newForm.journalDate,
+        journalDate: newForm.journalDate.trim(),
         jamKe: newForm.jamKe.trim(),
+        tpNumber: newForm.tpNumber.trim(),
         learningObjective: newForm.learningObjective.trim(),
         activitySummary: newForm.activitySummary.trim(),
         reflectionFollowUp: newForm.reflectionFollowUp.trim(),
@@ -435,7 +443,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
       });
       setComposerOpen(false);
       setNewForm({
-        journalDate: getLocalDateISO(),
+        journalDate: '',
         subjectName:
           subjectFilter !== 'ALL'
             ? subjectFilter
@@ -443,7 +451,8 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
             ? resolvedSubject
             : subjectOptions[0] || 'Bahasa Indonesia',
         customSubjectName: '',
-        jamKe: '1 - 2',
+        jamKe: '2 JP',
+        tpNumber: '',
         learningObjective: '',
         activitySummary: '',
         reflectionFollowUp: '',
@@ -504,37 +513,29 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
       return;
     }
 
-    const rows = displayedEntries.map((entry, idx) => {
-      const att = computeJournalAttendanceSummary({
-        attendanceRecords: allAttendanceRecords,
-        allStudents,
-        className: entry.className,
-        journalDate: entry.journalDate,
-      });
+    const rows = displayedEntries.map((entry) => {
+      const objectiveText =
+        subjectFilter === 'ALL'
+          ? `[${entry.subjectName}]\n${entry.learningObjective}`
+          : entry.learningObjective;
       return {
-        No: idx + 1,
-        'Hari / Tanggal': formatJournalDateWithDay(entry.journalDate),
-        'Mata Pelajaran': entry.subjectName,
-        'Jam Ke-': entry.jamKe,
-        'Tujuan Pembelajaran / Materi Pokok': entry.learningObjective,
-        'Ringkasan Kegiatan Pembelajaran': entry.activitySummary,
-        'Kehadiran Siswa (S / I / A)': att.hasAttendanceInput
-          ? `S: ${att.sick} / I: ${att.permission} / A: ${att.absent} (Hadir ${att.present}/${att.classTotal || att.recordedCount})`
-          : 'S: 0 / I: 0 / A: 0 (Belum ada input absen)',
-        'Refleksi & Tindak Lanjut': entry.reflectionFollowUp || '-',
+        'JUMLAH JP': entry.jamKe || '-',
+        'NO TP': entry.tpNumber || '-',
+        'TUJUAN PEMBELAJARAN': objectiveText,
+        'MATERI POKOK': entry.activitySummary || '-',
+        PENILAIAN: entry.reflectionFollowUp || '-',
+        'HARI/TANGGAL': formatJournalDateWithDay(entry.journalDate),
       };
     });
 
     const ws = XLSX.utils.json_to_sheet(rows);
     ws['!cols'] = [
-      { wch: 5 },
-      { wch: 24 },
-      { wch: 22 },
-      { wch: 10 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 44 },
       { wch: 42 },
-      { wch: 48 },
-      { wch: 28 },
-      { wch: 40 },
+      { wch: 38 },
+      { wch: 26 },
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'JurnalKu');
@@ -560,8 +561,6 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
         settings,
         teacher: activeTeacher,
         teacherDisplayName: resolvedTeacherName,
-        attendanceRecords: allAttendanceRecords,
-        allStudents,
         todayDisplay,
       });
       showToast(`PDF berhasil diunduh: ${fileName}`, 'success');
@@ -596,8 +595,9 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                   Jurnal Harian Mengajar Guru (JurnalKu)
                 </h2>
                 <p className="mt-0.5 text-xs text-sky-100/90">
-                  Catat pelaksanaan pembelajaran harian per kelas, semester, dan mata pelajaran. Kolom
-                  kehadiran (S / I / A) terhubung otomatis dengan data menu Absensi.
+                  Catat pelaksanaan pembelajaran harian per kelas, semester, dan mata pelajaran
+                  dengan format Jumlah JP, No TP, Tujuan Pembelajaran, Materi Pokok, Penilaian, dan
+                  Hari/Tanggal.
                 </p>
               </div>
             </div>
@@ -761,22 +761,6 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Hari / Tanggal
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={newForm.journalDate}
-                  onChange={(e) => setNewForm((prev) => ({ ...prev, journalDate: e.target.value }))}
-                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
-                />
-                <p className="mt-1 text-[11px] text-slate-500">
-                  {formatJournalDateWithDay(newForm.journalDate)}
-                </p>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
                   Mata Pelajaran
                 </label>
                 <select
@@ -808,11 +792,13 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Jam Ke-</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Jumlah JP
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="Misal: 1 - 2"
+                  placeholder="Misal: 2 JP"
                   value={newForm.jamKe}
                   onChange={(e) => setNewForm((prev) => ({ ...prev, jamKe: e.target.value }))}
                   className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
@@ -820,37 +806,46 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               </div>
 
               <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">No TP</label>
+                <input
+                  type="text"
+                  placeholder="Misal: TP 1"
+                  value={newForm.tpNumber}
+                  onChange={(e) => setNewForm((prev) => ({ ...prev, tpNumber: e.target.value }))}
+                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Kehadiran Siswa (Otomatis Absensi)
+                  Hari / Tanggal
                 </label>
-                <div className="flex h-10 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
-                      S: {attendanceForNewDate.sick}
-                    </span>
-                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800">
-                      I: {attendanceForNewDate.permission}
-                    </span>
-                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-rose-800">
-                      A: {attendanceForNewDate.absent}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500">
-                    {attendanceForNewDate.hasAttendanceInput ? 'Sinkron' : 'Kosong'}
-                  </span>
-                </div>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  placeholder="Contoh: Januari 2027 (minggu ke 1 s.d. ke 2)"
+                  value={newForm.journalDate}
+                  onChange={(e) => setNewForm((prev) => ({ ...prev, journalDate: e.target.value }))}
+                  className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-800 focus:border-navy-900 focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {/^\d{4}-\d{2}-\d{2}$/.test(newForm.journalDate.trim())
+                    ? formatJournalDateWithDay(newForm.journalDate.trim())
+                    : 'Dapat diisi manual, misal: Januari 2027 (minggu ke 1 s.d. ke 2)'}
+                </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Tujuan Pembelajaran / Materi Pokok
+                  Tujuan Pembelajaran
                 </label>
                 <textarea
                   required
                   rows={3}
-                  placeholder="Tuliskan TP dan pokok bahasan pembelajaran..."
+                  placeholder="Tuliskan tujuan pembelajaran yang dicapai..."
                   value={newForm.learningObjective}
                   onChange={(e) =>
                     setNewForm((prev) => ({ ...prev, learningObjective: e.target.value }))
@@ -861,12 +856,12 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Ringkasan Kegiatan Pembelajaran
+                  Materi Pokok
                 </label>
                 <textarea
                   required
                   rows={3}
-                  placeholder="Tuliskan langkah inti kegiatan belajar mengajar..."
+                  placeholder="Tuliskan materi pokok pembelajaran..."
                   value={newForm.activitySummary}
                   onChange={(e) =>
                     setNewForm((prev) => ({ ...prev, activitySummary: e.target.value }))
@@ -876,12 +871,10 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Refleksi & Tindak Lanjut
-                </label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">Penilaian</label>
                 <textarea
                   rows={3}
-                  placeholder="Catatan capaian siswa, kendala, & rencana remedial/pengayaan..."
+                  placeholder="Contoh: Tes tertulis, observasi, unjuk kerja..."
                   value={newForm.reflectionFollowUp}
                   onChange={(e) =>
                     setNewForm((prev) => ({ ...prev, reflectionFollowUp: e.target.value }))
@@ -1024,29 +1017,21 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
           </div>
         ) : (
           <div className="print-table-wrap overflow-x-auto">
-            <table className="print-table w-full min-w-[1040px] border-collapse text-left text-xs">
+            <table className="print-table w-full min-w-[960px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-navy-900 text-[11px] font-semibold uppercase tracking-wide text-white">
-                  <th className="w-12 px-3 py-3 text-center">No</th>
-                  <th className="w-40 px-3 py-3">Hari / Tanggal</th>
-                  <th className="w-24 px-3 py-3 text-center">Jam Ke-</th>
-                  <th className="w-60 px-3 py-3">Tujuan Pembelajaran / Materi Pokok</th>
-                  <th className="w-72 px-3 py-3">Ringkasan Kegiatan Pembelajaran</th>
-                  <th className="w-40 px-3 py-3 text-center">Kehadiran Siswa (S / I / A)</th>
-                  <th className="w-56 px-3 py-3">Refleksi & Tindak Lanjut</th>
+                  <th className="w-24 px-3 py-3 text-center">JUMLAH JP</th>
+                  <th className="w-24 px-3 py-3 text-center">NO TP</th>
+                  <th className="w-72 px-3 py-3">TUJUAN PEMBELAJARAN</th>
+                  <th className="w-72 px-3 py-3">MATERI POKOK</th>
+                  <th className="w-60 px-3 py-3">PENILAIAN</th>
+                  <th className="w-44 px-3 py-3">HARI/TANGGAL</th>
                   <th className="no-print w-24 px-3 py-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {displayedEntries.map((entry, idx) => {
+                {displayedEntries.map((entry) => {
                   const isEditing = editingRowId === entry.id;
-                  const targetDate = isEditing ? inlineForm.journalDate : entry.journalDate;
-                  const att = computeJournalAttendanceSummary({
-                    attendanceRecords: allAttendanceRecords,
-                    allStudents,
-                    className: entry.className,
-                    journalDate: targetDate,
-                  });
 
                   return (
                     <tr
@@ -1059,42 +1044,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                           : 'bg-white hover:bg-slate-50/80'
                       }`}
                     >
-                      <td className="px-3 py-3 text-center font-bold text-slate-700">{idx + 1}</td>
-
-                      {/* Hari / Tanggal */}
-                      <td className="px-3 py-3 text-slate-800">
-                        {isEditing ? (
-                          <div className="space-y-1.5">
-                            <input
-                              type="date"
-                              value={inlineForm.journalDate}
-                              onChange={(e) =>
-                                setInlineForm((prev) => ({
-                                  ...prev,
-                                  journalDate: e.target.value,
-                                }))
-                              }
-                              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-navy-900 focus:outline-none"
-                            />
-                            <p className="text-[11px] font-medium text-slate-600">
-                              {formatJournalDateWithDay(inlineForm.journalDate)}
-                            </p>
-                          </div>
-                        ) : (
-                          <div>
-                            <p className="font-semibold text-slate-800">
-                              {formatJournalDateWithDay(entry.journalDate)}
-                            </p>
-                            {entry.isSampleDraft && (
-                              <span className="no-print mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                Contoh (Siap Edit)
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Jam Ke- */}
+                      {/* JUMLAH JP */}
                       <td className="px-3 py-3 text-center text-slate-800">
                         {isEditing ? (
                           <input
@@ -1103,17 +1053,36 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                             onChange={(e) =>
                               setInlineForm((prev) => ({ ...prev, jamKe: e.target.value }))
                             }
-                            placeholder="1 - 2"
+                            placeholder="2 JP"
                             className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-center text-xs focus:border-navy-900 focus:outline-none"
                           />
                         ) : (
                           <span className="inline-block rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
-                            {entry.jamKe}
+                            {entry.jamKe || '-'}
                           </span>
                         )}
                       </td>
 
-                      {/* Tujuan Pembelajaran / Materi Pokok */}
+                      {/* NO TP */}
+                      <td className="px-3 py-3 text-center text-slate-800">
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={inlineForm.tpNumber}
+                            onChange={(e) =>
+                              setInlineForm((prev) => ({ ...prev, tpNumber: e.target.value }))
+                            }
+                            placeholder="TP 1"
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-center text-xs focus:border-navy-900 focus:outline-none"
+                          />
+                        ) : (
+                          <span className="inline-block rounded bg-sky-50 px-2 py-0.5 font-semibold text-sky-900">
+                            {entry.tpNumber || '-'}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* TUJUAN PEMBELAJARAN */}
                       <td className="px-3 py-3 text-slate-800">
                         {isEditing ? (
                           <div className="space-y-1.5">
@@ -1150,6 +1119,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                             )}
                             <textarea
                               rows={3}
+                              placeholder="Tuliskan tujuan pembelajaran..."
                               value={inlineForm.learningObjective}
                               onChange={(e) =>
                                 setInlineForm((prev) => ({
@@ -1168,17 +1138,18 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                               </span>
                             )}
                             <p className="whitespace-pre-line leading-relaxed text-slate-800">
-                              {entry.learningObjective}
+                              {entry.learningObjective || '-'}
                             </p>
                           </div>
                         )}
                       </td>
 
-                      {/* Ringkasan Kegiatan Pembelajaran */}
+                      {/* MATERI POKOK */}
                       <td className="px-3 py-3 text-slate-800">
                         {isEditing ? (
                           <textarea
                             rows={4}
+                            placeholder="Tuliskan materi pokok..."
                             value={inlineForm.activitySummary}
                             onChange={(e) =>
                               setInlineForm((prev) => ({
@@ -1190,38 +1161,17 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                           />
                         ) : (
                           <p className="whitespace-pre-line leading-relaxed text-slate-700">
-                            {entry.activitySummary}
+                            {entry.activitySummary || '-'}
                           </p>
                         )}
                       </td>
 
-                      {/* Kehadiran Siswa (S / I / A) Otomatis dari Absensi */}
-                      <td className="px-3 py-3 text-center">
-                        <div className="inline-flex flex-col items-center gap-1">
-                          <div className="flex items-center justify-center gap-1 font-semibold tabular-nums">
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">
-                              S: {att.sick}
-                            </span>
-                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] text-sky-800">
-                              I: {att.permission}
-                            </span>
-                            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[11px] text-rose-800">
-                              A: {att.absent}
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-slate-500">
-                            {att.hasAttendanceInput
-                              ? `Hadir ${att.present}/${att.classTotal || att.recordedCount} · Otomatis Absensi`
-                              : 'Belum ada absen tgl ini'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Refleksi & Tindak Lanjut */}
+                      {/* PENILAIAN */}
                       <td className="px-3 py-3 text-slate-800">
                         {isEditing ? (
                           <textarea
                             rows={4}
+                            placeholder="Contoh: Tes tertulis, observasi..."
                             value={inlineForm.reflectionFollowUp}
                             onChange={(e) =>
                               setInlineForm((prev) => ({
@@ -1235,6 +1185,43 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
                           <p className="whitespace-pre-line leading-relaxed text-slate-700">
                             {entry.reflectionFollowUp || '-'}
                           </p>
+                        )}
+                      </td>
+
+                      {/* HARI/TANGGAL */}
+                      <td className="px-3 py-3 text-slate-800">
+                        {isEditing ? (
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              maxLength={120}
+                              placeholder="Januari 2027 (minggu ke 1 s.d. ke 2)"
+                              value={inlineForm.journalDate}
+                              onChange={(e) =>
+                                setInlineForm((prev) => ({
+                                  ...prev,
+                                  journalDate: e.target.value,
+                                }))
+                              }
+                              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-navy-900 focus:outline-none"
+                            />
+                            {/^\d{4}-\d{2}-\d{2}$/.test(inlineForm.journalDate.trim()) && (
+                              <p className="text-[11px] font-medium text-slate-600">
+                                {formatJournalDateWithDay(inlineForm.journalDate.trim())}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <p className="font-semibold text-slate-800">
+                              {formatJournalDateWithDay(entry.journalDate)}
+                            </p>
+                            {entry.isSampleDraft && (
+                              <span className="no-print mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Contoh (Siap Edit)
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
 

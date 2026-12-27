@@ -1232,7 +1232,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'schoolId', 'academicYear', 'semester', 'className', 'subjectName',
-          'journalDate', 'jamKe', 'learningObjective', 'activitySummary',
+          'journalDate', 'jamKe', 'tpNumber', 'learningObjective', 'activitySummary',
           'reflectionFollowUp', 'teacherName',
           'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
@@ -1241,8 +1241,9 @@ service cloud.firestore {
         && data.semester is string && data.semester in ['Ganjil', 'Genap']
         && isValidClassName(data.className)
         && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 120
-        && data.journalDate is string && data.journalDate.size() == 10 && data.journalDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.journalDate is string && data.journalDate.size() >= 1 && data.journalDate.size() <= 120
         && data.jamKe is string && data.jamKe.size() >= 1 && data.jamKe.size() <= 40
+        && (!('tpNumber' in data) || (data.tpNumber is string && data.tpNumber.size() <= 40))
         && data.learningObjective is string && data.learningObjective.size() >= 1 && data.learningObjective.size() <= 600
         && data.activitySummary is string && data.activitySummary.size() >= 1 && data.activitySummary.size() <= 1200
         && data.reflectionFollowUp is string && data.reflectionFollowUp.size() <= 800
@@ -2510,7 +2511,7 @@ service cloud.firestore {
           isAdmin()
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'academicYear', 'semester', 'className', 'subjectName',
-            'journalDate', 'jamKe', 'learningObjective', 'activitySummary',
+            'journalDate', 'jamKe', 'tpNumber', 'learningObjective', 'activitySummary',
             'reflectionFollowUp', 'teacherName', 'updatedBy', 'updatedAt'
           ])
         );

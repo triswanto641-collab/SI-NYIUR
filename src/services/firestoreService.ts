@@ -5916,6 +5916,7 @@ export interface TeachingJournalInput {
   subjectName: string;
   journalDate: string;
   jamKe: string;
+  tpNumber?: string;
   learningObjective: string;
   activitySummary: string;
   reflectionFollowUp: string;
@@ -5928,10 +5929,9 @@ function buildNormalizedTeachingJournalPayload(params: TeachingJournalInput) {
   const safeSemester: 'Ganjil' | 'Genap' = params.semester === 'Genap' ? 'Genap' : 'Ganjil';
   const safeClassName = normalizeClassLabel(params.className) || 'Kelas 1 A';
   const safeSubjectName = clampStr(params.subjectName, 120) || 'Bahasa Indonesia';
-  const safeJournalDate = /^\d{4}-\d{2}-\d{2}$/.test(params.journalDate)
-    ? params.journalDate
-    : getLocalDateISO();
-  const safeJamKe = clampStr(params.jamKe, 40) || '1 - 2';
+  const safeJournalDate = clampStr(params.journalDate, 120) || getLocalDateISO();
+  const safeJamKe = clampStr(params.jamKe, 40) || '2 JP';
+  const safeTpNumber = clampStr(params.tpNumber || '', 40);
   const safeObjective = clampStr(params.learningObjective, 600) || '-';
   const safeSummary = clampStr(params.activitySummary, 1200) || '-';
   const safeReflection = clampStr(params.reflectionFollowUp, 800);
@@ -5944,6 +5944,7 @@ function buildNormalizedTeachingJournalPayload(params: TeachingJournalInput) {
     subjectName: safeSubjectName,
     journalDate: safeJournalDate,
     jamKe: safeJamKe,
+    tpNumber: safeTpNumber,
     learningObjective: safeObjective,
     activitySummary: safeSummary,
     reflectionFollowUp: safeReflection,

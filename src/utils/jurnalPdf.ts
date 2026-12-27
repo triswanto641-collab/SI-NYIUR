@@ -1,13 +1,10 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
-  computeJournalAttendanceSummary,
   formatJournalDateWithDay,
-  type AttendanceRecord,
   type ClassName,
   type HomeroomTeacher,
   type SchoolSettings,
-  type Student,
   type TeachingJournalEntry,
 } from '../types';
 import {
@@ -27,8 +24,6 @@ export async function exportJurnalKuPdfA4(params: {
   settings: SchoolSettings;
   teacher?: HomeroomTeacher;
   teacherDisplayName?: string;
-  attendanceRecords: AttendanceRecord[];
-  allStudents: Student[];
   todayDisplay: string;
 }): Promise<string> {
   const {
@@ -39,8 +34,6 @@ export async function exportJurnalKuPdfA4(params: {
     settings,
     teacher,
     teacherDisplayName,
-    attendanceRecords,
-    allStudents,
     todayDisplay,
   } = params;
 
@@ -93,30 +86,19 @@ export async function exportJurnalKuPdfA4(params: {
   doc.setLineWidth(0.5);
   doc.line(marginX, 29.5, A4_LANDSCAPE_WIDTH_MM - marginX, 29.5);
 
-  const body = entries.map((entry, idx) => {
-    const att = computeJournalAttendanceSummary({
-      attendanceRecords,
-      allStudents,
-      className: entry.className,
-      journalDate: entry.journalDate,
-    });
-    const attText = att.hasAttendanceInput
-      ? `S: ${att.sick} | I: ${att.permission} | A: ${att.absent}\n(Hadir ${att.present}/${att.classTotal || att.recordedCount})`
-      : `S: 0 | I: 0 | A: 0\n(Belum input absen)`;
-
+  const body = entries.map((entry) => {
     const objectiveText =
       subjectFilter === 'ALL'
         ? `[${entry.subjectName}]\n${entry.learningObjective}`
         : entry.learningObjective;
 
     return [
-      String(idx + 1),
-      formatJournalDateWithDay(entry.journalDate),
-      entry.jamKe,
+      entry.jamKe || '-',
+      entry.tpNumber || '-',
       objectiveText,
-      entry.activitySummary,
-      attText,
+      entry.activitySummary || '-',
       entry.reflectionFollowUp || '-',
+      formatJournalDateWithDay(entry.journalDate),
     ];
   });
 
@@ -125,13 +107,12 @@ export async function exportJurnalKuPdfA4(params: {
     margin: { left: marginX, right: marginX, bottom: 14 },
     head: [
       [
-        'No',
-        'Hari / Tanggal',
-        'Jam Ke-',
-        'Tujuan Pembelajaran / Materi Pokok',
-        'Ringkasan Kegiatan Pembelajaran',
-        'Kehadiran Siswa (S / I / A)',
-        'Refleksi & Tindak Lanjut',
+        'JUMLAH JP',
+        'NO TP',
+        'TUJUAN PEMBELAJARAN',
+        'MATERI POKOK',
+        'PENILAIAN',
+        'HARI/TANGGAL',
       ],
     ],
     body,
@@ -139,7 +120,7 @@ export async function exportJurnalKuPdfA4(params: {
     styles: {
       font: 'helvetica',
       fontSize: 8,
-      cellPadding: 2.3,
+      cellPadding: 2.4,
       lineColor: [203, 213, 225],
       lineWidth: 0.2,
       textColor: [15, 23, 42],
@@ -158,13 +139,12 @@ export async function exportJurnalKuPdfA4(params: {
       fillColor: [248, 250, 252],
     },
     columnStyles: {
-      0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
-      1: { cellWidth: 32 },
-      2: { cellWidth: 18, halign: 'center' },
-      3: { cellWidth: 56 },
-      4: { cellWidth: 68 },
-      5: { cellWidth: 35, halign: 'center' },
-      6: { cellWidth: 54 },
+      0: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+      2: { cellWidth: 68 },
+      3: { cellWidth: 68 },
+      4: { cellWidth: 58 },
+      5: { cellWidth: 37 },
     },
   });
 
