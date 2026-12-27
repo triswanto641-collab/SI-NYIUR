@@ -41,6 +41,7 @@ import {
   Minimize2,
   NotebookPen,
   PanelLeft,
+  RefreshCw,
   Settings,
   X,
 } from 'lucide-react';
@@ -546,6 +547,7 @@ export default function App() {
   const [extraMenusOpen, setExtraMenusOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   // Date & Recap Filter State
   const [selectedDailyDate, setSelectedDailyDate] = useState<string>(getLocalDateISO());
@@ -1316,8 +1318,7 @@ export default function App() {
                 ? DEFAULT_APP_CONFIG.studentsLabel
                 : d.studentsLabel,
             showVisiMisi: typeof d.showVisiMisi === 'boolean' ? d.showVisiMisi : true,
-            showDeveloperBanner:
-              typeof d.showDeveloperBanner === 'boolean' ? d.showDeveloperBanner : true,
+            showDeveloperBanner: false,
             showLiveClock: typeof d.showLiveClock === 'boolean' ? d.showLiveClock : true,
             announcementText: typeof d.announcementText === 'string' ? d.announcementText : '',
             configVersion: typeof d.configVersion === 'number' ? d.configVersion : 1,
@@ -2980,6 +2981,26 @@ export default function App() {
       }
     } catch {
       showToast('Mode layar penuh dibatasi oleh pratinjau iframe. Buka Shared App URL untuk layar penuh.', 'info');
+    }
+  };
+
+  const handleManualRefresh = async () => {
+    if (isManualRefreshing) return;
+    setIsManualRefreshing(true);
+    setActiveTab('home');
+    try {
+      const mainEl = document.getElementById('main-scroll');
+      if (mainEl) mainEl.scrollTop = 0;
+      if (window.location.hash) {
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+      }
+    } catch {
+      // Ignore DOM/history errors during refresh prep
+    }
+    try {
+      await performHardAutoRefresh({ unregisterSw: true });
+    } catch {
+      window.location.reload();
     }
   };
 
@@ -4712,6 +4733,16 @@ export default function App() {
             >
               {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               <span className="hidden sm:inline">{isFullscreen ? 'Keluar Penuh' : 'Layar Penuh'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isManualRefreshing}
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+              title="Segarkan aplikasi dan kembali ke Beranda Awal"
+            >
+              <RefreshCw className={`h-4 w-4 ${isManualRefreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
             </button>
             <PWAInstallButton />
           </div>

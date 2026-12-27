@@ -2084,18 +2084,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={menuConfigForm.showDeveloperBanner}
-                    onChange={(e) =>
-                      setMenuConfigForm((p) => ({ ...p, showDeveloperBanner: e.target.checked }))
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-navy-900 focus:ring-navy-700"
-                  />
-                  <span>Tampilkan Sambutan Inisiator (Beranda)</span>
-                </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-800">
                   <input
                     type="checkbox"

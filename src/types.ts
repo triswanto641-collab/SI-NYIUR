@@ -231,7 +231,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   recapLabel: 'Rekap Kehadiran',
   studentsLabel: 'Rekap Semester',
   showVisiMisi: true,
-  showDeveloperBanner: true,
+  showDeveloperBanner: false,
   showLiveClock: true,
   announcementText: '',
   configVersion: 1,

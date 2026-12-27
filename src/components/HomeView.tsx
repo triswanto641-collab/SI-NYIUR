@@ -56,7 +56,6 @@ import {
   updateHomeShortcutInFirestore,
 } from '../services/firestoreService';
 import { getSchoolLogoSrc } from '../utils/schoolMedia';
-import { DeveloperBanner } from './DeveloperBanner';
 import { useToast } from './Toast';
 
 const DeveloperAboutModal = lazy(() =>
@@ -809,11 +808,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           )}
         </section>
-      )}
-
-      {/* Sambutan Inisiator Aplikasi (Hanya di Tampilan Awal - Versi Ringkas) */}
-      {appConfig.showDeveloperBanner && (
-        <DeveloperBanner compact developerProfile={developerProfile} />
       )}
 
       {/* Ringkasan Singkat Sekolah */}
