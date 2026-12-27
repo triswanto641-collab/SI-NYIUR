@@ -46,7 +46,8 @@ export function drawImageDataUrlInPdf(
   x: number,
   y: number,
   widthMm: number,
-  heightMm: number
+  heightMm: number,
+  options?: { horizontalAlign?: 'left' | 'center' }
 ): boolean {
   const clean = typeof dataUrl === 'string' ? dataUrl.trim() : '';
   if (!clean.startsWith('data:image/')) return false;
@@ -65,7 +66,10 @@ export function drawImageDataUrlInPdf(
         const scale = Math.min(widthMm / naturalW, heightMm / naturalH);
         drawW = naturalW * scale;
         drawH = naturalH * scale;
-        drawX = x + (widthMm - drawW) / 2;
+        drawX =
+          options?.horizontalAlign === 'left'
+            ? x
+            : x + (widthMm - drawW) / 2;
         drawY = y + (heightMm - drawH) / 2;
       }
     } catch {
@@ -90,23 +94,42 @@ export function drawPrincipalSignatureInPdf(
     align?: 'left' | 'center';
     widthMm?: number;
     heightMm?: number;
+    followOffsets?: boolean;
+    fitHorizontalAlign?: 'left' | 'center';
+    minXMm?: number;
   }
 ): boolean {
   const dataUrl = typeof settings?.ttdKepsek === 'string' ? settings.ttdKepsek.trim() : '';
   if (!dataUrl.startsWith('data:image/')) return false;
 
-  // Follow the configured scale from Pengaturan Sekolah while keeping the
-  // PDF signature anchored to its fixed slot (ignoring offsetX / offsetY).
   const scaleRaw = Number(settings?.ttdKepsekScale ?? 1);
   const scale = Number.isFinite(scaleRaw) ? Math.min(1.6, Math.max(0.6, scaleRaw)) : 1;
+  const offsetXMm = options?.followOffsets
+    ? (() => {
+        const raw = Number(settings?.ttdKepsekOffsetX ?? 0);
+        return Number.isFinite(raw) ? Math.min(15, Math.max(-15, raw * 0.25)) : 0;
+      })()
+    : 0;
+  const offsetYMm = options?.followOffsets
+    ? (() => {
+        const raw = Number(settings?.ttdKepsekOffsetY ?? 0);
+        return Number.isFinite(raw) ? Math.min(6, Math.max(-6, raw * 0.25)) : 0;
+      })()
+    : 0;
+
   const baseW = options?.widthMm ?? 32;
   const baseH = options?.heightMm ?? 14;
   const drawW = baseW * scale;
   const drawH = baseH * scale;
-  const drawX = options?.align === 'center' ? anchorX - drawW / 2 : anchorX;
-  const drawY = topY + (baseH - drawH) / 2;
+  let drawX = (options?.align === 'center' ? anchorX - drawW / 2 : anchorX) + offsetXMm;
+  if (typeof options?.minXMm === 'number' && Number.isFinite(options.minXMm)) {
+    drawX = Math.max(options.minXMm, drawX);
+  }
+  const drawY = topY + (baseH - drawH) / 2 + offsetYMm;
 
-  return drawImageDataUrlInPdf(doc, dataUrl, drawX, drawY, drawW, drawH);
+  return drawImageDataUrlInPdf(doc, dataUrl, drawX, drawY, drawW, drawH, {
+    horizontalAlign: options?.fitHorizontalAlign ?? 'center',
+  });
 }
 
 /**

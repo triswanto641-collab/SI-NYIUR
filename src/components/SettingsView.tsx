@@ -1354,7 +1354,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </button>
                           )}
                         <p className="text-[11px] text-slate-500">
-                          Catatan: Pengaturan <span className="font-semibold text-slate-700">Skala</span> berlaku pada pratinjau layar dan seluruh ekspor <span className="font-semibold text-slate-700">Simpan PDF</span>, sedangkan pengaturan geser kiri/kanan dan vertikal hanya berlaku pada pratinjau layar agar posisi TTD bercap di PDF tetap di tempatnya.
+                          Catatan: Pengaturan <span className="font-semibold text-slate-700">Skala</span> berlaku pada pratinjau layar dan seluruh ekspor <span className="font-semibold text-slate-700">Simpan PDF</span>. Pengaturan geser kiri/kanan dan vertikal berlaku pada pratinjau layar dan PDF <span className="font-semibold text-slate-700">JurnalKu</span>, sedangkan ekspor PDF lainnya tetap terkunci pada posisi standarnya.
                         </p>
                       </div>
                     )}

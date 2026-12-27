@@ -151,7 +151,7 @@ export async function exportJurnalKuPdfA4(params: {
   const finalY =
     ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 40) + 8;
   let sigY = finalY;
-  if (sigY + 34 > A4_LANDSCAPE_HEIGHT_MM - 10) {
+  if (sigY + 38 > A4_LANDSCAPE_HEIGHT_MM - 10) {
     doc.addPage('a4', 'landscape');
     sigY = 20;
   }
@@ -165,25 +165,28 @@ export async function exportJurnalKuPdfA4(params: {
   doc.setTextColor(15, 23, 42);
   doc.text('Mengetahui,', leftSigX, sigY);
   doc.text('Kepala Sekolah,', leftSigX, sigY + 4.5);
-  drawPrincipalSignatureInPdf(doc, settings, leftSigX, sigY + 2.5, {
+  drawPrincipalSignatureInPdf(doc, settings, leftSigX - 6, sigY + 6.5, {
     align: 'left',
-    widthMm: 32,
+    widthMm: 34,
     heightMm: 15,
+    followOffsets: true,
+    fitHorizontalAlign: 'left',
+    minXMm: 8,
   });
   doc.setFont('helvetica', 'bold');
-  doc.text(settings.principalName || '.........................', leftSigX, sigY + 17.5);
+  doc.text(settings.principalName || '.........................', leftSigX, sigY + 24);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -', leftSigX, sigY + 22);
+  doc.text(settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -', leftSigX, sigY + 28.5);
 
   doc.setFontSize(9);
   doc.text(`${settings.city || 'Tempat'}, ${todayDisplay}`, rightSigX, sigY);
   doc.text(`Guru / Wali ${activeClass},`, rightSigX, sigY + 4.5);
   doc.setFont('helvetica', 'bold');
-  doc.text(guruName, rightSigX, sigY + 17.5);
+  doc.text(guruName, rightSigX, sigY + 24);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -', rightSigX, sigY + 22);
+  doc.text(teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -', rightSigX, sigY + 28.5);
 
   const safeClass = activeClass.replace(/\s+/g, '_');
   const safeSubject =
