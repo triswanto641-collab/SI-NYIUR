@@ -280,7 +280,7 @@ function saveSeenAnnouncementMs(uid: string, ts: number): void {
   }
 }
 
-const IDLE_TIMEOUT_MS = 20 * 60 * 1000; // 20 menit tidak aktif -> keluar otomatis
+const IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 jam tidak aktif -> keluar otomatis
 const ACTIVITY_MEMORY_THROTTLE_MS = 3 * 1000;
 const ACTIVITY_PERSIST_THROTTLE_MS = 15 * 1000;
 const IDLE_CHECK_INTERVAL_MS = 15 * 1000;
@@ -784,7 +784,7 @@ export default function App() {
             clearCachedVerifiedSession(user.uid);
             setAuthError(null);
             setAuthNotice(
-              'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 20 menit. Silakan klik Masuk untuk login kembali menggunakan akun Google atau belajar.id yang terdaftar.'
+              'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 24 jam. Silakan klik Masuk untuk login kembali menggunakan akun Google atau belajar.id yang terdaftar.'
             );
             try {
               await signOut(auth);
@@ -978,7 +978,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Auto-logout jika tidak ada aktivitas selama 20 menit
+  // Auto-logout jika tidak ada aktivitas selama 24 jam
   useEffect(() => {
     if (!authReady || authVerificationLoading || !firebaseUser) return;
 
@@ -1005,7 +1005,7 @@ export default function App() {
       clearCachedVerifiedSession(uid);
       setAuthError(null);
       setAuthNotice(
-        'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 20 menit. Silakan klik Masuk untuk login kembali menggunakan akun yang terdaftar.'
+        'Sesi berakhir otomatis karena aplikasi tidak digunakan selama 24 jam. Silakan klik Masuk untuk login kembali menggunakan akun yang terdaftar.'
       );
       setActiveTab('home');
       setDataMasterOpen(false);
@@ -1014,7 +1014,7 @@ export default function App() {
       try {
         await signOut(auth);
         showToastRef.current(
-          'Anda keluar otomatis karena aplikasi tidak digunakan selama 20 menit.',
+          'Anda keluar otomatis karena aplikasi tidak digunakan selama 24 jam.',
           'info'
         );
       } catch (err) {
