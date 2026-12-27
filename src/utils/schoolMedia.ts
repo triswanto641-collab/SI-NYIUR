@@ -95,32 +95,24 @@ export function drawPrincipalSignatureInPdf(
   const dataUrl = typeof settings?.ttdKepsek === 'string' ? settings.ttdKepsek.trim() : '';
   if (!dataUrl.startsWith('data:image/')) return false;
 
+  // Follow the configured scale from Pengaturan Sekolah while keeping the
+  // PDF signature anchored to its fixed slot (ignoring offsetX / offsetY).
   const scaleRaw = Number(settings?.ttdKepsekScale ?? 1);
   const scale = Number.isFinite(scaleRaw) ? Math.min(1.6, Math.max(0.6, scaleRaw)) : 1;
-  const offsetXPx = Number(settings?.ttdKepsekOffsetX ?? 0);
-  const offsetXMm = Number.isFinite(offsetXPx)
-    ? Math.min(15, Math.max(-15, offsetXPx * 0.25))
-    : 0;
-  const offsetPx = Number(settings?.ttdKepsekOffsetY ?? 0);
-  const offsetMm = Number.isFinite(offsetPx)
-    ? Math.min(6, Math.max(-6, offsetPx * 0.25))
-    : 0;
-
   const baseW = options?.widthMm ?? 32;
   const baseH = options?.heightMm ?? 14;
   const drawW = baseW * scale;
   const drawH = baseH * scale;
-  const drawX = (options?.align === 'center' ? anchorX - drawW / 2 : anchorX) + offsetXMm;
-  const drawY = topY + (baseH - drawH) / 2 + offsetMm;
+  const drawX = options?.align === 'center' ? anchorX - drawW / 2 : anchorX;
+  const drawY = topY + (baseH - drawH) / 2;
 
   return drawImageDataUrlInPdf(doc, dataUrl, drawX, drawY, drawW, drawH);
 }
 
 /**
- * Draw principal signature in jsPDF matching CSS:
- * width: maxWidthMm, height: maxHeightMm, object-fit: contain,
- * object-position: left center (or center center),
- * left: offsetXMm, top: centerY + offsetYMm, transform: translateY(-50%) scale(scale).
+ * Draw principal signature in jsPDF locked to its fixed box slot
+ * (object-fit: contain, aligned left/center, vertically centered at centerY + baseOffsetYMm).
+ * Follows Pengaturan Sekolah scale slider while ignoring offset X/Y so exported PDFs never shift.
  */
 export function drawPrincipalSignatureInBoxPdf(
   doc: jsPDF,
@@ -140,16 +132,8 @@ export function drawPrincipalSignatureInBoxPdf(
   const dataUrl = typeof settings?.ttdKepsek === 'string' ? settings.ttdKepsek.trim() : '';
   if (!dataUrl.startsWith('data:image/')) return false;
 
-  const pxToMm = options.pxToMm ?? 25.4 / 96;
   const scaleRaw = Number(settings?.ttdKepsekScale ?? 1);
   const scale = Number.isFinite(scaleRaw) ? Math.min(1.6, Math.max(0.6, scaleRaw)) : 1;
-  const offsetXPx = Number(settings?.ttdKepsekOffsetX ?? 0);
-  const offsetXMm =
-    (Number.isFinite(offsetXPx) ? Math.min(60, Math.max(-60, offsetXPx)) : 0) * pxToMm;
-  const offsetYPx = Number(settings?.ttdKepsekOffsetY ?? 0);
-  const offsetYMm =
-    (Number.isFinite(offsetYPx) ? Math.min(24, Math.max(-24, offsetYPx)) : 0) * pxToMm +
-    (options.baseOffsetYMm ?? 0);
 
   const fmt = inferJsPdfImageFormat(dataUrl);
   let fitW = options.maxWidthMm;
@@ -169,8 +153,8 @@ export function drawPrincipalSignatureInBoxPdf(
 
   const drawW = fitW * scale;
   const drawH = fitH * scale;
-  const drawX = (options.align === 'center' ? anchorX - drawW / 2 : anchorX) + offsetXMm;
-  const drawY = centerY + offsetYMm - drawH / 2;
+  const drawX = options.align === 'center' ? anchorX - drawW / 2 : anchorX;
+  const drawY = centerY + (options.baseOffsetYMm ?? 0) - drawH / 2;
 
   try {
     doc.addImage(dataUrl, fmt, drawX, drawY, drawW, drawH);

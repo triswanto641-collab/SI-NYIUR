@@ -1353,6 +1353,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <span>Reset Ukuran &amp; Posisi</span>
                             </button>
                           )}
+                        <p className="text-[11px] text-slate-500">
+                          Catatan: Pengaturan <span className="font-semibold text-slate-700">Skala</span> berlaku pada pratinjau layar dan seluruh ekspor <span className="font-semibold text-slate-700">Simpan PDF</span>, sedangkan pengaturan geser kiri/kanan dan vertikal hanya berlaku pada pratinjau layar agar posisi TTD bercap di PDF tetap di tempatnya.
+                        </p>
                       </div>
                     )}
                   </div>
