@@ -22,6 +22,7 @@ import * as XLSX from 'xlsx';
 import {
   createTeachingJournalInFirestore,
   deleteTeachingJournalInFirestore,
+  deleteTeachingJournalsBatchInFirestore,
   saveTeachingJournalsBatchInFirestore,
   updateTeachingJournalInFirestore,
 } from '../services/firestoreService';
@@ -297,6 +298,7 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
 
   const [savingRowId, setSavingRowId] = useState<string | null>(null);
   const [savingAllSamples, setSavingAllSamples] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -988,6 +990,85 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
     });
   };
 
+  const handleDeleteAllRows = () => {
+    const savedIds = savedEntriesForScope.map((entry) => entry.id);
+    const sampleCount = sampleDrafts.length;
+    if (savedIds.length === 0 && sampleCount === 0) {
+      showToast('Tidak ada catatan jurnal untuk dihapus pada filter ini.', 'info');
+      return;
+    }
+
+    const subjectLabel =
+      subjectFilter === 'ALL' ? 'Semua Mata Pelajaran' : `Mata Pelajaran ${subjectFilter}`;
+
+    setConfirmState({
+      open: true,
+      title: 'Hapus Semua Isian JurnalKu',
+      message: (
+        <div className="space-y-2">
+          <p>
+            Apakah Anda yakin ingin menghapus <strong>seluruh isian JurnalKu</strong> untuk:
+          </p>
+          <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs text-rose-900">
+            <div>
+              Kelas: <strong>{effectiveClass}</strong> · Semester <strong>{semester}</strong> ({academicYear})
+            </div>
+            <div>
+              Cakupan: <strong>{subjectLabel}</strong>
+            </div>
+            <div className="mt-1">
+              Jumlah yang dihapus:{' '}
+              <strong>
+                {savedIds.length > 0 ? `${savedIds.length} data tersimpan` : ''}
+                {savedIds.length > 0 && sampleCount > 0 ? ' + ' : ''}
+                {sampleCount > 0 ? `${sampleCount} baris contoh` : ''}
+              </strong>
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-600">
+            Tindakan ini tidak dapat dibatalkan. Data kelas, semester, atau mata pelajaran lain tetap aman.
+          </p>
+        </div>
+      ),
+      buttons: [
+        {
+          label: 'Batal',
+          variant: 'secondary',
+          onClick: () => setConfirmState((prev) => ({ ...prev, open: false })),
+        },
+        {
+          label: 'Ya, Hapus Semua',
+          variant: 'danger',
+          onClick: async () => {
+            setConfirmState((prev) => ({ ...prev, open: false }));
+            setDeletingAll(true);
+            try {
+              if (savedIds.length > 0) {
+                await deleteTeachingJournalsBatchInFirestore(savedIds);
+              }
+              setSamplesDismissedKey(scopeKey);
+              setSampleDrafts([]);
+              setEditingRowId(null);
+              showToast(
+                savedIds.length > 0
+                  ? `${savedIds.length} catatan jurnal berhasil dihapus dari ${effectiveClass} (${subjectLabel}).`
+                  : 'Seluruh baris contoh jurnal berhasil dibersihkan.',
+                'success'
+              );
+            } catch (err) {
+              showToast(
+                err instanceof Error ? err.message : 'Gagal menghapus seluruh catatan jurnal.',
+                'error'
+              );
+            } finally {
+              setDeletingAll(false);
+            }
+          },
+        },
+      ],
+    });
+  };
+
   const handleExportExcel = () => {
     if (displayedEntries.length === 0) {
       showToast('Belum ada data jurnal untuk diekspor.', 'info');
@@ -1106,6 +1187,17 @@ export const JurnalKuView: React.FC<JurnalKuViewProps> = ({
               >
                 <FileDown className="h-3.5 w-3.5" />
                 <span>{exportingPdf ? 'Menyiapkan PDF...' : 'Simpan PDF'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={deletingAll || displayedEntries.length === 0}
+                onClick={handleDeleteAllRows}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/30 bg-rose-950/65 px-3 text-xs font-semibold text-rose-50 shadow-xs transition-colors hover:bg-rose-950/85 disabled:cursor-not-allowed disabled:opacity-45"
+                title="Hapus seluruh isian JurnalKu sesuai kelas, semester, dan mata pelajaran yang aktif"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{deletingAll ? 'Menghapus...' : 'Hapus Semua'}</span>
               </button>
             </div>
           </div>

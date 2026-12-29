@@ -6067,6 +6067,22 @@ export async function deleteTeachingJournalInFirestore(journalId: string): Promi
   }
 }
 
+export async function deleteTeachingJournalsBatchInFirestore(
+  journalIds: string[]
+): Promise<number> {
+  const uniqueIds = Array.from(
+    new Set(journalIds.map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return 0;
+
+  const ops: Array<(batch: ResilientWriteBatch) => void> = uniqueIds.map((id) => (batch) => {
+    batch.delete(doc(db, 'teaching_journals', id));
+  });
+
+  await commitBatchedOperations(ops, 'teaching_journals', 50);
+  return uniqueIds.length;
+}
+
 export async function saveDeveloperProfileInFirestore(params: {
   profile: Omit<DeveloperProfile, 'schoolId' | 'updatedAtMs'>;
   uid: string;
