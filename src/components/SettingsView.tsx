@@ -1354,7 +1354,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </button>
                           )}
                         <p className="text-[11px] text-slate-500">
-                          Catatan: Pengaturan <span className="font-semibold text-slate-700">Skala</span> berlaku pada pratinjau layar dan seluruh ekspor <span className="font-semibold text-slate-700">Simpan PDF</span>. Pengaturan geser kiri/kanan dan vertikal berlaku pada pratinjau layar dan PDF <span className="font-semibold text-slate-700">JurnalKu</span>, sedangkan ekspor PDF lainnya tetap terkunci pada posisi standarnya.
+                          Catatan: Pengaturan <span className="font-semibold text-slate-700">Skala</span> berlaku pada pratinjau layar dan seluruh ekspor <span className="font-semibold text-slate-700">Simpan PDF</span>. Pengaturan geser kiri/kanan dan vertikal berlaku pada pratinjau layar, PDF <span className="font-semibold text-slate-700">JurnalKu</span>, dan PDF <span className="font-semibold text-slate-700">Jadwal Pelajaran (F4)</span>, sedangkan ekspor PDF lainnya tetap terkunci pada posisi standarnya.
                         </p>
                       </div>
                     )}

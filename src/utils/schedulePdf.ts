@@ -189,7 +189,7 @@ export async function exportClassSchedulePdfF4(params: {
 
   const finalY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || startY) + 8;
   let sigY = finalY;
-  if (sigY + 34 > F4_HEIGHT_MM - 10) {
+  if (sigY + 38 > F4_HEIGHT_MM - 10) {
     doc.addPage([F4_WIDTH_MM, F4_HEIGHT_MM], 'landscape');
     sigY = 20;
   }
@@ -202,25 +202,28 @@ export async function exportClassSchedulePdfF4(params: {
   doc.setTextColor(15, 23, 42);
   doc.text('Mengetahui,', leftSigX, sigY);
   doc.text('Kepala Sekolah,', leftSigX, sigY + 4.5);
-  drawPrincipalSignatureInPdf(doc, settings, leftSigX, sigY + 2.5, {
+  drawPrincipalSignatureInPdf(doc, settings, leftSigX - 6, sigY + 6.5, {
     align: 'left',
-    widthMm: 32,
+    widthMm: 34,
     heightMm: 15,
+    followOffsets: true,
+    fitHorizontalAlign: 'left',
+    minXMm: 8,
   });
   doc.setFont('helvetica', 'bold');
-  doc.text(settings.principalName || '.........................', leftSigX, sigY + 17.5);
+  doc.text(settings.principalName || '.........................', leftSigX, sigY + 24);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -', leftSigX, sigY + 22);
+  doc.text(settings.principalNip ? `NIP. ${settings.principalNip}` : 'NIP. -', leftSigX, sigY + 28.5);
 
   doc.setFontSize(9);
   doc.text(`${settings.city || 'Tempat'}, ${todayDisplay}`, rightSigX, sigY);
   doc.text(`Wali ${activeClass},`, rightSigX, sigY + 4.5);
   doc.setFont('helvetica', 'bold');
-  doc.text(teacher?.name || '.........................', rightSigX, sigY + 17.5);
+  doc.text(teacher?.name || '.........................', rightSigX, sigY + 24);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -', rightSigX, sigY + 22);
+  doc.text(teacher?.nip ? `NIP. ${teacher.nip}` : 'NIP. -', rightSigX, sigY + 28.5);
 
   const safeClassName = activeClass.replace(/\s+/g, '_');
   const fileName = `Jadwal_Pelajaran_${safeClassName}_F4.pdf`;
