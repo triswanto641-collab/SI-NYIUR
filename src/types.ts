@@ -61,8 +61,7 @@ export const PEMDA_SAMBAS_LOGO_URL = '/assets/aistudio/LOGO-KABUPATEN-SAMBAS_c31
 export const APP_LOGO_URL = '/logo-sinyiur.png';
 export const APP_VERSION = '5.2';
 export const DEVELOPER_PHOTO_URL = '/assets/aistudio/11111111111111_2b5757cb.png';
-export const DEVELOPER_APP_SINYIUR_LOGO_URL =
-  '/assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg';
+export const DEVELOPER_APP_SINYIUR_LOGO_URL = '/logo-sinyiur.png';
 export const DEVELOPER_APP_DIDIKIN_LOGO_URL =
   '/assets/aistudio/Didik.In_f5146a0c.png';
 export const DEVELOPER_APP_KELASSAKU_LOGO_URL =

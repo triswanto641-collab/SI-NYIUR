@@ -88,6 +88,84 @@ body {
   animation: hourglassTurn 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
 
+@keyframes splashLogoMotion {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.84) rotate(-2deg);
+  }
+  38% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.04) rotate(1deg);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(2px) scale(0.99) rotate(-0.6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes splashHaloSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splashSheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+  }
+}
+
+@keyframes splashTextRise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splashProgressSweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.splash-logo-motion {
+  animation: splashLogoMotion 920ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-halo-spin {
+  animation: splashHaloSpin 1.6s linear infinite;
+}
+
+.splash-sheen {
+  animation: splashSheenSweep 950ms ease-in-out 120ms both;
+}
+
+.splash-text-rise {
+  animation: splashTextRise 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.splash-progress-bar {
+  transform-origin: left center;
+  animation: splashProgressSweep 1000ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
 .print-only {
   display: none;
 }

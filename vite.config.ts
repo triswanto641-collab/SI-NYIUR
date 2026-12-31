@@ -21,7 +21,11 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
-          'assets/aistudio/Gemini_Generated_Image_1keufl1keufl1keu_19490dd8.jpeg',
+          'logo-sinyiur.png',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
           'assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg',
         ],
         manifest: {

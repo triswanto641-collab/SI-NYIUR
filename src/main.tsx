@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { SplashScreen } from './components/SplashScreen.tsx';
 import { ToastProvider } from './components/Toast.tsx';
 import {
   canTriggerBuildRefresh,
@@ -252,6 +253,7 @@ if (typeof window !== 'undefined') {
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <ToastProvider>
+      <SplashScreen />
       <App />
     </ToastProvider>
   </ErrorBoundary>
