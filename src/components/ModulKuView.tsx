@@ -761,7 +761,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
     <div className="print-card modulku-shell bg-slate-50 text-slate-900 flex flex-col rounded-2xl overflow-hidden border border-sky-200/80 shadow-xs print:border-0 print:rounded-none print:shadow-none print:overflow-visible print:bg-white">
       {/* Header Aplikasi dengan Logo Sekolah */}
       <header className="no-print bg-[linear-gradient(132deg,#0B2D48_0%,#155E8E_55%,#0D9488_100%)] text-white border-b border-sky-900/20">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="w-full px-3 sm:px-4 lg:px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-10 w-10 rounded-xl bg-white/95 border border-white/30 p-1 flex items-center justify-center shrink-0 shadow-xs">
               <img
@@ -814,7 +814,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
 
       {/* Sub-header Konteks Singkat (Desktop & Mobile) */}
       <div className="no-print bg-sky-950 text-sky-100 border-b border-sky-900">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs sm:text-sm">
+        <div className="w-full px-3 sm:px-4 lg:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs sm:text-sm">
           <p className="font-medium text-sky-50">
             Kurikulum Merdeka Sekolah Dasar (Fase A, B, dan C)
           </p>
@@ -830,7 +830,7 @@ export const ModulKuView: React.FC<ModulKuViewProps> = ({
       </div>
 
       {/* Konten Utama Dua Kolom */}
-      <main className="print-container flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 print:p-0">
+      <main className="print-container flex-1 w-full px-3 sm:px-4 lg:px-5 py-5 print:p-0">
         <div className="grid grid-cols-1 lg:grid-cols-[430px_1fr] xl:grid-cols-[470px_1fr] gap-6 items-start print:block">
           <TeacherFormPanel
             formData={formData}

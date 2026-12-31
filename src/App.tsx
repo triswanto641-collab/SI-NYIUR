@@ -3957,7 +3957,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-3 py-4">
+        <div className="sidebar-scroll flex-1 overflow-y-auto px-3 py-4">
           <div className="mb-3 space-y-1">
             <button
               type="button"
@@ -4749,9 +4749,9 @@ export default function App() {
         </header>
 
         {/* Scrollable Content */}
-        <main id="main-scroll" className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+        <main id="main-scroll" className="flex-1 overflow-y-auto px-3 py-5 sm:px-4 lg:px-5">
           {firestoreQuotaExceeded && !quotaBannerDismissed && (
-            <div className="no-print mx-auto mb-4 flex max-w-[1280px] items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 shadow-sm">
+            <div className="no-print mb-4 flex w-full items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 shadow-sm">
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <div className="space-y-1">
@@ -4801,7 +4801,7 @@ export default function App() {
             </div>
           )}
           {isHarianKuTab && (
-            <div className={`no-print mx-auto mb-5 flex flex-col gap-2.5 rounded-2xl border border-sky-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0369A1_60%,#0284C7_100%)] p-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+            <div className="no-print mb-5 flex w-full flex-col gap-2.5 rounded-2xl border border-sky-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0369A1_60%,#0284C7_100%)] p-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="tablist"
@@ -4867,7 +4867,7 @@ export default function App() {
           )}
 
           {isNilaiRaporTab && (
-            <div className={`no-print mx-auto mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0D736B_52%,#059669_100%)] p-2.5 shadow-sm ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+            <div className="no-print mb-5 flex w-full flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-700/80 bg-[linear-gradient(135deg,#0B2D48_0%,#0D736B_52%,#059669_100%)] p-2.5 shadow-sm">
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="tablist"
@@ -4908,7 +4908,7 @@ export default function App() {
             </div>
           )}
 
-          <div id="print-workspace" className={`print-container mx-auto ${isFullscreen ? 'max-w-full' : 'max-w-[1280px]'}`}>
+          <div id="print-workspace" className="print-container w-full">
             <Suspense
               fallback={
                 <div className="flex min-h-[280px] items-center justify-center rounded-xl border border-slate-200/80 bg-white/80 p-8">

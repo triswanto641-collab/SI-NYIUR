@@ -58,10 +58,10 @@ export const SCHOOL_LOGO_URL = '/assets/aistudio/logo_baru_sd_2_e4a73bd9.png';
 export const LOGIN_SCHOOL_LOGO_URL = '/assets/aistudio/LOGO_SEKOLAH_VERSI_3_730b6b19.png';
 export const TUT_WURI_LOGO_URL = '/assets/aistudio/Logo-Tut-Wuri-Handayani-PNG-Warna_89d0e38f.png';
 export const PEMDA_SAMBAS_LOGO_URL = '/assets/aistudio/LOGO-KABUPATEN-SAMBAS_c319ab6e.png';
-export const APP_LOGO_URL = '/logo-sinyiur.png';
+export const APP_LOGO_URL = '/logo-sinyiur-v2.png';
 export const APP_VERSION = '5.2';
 export const DEVELOPER_PHOTO_URL = '/assets/aistudio/11111111111111_2b5757cb.png';
-export const DEVELOPER_APP_SINYIUR_LOGO_URL = '/logo-sinyiur.png';
+export const DEVELOPER_APP_SINYIUR_LOGO_URL = '/logo-sinyiur-v2.png';
 export const DEVELOPER_APP_DIDIKIN_LOGO_URL =
   '/assets/aistudio/Didik.In_f5146a0c.png';
 export const DEVELOPER_APP_KELASSAKU_LOGO_URL =

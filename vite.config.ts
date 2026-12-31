@@ -21,11 +21,11 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
-          'logo-sinyiur.png',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
+          'logo-sinyiur-v2.png',
+          'apple-touch-icon-v2.png',
+          'pwa-192x192-v2.png',
+          'pwa-512x512-v2.png',
+          'pwa-maskable-512x512-v2.png',
           'assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg',
         ],
         manifest: {
@@ -34,26 +34,26 @@ export default defineConfig(() => {
           short_name: 'SI-NYIUR',
           description: 'Aplikasi administrasi absensi harian, manajemen data siswa Excel, dan rekapitulasi kehadiran siswa Sekolah Dasar dengan sinkronisasi cloud & offline.',
           theme_color: '#0F294A',
-          background_color: '#F8FAFC',
+          background_color: '#0F294A',
           display: 'standalone',
           start_url: '/',
           scope: '/',
           lang: 'id',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-192x192-v2.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-512x512-v2.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/pwa-maskable-512x512-v2.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
