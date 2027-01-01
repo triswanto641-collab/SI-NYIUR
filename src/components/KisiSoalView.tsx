@@ -9,8 +9,10 @@ import {
   ClipboardList,
   Copy,
   FileCheck2,
+  FileDown,
   FilePlus2,
   FileSpreadsheet,
+  Loader2,
   Lock,
   Plus,
   Printer,
@@ -55,7 +57,13 @@ import {
   type TeacherItem,
 } from '../types';
 import { callKisiSoalGenerateApi } from '../utils/modulApi';
+import { buildKisiSoalWordDocHtml } from '../utils/kisiSoalWordExport';
 import { getSchoolLogoSrc } from '../utils/schoolMedia';
+import {
+  downloadWordDocHtml,
+  measureRenderedTableColumnRatios,
+  normalizeImageForWord,
+} from '../utils/wordDocExport';
 import { ConfirmModal } from './ConfirmModal';
 import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
@@ -209,8 +217,10 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiProgress, setAiProgress] = useState<{ done: number; total: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [exportingWord, setExportingWord] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KisiSoalPacket | null>(null);
+  const previewSheetRef = useRef<HTMLDivElement>(null);
 
   // Archive Filters
   const [archiveSearch, setArchiveSearch] = useState('');
@@ -742,6 +752,76 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
     `${assessmentType}${resolvedSubjectName ? ` ${resolvedSubjectName}` : ''}${
       cleanLearningTopics.length > 0 ? ` - ${formatTopicSummary(cleanLearningTopics)}` : ''
     }`;
+
+  const handleDownloadWordActiveSheet = async () => {
+    if (exportingWord) return;
+    setExportingWord(true);
+    try {
+      const measuredRatiosList =
+        printSheetMode === 'kisi' || printSheetMode === 'kunci'
+          ? measureRenderedTableColumnRatios(previewSheetRef.current, 'table.print-table')
+          : [];
+      const [logoAsset, ttdAsset] = await Promise.all([
+        normalizeImageForWord(schoolLogoSrc),
+        normalizeImageForWord(settings.ttdKepsek),
+      ]);
+      const docHtml = buildKisiSoalWordDocHtml({
+        mode: printSheetMode,
+        settings,
+        assessmentType,
+        printableTitle,
+        subjectName: resolvedSubjectName,
+        className: effectiveClass,
+        semester,
+        academicYear,
+        durationMinutes,
+        learningTopics: cleanLearningTopics,
+        learningMaterial: combinedLearningMaterial,
+        defaultLearningObjective: learningObjective,
+        teacherName,
+        teacherNip,
+        items,
+        totalScore: summary.totalScore,
+        logoAsset,
+        ttdAsset,
+        measuredTableRatios: measuredRatiosList[0],
+      });
+
+      const docLabel =
+        printSheetMode === 'kisi'
+          ? 'Kisi_Kisi_Soal'
+          : printSheetMode === 'soal'
+          ? 'Naskah_Soal'
+          : 'Kunci_Jawaban_Penskoran';
+      const safePart = (val: string) =>
+        val
+          .trim()
+          .replace(/[^\w\s-]/g, '')
+          .replace(/\s+/g, '_')
+          .slice(0, 48);
+      const fileName = `${docLabel}_${safePart(resolvedSubjectName || 'KisiSoal')}_${safePart(
+        effectiveClass || 'Kelas'
+      )}.doc`;
+      downloadWordDocHtml(docHtml, fileName);
+
+      const sheetLabel =
+        printSheetMode === 'kisi'
+          ? 'Lembar Kisi-Kisi'
+          : printSheetMode === 'soal'
+          ? 'Naskah Soal Siswa'
+          : 'Kunci & Pedoman Penskoran';
+      showToast(`${sheetLabel} (.doc) berhasil diunduh sesuai desain di aplikasi.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? `Gagal mengunduh Word (.doc): ${err.message}`
+          : 'Gagal mengunduh dokumen Word (.doc). Silakan coba kembali.',
+        'error'
+      );
+    } finally {
+      setExportingWord(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -1674,17 +1754,36 @@ export const KisiSoalView: React.FC<KisiSoalViewProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handlePrintActiveSheet}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white shadow-xs hover:bg-navy-800"
-            >
-              <Printer className="h-4 w-4" />
-              <span>Cetak / Simpan PDF (A4)</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={exportingWord}
+                onClick={handleDownloadWordActiveSheet}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 shadow-xs transition-colors hover:bg-emerald-100 disabled:opacity-50"
+              >
+                {exportingWord ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileDown className="h-4 w-4" />
+                )}
+                <span>{exportingWord ? 'Menyiapkan...' : 'Unduh Word (.doc)'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintActiveSheet}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-navy-900 px-4 text-xs font-semibold text-white shadow-xs hover:bg-navy-800"
+              >
+                <Printer className="h-4 w-4" />
+                <span>Cetak / Simpan PDF (A4)</span>
+              </button>
+            </div>
           </div>
 
-          <div className="mx-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8 print:border-none print:p-0 print:shadow-none">
+          <div
+            ref={previewSheetRef}
+            className="mx-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8 print:border-none print:p-0 print:shadow-none"
+          >
             {/* Kop Sekolah */}
             <header className="mb-5 flex items-center gap-4 border-b-2 border-slate-800 pb-4">
               <img

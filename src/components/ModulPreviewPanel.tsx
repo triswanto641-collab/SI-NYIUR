@@ -18,7 +18,20 @@ import type { SchoolSettings } from '../types';
 import { type ModulFormData } from '../types/modul';
 import { callModulAssist } from '../utils/modulApi';
 import { sanitizeModulMarkdown } from '../utils/modulPrompts';
-import { getSchoolLogoSrc, loadSchoolLogoDataUrl } from '../utils/schoolMedia';
+import { getSchoolLogoSrc } from '../utils/schoolMedia';
+import {
+  buildWordColGroupHtml,
+  buildWordDocumentShell,
+  computeWordTableColumnSizes,
+  downloadWordDocHtml,
+  escapeWordHtml,
+  fitImageDimensions,
+  formatWordCheckboxes,
+  getWordPrintableWidthPt,
+  measureRenderedTableColumnRatios,
+  normalizeImageForWord,
+  type WordImageAsset,
+} from '../utils/wordDocExport';
 import { PrincipalSignatureImage } from './PrincipalSignatureImage';
 import { usePrint } from './PrintProvider';
 import { useToast } from './Toast';
@@ -283,147 +296,246 @@ function normalizeCheckboxes(text: string): string {
     .replace(/\s\[[xX]\]\s/g, ' ☑ ');
 }
 
-function renderInlineFormatted(text: string): React.ReactNode {
+type InlineToken =
+  | { type: 'br' }
+  | { type: 'bold-italic'; text: string }
+  | { type: 'bold'; text: string }
+  | { type: 'code'; text: string }
+  | { type: 'italic'; text: string }
+  | { type: 'text'; text: string };
+
+interface NestedListEntry {
+  text: string;
+  children: string[];
+}
+
+function tokenizeInlineMarkdown(text: string): InlineToken[] {
   const normalized = normalizeCheckboxes(text);
   const segments = normalized.split(/(<br\s*\/?>)/gi);
-  return segments.map((segment, segIdx) => {
+  const tokens: InlineToken[] = [];
+
+  segments.forEach((segment) => {
+    if (!segment) return;
     if (/^<br\s*\/?>$/i.test(segment)) {
-      return <br key={`br-${segIdx}`} />;
+      tokens.push({ type: 'br' });
+      return;
     }
-    const parts = segment.split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|`[^`]+`|\*(?!\s)[^*]+?(?<!\s)\*)/g);
-    return (
-      <React.Fragment key={`seg-${segIdx}`}>
-        {parts.map((part, idx) => {
-          if (part.startsWith('***') && part.endsWith('***') && part.length > 6) {
-            return (
-              <strong key={idx} className="font-semibold italic text-slate-900">
-                {part.slice(3, -3)}
-              </strong>
-            );
-          }
-          if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-            return (
-              <strong key={idx} className="font-semibold text-slate-900">
-                {part.slice(2, -2)}
-              </strong>
-            );
-          }
-          if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-            return (
-              <code
-                key={idx}
-                className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-blue-900"
-              >
-                {part.slice(1, -1)}
-              </code>
-            );
-          }
-          if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
-            return (
-              <em key={idx} className="italic">
-                {part.slice(1, -1)}
-              </em>
-            );
-          }
-          return <React.Fragment key={idx}>{part}</React.Fragment>;
-        })}
-      </React.Fragment>
+    const parts = segment.split(
+      /(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|`[^`]+`|\*(?!\s)[^*]+?(?<!\s)\*)/g
     );
+    parts.forEach((part) => {
+      if (!part) return;
+      if (part.startsWith('***') && part.endsWith('***') && part.length > 6) {
+        tokens.push({ type: 'bold-italic', text: part.slice(3, -3) });
+      } else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        tokens.push({ type: 'bold', text: part.slice(2, -2) });
+      } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        tokens.push({ type: 'code', text: part.slice(1, -1) });
+      } else if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+        tokens.push({ type: 'italic', text: part.slice(1, -1) });
+      } else {
+        tokens.push({ type: 'text', text: part });
+      }
+    });
+  });
+
+  return tokens;
+}
+
+function groupNestedListItems(items: ListItemEntry[]): NestedListEntry[] {
+  const grouped: NestedListEntry[] = [];
+  items.forEach((item) => {
+    if (item.indented && grouped.length > 0) {
+      grouped[grouped.length - 1].children.push(item.text);
+    } else {
+      grouped.push({ text: item.text, children: [] });
+    }
+  });
+  return grouped;
+}
+
+function renderInlineFormatted(text: string): React.ReactNode {
+  const tokens = tokenizeInlineMarkdown(text);
+  return tokens.map((token, idx) => {
+    if (token.type === 'br') {
+      return <br key={idx} />;
+    }
+    if (token.type === 'bold-italic') {
+      return (
+        <strong key={idx} className="font-semibold italic text-slate-900">
+          {token.text}
+        </strong>
+      );
+    }
+    if (token.type === 'bold') {
+      return (
+        <strong key={idx} className="font-semibold text-slate-900">
+          {token.text}
+        </strong>
+      );
+    }
+    if (token.type === 'code') {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-blue-900"
+        >
+          {token.text}
+        </code>
+      );
+    }
+    if (token.type === 'italic') {
+      return (
+        <em key={idx} className="italic">
+          {token.text}
+        </em>
+      );
+    }
+    return <React.Fragment key={idx}>{token.text}</React.Fragment>;
   });
 }
 
-function escapeWordHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 function inlineMarkdownToWordHtml(text: string): string {
-  const normalized = normalizeCheckboxes(text);
-  const withPlaceholder = normalized.replace(/<br\s*\/?>/gi, '___BR_TOKEN___');
-  return escapeWordHtml(withPlaceholder)
-    .replace(/___BR_TOKEN___/g, '<br />')
-    .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(?!\s)([^*]+?)(?<!\s)\*/g, '<em>$1</em>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const tokens = tokenizeInlineMarkdown(text);
+  return tokens
+    .map((token) => {
+      if (token.type === 'br') return '<br />';
+      if (token.type === 'bold-italic') {
+        return `<strong style="font-weight:bold;color:#0f172a;"><em style="font-style:italic;">${formatWordCheckboxes(escapeWordHtml(token.text))}</em></strong>`;
+      }
+      if (token.type === 'bold') {
+        return `<strong style="font-weight:bold;color:#0f172a;">${formatWordCheckboxes(escapeWordHtml(token.text))}</strong>`;
+      }
+      if (token.type === 'code') {
+        return `<code style="font-family:Consolas,'Courier New',monospace;font-size:8.5pt;background-color:#f1f5f9;color:#1e3a8a;padding:1pt 3pt;">${escapeWordHtml(token.text)}</code>`;
+      }
+      if (token.type === 'italic') {
+        return `<em style="font-style:italic;">${formatWordCheckboxes(escapeWordHtml(token.text))}</em>`;
+      }
+      return formatWordCheckboxes(escapeWordHtml(token.text));
+    })
+    .join('');
 }
 
-function buildWordDocHtml(
-  markdown: string,
-  formData: ModulFormData,
-  logoDataUrl: string,
-  ttdKepsekDataUrl?: string
-): string {
+function buildWordListHtml(tag: 'ul' | 'ol', items: ListItemEntry[]): string {
+  const grouped = groupNestedListItems(items);
+  const outerListStyle =
+    tag === 'ul'
+      ? 'margin:3pt 0 7pt 18pt;padding:0;list-style-type:disc;'
+      : 'margin:3pt 0 7pt 18pt;padding:0;list-style-type:decimal;';
+  const itemsHtml = grouped
+    .map((entry) => {
+      const subHtml =
+        entry.children.length > 0
+          ? `<ul style="margin:2pt 0 2pt 16pt;padding:0;list-style-type:circle;">${entry.children
+              .map(
+                (child) =>
+                  `<li style="margin:1.5pt 0;font-size:9.75pt;line-height:1.46;color:#1e293b;">${inlineMarkdownToWordHtml(child)}</li>`
+              )
+              .join('')}</ul>`
+          : '';
+      return `<li style="margin:1.5pt 0;font-size:9.75pt;line-height:1.46;color:#1e293b;">${inlineMarkdownToWordHtml(entry.text)}${subHtml}</li>`;
+    })
+    .join('');
+  return `<${tag} style="${outerListStyle}">${itemsHtml}</${tag}>`;
+}
+
+function buildWordDocHtml(params: {
+  markdown: string;
+  formData: ModulFormData;
+  logoAsset: WordImageAsset | null;
+  ttdAsset: WordImageAsset | null;
+  settings?: SchoolSettings;
+  measuredTableRatios: number[][];
+}): string {
+  const { markdown, formData, logoAsset, ttdAsset, settings, measuredTableRatios } = params;
   const blocks = parseMarkdownBlocks(markdown);
+  const marginMm = { top: 14, right: 15, bottom: 14, left: 15 };
+  const totalWidthPt = getWordPrintableWidthPt({
+    paperSize: 'A4',
+    orientation: 'portrait',
+    marginLeftMm: marginMm.left,
+    marginRightMm: marginMm.right,
+  });
+
+  let tableCursor = 0;
+
   const bodyHtml = blocks
     .map((b) => {
       if (b.type === 'h1') {
-        return `<h1 style="font-size:15pt;color:#0f294a;border-bottom:2px solid #0f294a;padding-bottom:4px;margin:14px 0 8px;">${inlineMarkdownToWordHtml(b.text)}</h1>`;
+        return `<h1 style="font-size:13.5pt;font-weight:bold;color:#0f172a;border-bottom:1pt solid #e2e8f0;padding:4pt 0 4pt 0;margin:10pt 0 6pt 0;page-break-after:avoid;line-height:1.3;">${inlineMarkdownToWordHtml(b.text)}</h1>`;
       }
       if (b.type === 'h2') {
-        return `<h2 style="font-size:12.5pt;color:#1e3a8a;margin:14px 0 6px;border-bottom:1px solid #dbeafe;padding-bottom:3px;">${inlineMarkdownToWordHtml(b.text)}</h2>`;
+        return `<h2 style="font-size:12pt;font-weight:bold;color:#1e3a8a;border-bottom:1pt solid #dbeafe;padding:5pt 0 3pt 0;margin:11pt 0 5pt 0;page-break-after:avoid;line-height:1.32;">${inlineMarkdownToWordHtml(b.text)}</h2>`;
       }
       if (b.type === 'h3') {
-        return `<h3 style="font-size:11.5pt;color:#0f172a;margin:10px 0 4px;">${inlineMarkdownToWordHtml(b.text)}</h3>`;
+        return `<h3 style="font-size:10.5pt;font-weight:bold;color:#0f172a;margin:8pt 0 3pt 0;page-break-after:avoid;line-height:1.35;">${inlineMarkdownToWordHtml(b.text)}</h3>`;
       }
       if (b.type === 'h4') {
-        return `<h4 style="font-size:11pt;color:#334155;margin:8px 0 4px;">${inlineMarkdownToWordHtml(b.text)}</h4>`;
+        return `<h4 style="font-size:9.75pt;font-weight:bold;color:#1e293b;margin:6pt 0 2.5pt 0;page-break-after:avoid;line-height:1.38;">${inlineMarkdownToWordHtml(b.text)}</h4>`;
       }
       if (b.type === 'h5' || b.type === 'h6') {
-        return `<h5 style="font-size:10.5pt;color:#475569;margin:6px 0 3px;">${inlineMarkdownToWordHtml(b.text)}</h5>`;
+        return `<h5 style="font-size:9pt;font-weight:bold;color:#334155;margin:5pt 0 2pt 0;page-break-after:avoid;line-height:1.38;">${inlineMarkdownToWordHtml(b.text)}</h5>`;
       }
       if (b.type === 'hr') {
-        return '<hr style="border:none;border-top:1px solid #cbd5e1;margin:12px 0;" />';
+        return '<table border="0" cellspacing="0" cellpadding="0" width="100%" style="width:100%;border-collapse:collapse;margin:8pt 0;"><tr><td style="border-top:0.75pt solid #e2e8f0;font-size:1pt;line-height:1pt;height:1pt;">&nbsp;</td></tr></table>';
       }
       if (b.type === 'blockquote') {
-        return `<blockquote style="border-left:3px solid #2563eb;background:#f8fafc;padding:8px 12px;margin:8px 0;">${b.lines
-          .map((l) => `<p style="margin:2px 0;">${inlineMarkdownToWordHtml(l)}</p>`)
-          .join('')}</blockquote>`;
+        // Use a 1-cell table because Microsoft Word preserves border-left & background reliably on tables
+        const inner = b.lines
+          .map(
+            (l, lIdx) =>
+              `<p style="margin:${lIdx === b.lines.length - 1 ? '0' : '0 0 2.5pt 0'};font-size:9pt;color:#1e293b;line-height:1.45;">${inlineMarkdownToWordHtml(l)}</p>`
+          )
+          .join('');
+        return `<table border="0" cellspacing="0" cellpadding="0" width="100%" style="width:100%;border-collapse:collapse;margin:6pt 0 8pt 0;mso-table-lspace:0pt;mso-table-rspace:0pt;"><tr><td style="border-left:3pt solid #2563eb;border-top:0.5pt solid #dbeafe;border-right:0.5pt solid #dbeafe;border-bottom:0.5pt solid #dbeafe;background-color:#eff6ff;padding:6pt 9pt;">${inner}</td></tr></table>`;
       }
       if (b.type === 'ul') {
-        return `<ul style="margin:4px 0 8px 20px;">${b.items
-          .map(
-            (item) =>
-              `<li style="margin:2px 0;${item.indented ? 'margin-left:18px;list-style-type:circle;' : ''}">${inlineMarkdownToWordHtml(item.text)}</li>`
-          )
-          .join('')}</ul>`;
+        return buildWordListHtml('ul', b.items);
       }
       if (b.type === 'ol') {
-        return `<ol style="margin:4px 0 8px 20px;">${b.items
-          .map(
-            (item) =>
-              `<li style="margin:2px 0;${item.indented ? 'margin-left:18px;' : ''}">${inlineMarkdownToWordHtml(item.text)}</li>`
-          )
-          .join('')}</ol>`;
+        return buildWordListHtml('ol', b.items);
       }
       if (b.type === 'table') {
+        const measuredRatios = measuredTableRatios[tableCursor++];
         const isTwoCol = b.headers.length === 2;
-        const thead = `<thead><tr>${b.headers
-          .map(
-            (h, idx) =>
-              `<th style="border:1px solid #475569;background:#eff6ff;color:#0f294a;padding:6px 8px;text-align:left;${
-                isTwoCol ? (idx === 0 ? 'width:32%;' : 'width:68%;') : ''
-              }">${inlineMarkdownToWordHtml(h)}</th>`
-          )
+        const colSizes = computeWordTableColumnSizes(
+          b.headers,
+          b.rows,
+          totalWidthPt,
+          measuredRatios
+        );
+        const colGroup = buildWordColGroupHtml(colSizes);
+        const thead = `<thead style="display:table-header-group;"><tr style="mso-yfti-irow:0;mso-yfti-firstrow:yes;page-break-inside:avoid;">${b.headers
+          .map((h, idx) => {
+            const col = colSizes[idx];
+            return `<th width="${col.percent}%" valign="top" style="width:${col.pt}pt;border:0.75pt solid #cbd5e1;mso-border-alt:solid #cbd5e1 .75pt;background-color:#eff6ff;color:#0f294a;font-weight:bold;font-size:9pt;padding:4.5pt 6.5pt;mso-padding-alt:4.5pt 6.5pt 4.5pt 6.5pt;text-align:left;vertical-align:top;line-height:1.4;word-wrap:break-word;overflow-wrap:break-word;">${inlineMarkdownToWordHtml(h)}</th>`;
+          })
           .join('')}</tr></thead>`;
         const tbody = `<tbody>${b.rows
-          .map(
-            (row, rIdx) =>
-              `<tr style="page-break-inside:avoid;${rIdx % 2 === 1 ? 'background:#f8fafc;' : ''}">${b.headers
-                .map(
-                  (_, cIdx) =>
-                    `<td style="border:1px solid #64748b;padding:6px 8px;vertical-align:top;${
-                      isTwoCol && cIdx === 0 ? 'font-weight:bold;background:#f8fafc;' : ''
-                    }">${inlineMarkdownToWordHtml(row[cIdx] || '')}</td>`
-                )
-                .join('')}</tr>`
-          )
+          .map((row, rIdx) => {
+            const isEven = rIdx % 2 === 1;
+            return `<tr style="mso-yfti-irow:${rIdx + 1};${
+              rIdx === b.rows.length - 1 ? 'mso-yfti-lastrow:yes;' : ''
+            }page-break-inside:avoid;break-inside:avoid;">${b.headers
+              .map((_, cIdx) => {
+                const col = colSizes[cIdx];
+                const isIdentityLabel = isTwoCol && cIdx === 0;
+                const cellBg = isIdentityLabel
+                  ? '#f8fafc'
+                  : isEven
+                  ? '#f8fafc'
+                  : '#ffffff';
+                const cellColor = isIdentityLabel ? '#0f172a' : '#1e293b';
+                const cellWeight = isIdentityLabel ? 'font-weight:bold;' : '';
+                return `<td width="${col.percent}%" valign="top" style="width:${col.pt}pt;border:0.75pt solid #cbd5e1;mso-border-alt:solid #cbd5e1 .75pt;background-color:${cellBg};color:${cellColor};${cellWeight}font-size:9pt;padding:4.5pt 6.5pt;mso-padding-alt:4.5pt 6.5pt 4.5pt 6.5pt;vertical-align:top;line-height:1.45;word-wrap:break-word;overflow-wrap:break-word;">${inlineMarkdownToWordHtml(row[cIdx] || '')}</td>`;
+              })
+              .join('')}</tr>`;
+          })
           .join('')}</tbody>`;
-        return `<table style="width:100%;border-collapse:collapse;margin:10px 0;font-size:10.5pt;">${thead}${tbody}</table>`;
+        return `<table border="1" cellspacing="0" cellpadding="0" width="100%" style="width:100%;max-width:${totalWidthPt.toFixed(1)}pt;border-collapse:collapse;table-layout:fixed;margin:6pt 0 9pt 0;font-size:9pt;mso-table-lspace:0pt;mso-table-rspace:0pt;">${colGroup}${thead}${tbody}</table>`;
       }
-      return `<p style="margin:6px 0;line-height:1.55;">${inlineMarkdownToWordHtml(b.text)}</p>`;
+      return `<p style="margin:0 0 6pt 0;font-size:9.75pt;color:#1e293b;line-height:1.48;">${inlineMarkdownToWordHtml(b.text)}</p>`;
     })
     .join('\n');
 
@@ -432,62 +544,121 @@ function buildWordDocHtml(
   const namaPenyusun = formData.namaPenyusun.trim() || '.........................................';
   const nipPenyusun = formData.nipPenyusun.trim() || '.........................................';
 
+  // Kop logo sized identically to preview (h-14 w-14 object-contain ≈ 42pt / 56px)
+  const logoMaxPx = 56;
+  const logoBox = logoAsset
+    ? fitImageDimensions(logoAsset.naturalWidth, logoAsset.naturalHeight, logoMaxPx, logoMaxPx)
+    : null;
+
+  const kopLogoWidthPt = 50;
+  const kopFaseWidthPt = 135;
+  const kopTitleWidthPt = Math.max(200, totalWidthPt - (logoAsset ? kopLogoWidthPt : 0) - kopFaseWidthPt);
+  const kopRightAreaPt = Number((logoAsset ? kopTitleWidthPt + kopFaseWidthPt : totalWidthPt).toFixed(1));
+  const ptToPx = (pt: number) => Math.max(1, Math.round((pt * 96) / 72));
+
   const headerHtml = `
-    <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #0f172a;margin-bottom:14px;">
+    <table border="0" cellspacing="0" cellpadding="0" width="100%" style="width:100%;max-width:${totalWidthPt.toFixed(1)}pt;border-collapse:collapse;table-layout:fixed;border-bottom:1.5pt solid #0f172a;margin:0 0 12pt 0;mso-table-lspace:0pt;mso-table-rspace:0pt;">
+      <colgroup>
+        ${logoAsset && logoBox ? `<col width="${ptToPx(kopLogoWidthPt)}" style="width:${kopLogoWidthPt}pt;" />` : ''}
+        <col width="${ptToPx(kopRightAreaPt)}" style="width:${kopRightAreaPt}pt;" />
+      </colgroup>
       <tr>
         ${
-          logoDataUrl
-            ? `<td style="width:64px;vertical-align:middle;padding-bottom:10px;"><img src="${logoDataUrl}" width="54" height="54" alt="Logo Sekolah" /></td>`
+          logoAsset && logoBox
+            ? `<td width="${ptToPx(kopLogoWidthPt)}" valign="middle" style="width:${kopLogoWidthPt}pt;vertical-align:middle;padding:0 10pt 9pt 0;border-bottom:1.5pt solid #0f172a;">
+                <img src="${logoAsset.dataUrl}" width="${logoBox.width}" height="${logoBox.height}" alt="Logo Sekolah" style="width:${(logoBox.width * 0.75).toFixed(1)}pt;height:${(logoBox.height * 0.75).toFixed(1)}pt;display:block;" />
+              </td>`
             : ''
         }
-        <td style="vertical-align:middle;padding-bottom:10px;">
-          <div style="font-size:14pt;font-weight:bold;color:#0f294a;text-transform:uppercase;">Modul Ajar Kurikulum Merdeka</div>
-          <div style="font-size:10pt;color:#475569;margin-top:2px;">
-            ${escapeWordHtml(formData.namaSekolah || 'Sekolah Dasar')} · ${escapeWordHtml(formData.faseKelas)} · Semester ${escapeWordHtml(formData.semester)} · Tahun Ajaran ${escapeWordHtml(formData.tahunPenyusunan || '2026/2027')}
-          </div>
+        <td width="${ptToPx(kopRightAreaPt)}" valign="middle" style="width:${kopRightAreaPt}pt;vertical-align:middle;padding:0 0 9pt 0;border-bottom:1.5pt solid #0f172a;">
+          <table border="0" cellspacing="0" cellpadding="0" width="100%" style="width:100%;border-collapse:collapse;table-layout:fixed;">
+            <colgroup>
+              <col width="${ptToPx(Math.max(120, kopRightAreaPt - kopFaseWidthPt))}" style="width:${Math.max(120, kopRightAreaPt - kopFaseWidthPt).toFixed(1)}pt;" />
+              <col width="${ptToPx(kopFaseWidthPt)}" style="width:${kopFaseWidthPt}pt;" />
+            </colgroup>
+            <tr>
+              <td valign="bottom" style="vertical-align:bottom;padding:0 6pt 0 0;">
+                <p style="margin:0;font-size:13pt;font-weight:bold;color:#0f172a;text-transform:uppercase;line-height:1.2;">Modul Ajar Kurikulum Merdeka</p>
+              </td>
+              <td width="${ptToPx(kopFaseWidthPt)}" align="right" valign="bottom" style="width:${kopFaseWidthPt}pt;text-align:right;vertical-align:bottom;padding:0;">
+                <p style="margin:0;font-size:9pt;font-weight:bold;color:#1e40af;white-space:nowrap;line-height:1.2;">${escapeWordHtml(formData.faseKelas)} &middot; Semester ${escapeWordHtml(formData.semester)}</p>
+              </td>
+            </tr>
+            <tr>
+              <td colspan="2" style="padding:2.5pt 0 0 0;">
+                <p style="margin:0;font-size:9pt;color:#475569;line-height:1.35;">${escapeWordHtml(formData.namaSekolah || 'Sekolah Dasar')} &middot; ${escapeWordHtml(formData.mataPelajaran || 'Mata Pelajaran')} &middot; Tahun Ajaran ${escapeWordHtml(formData.tahunPenyusunan || '2026/2027')}</p>
+              </td>
+            </tr>
+          </table>
         </td>
       </tr>
     </table>`;
+
+  // Principal stamped signature sized proportionally from Pengaturan Sekolah
+  const scaleRaw = Number(settings?.ttdKepsekScale ?? 1);
+  const sigScale = Number.isFinite(scaleRaw) ? Math.min(1.6, Math.max(0.6, scaleRaw)) : 1;
+  const offsetXRaw = Number(settings?.ttdKepsekOffsetX ?? 0);
+  const sigOffsetXPt = Number.isFinite(offsetXRaw)
+    ? Math.max(0, Math.min(45, offsetXRaw * 0.75))
+    : 0;
+  const offsetYRaw = Number(settings?.ttdKepsekOffsetY ?? 0);
+  const sigOffsetYPt = Number.isFinite(offsetYRaw)
+    ? Math.max(-10, Math.min(14, offsetYRaw * 0.75))
+    : 0;
+
+  const sigBox = ttdAsset
+    ? fitImageDimensions(
+        ttdAsset.naturalWidth,
+        ttdAsset.naturalHeight,
+        Math.min(220, Math.round(145 * sigScale)),
+        Math.min(82, Math.round(52 * sigScale))
+      )
+    : null;
+  const sigSlotHeightPt = sigBox
+    ? Math.max(38, Math.round(sigBox.height * 0.75) + 4)
+    : 38;
+  const sigPadTopPt = Math.max(2, Math.round(2 + sigOffsetYPt));
+  const halfColPt = Number((totalWidthPt / 2).toFixed(1));
 
   const signatureHtml = `
-    <br />
-    <table style="width:100%;border-collapse:collapse;margin-top:24px;font-size:10.5pt;page-break-inside:avoid;break-inside:avoid;">
+    <table border="0" cellspacing="0" cellpadding="0" width="100%" style="width:100%;max-width:${totalWidthPt.toFixed(1)}pt;border-collapse:collapse;table-layout:fixed;margin-top:20pt;border-top:0.75pt solid #cbd5e1;font-size:9pt;page-break-inside:avoid;break-inside:avoid;mso-table-lspace:0pt;mso-table-rspace:0pt;">
+      <colgroup>
+        <col width="${ptToPx(halfColPt)}" style="width:${halfColPt}pt;" />
+        <col width="${ptToPx(halfColPt)}" style="width:${halfColPt}pt;" />
+      </colgroup>
       <tr>
-        <td style="width:50%;vertical-align:top;padding:8px 16px 8px 0;">
-          <div>Mengetahui,</div>
-          <div>Kepala Sekolah</div>
-          ${
-            ttdKepsekDataUrl
-              ? `<div style="height:60px;padding:4px 0;"><img src="${ttdKepsekDataUrl}" height="52" alt="TTD Kepala Sekolah" style="max-height:54px;width:auto;" /></div>`
-              : `<div style="height:56px;">&nbsp;</div>`
-          }
-          <div style="font-weight:bold;text-decoration:underline;">${escapeWordHtml(kepalaSekolah)}</div>
-          <div>NIP. ${escapeWordHtml(nipKepala)}</div>
+        <td width="50%" valign="top" style="width:${halfColPt}pt;vertical-align:top;padding:12pt 16pt 4pt 0;border-top:0.75pt solid #cbd5e1;">
+          <p style="margin:0;font-size:9pt;color:#334155;line-height:1.38;">Mengetahui,</p>
+          <p style="margin:0;font-size:9pt;font-weight:bold;color:#0f172a;line-height:1.38;">Kepala Sekolah</p>
+          <div style="height:${sigSlotHeightPt}pt;padding-top:${sigPadTopPt}pt;padding-left:${sigOffsetXPt.toFixed(1)}pt;padding-bottom:2pt;">
+            ${
+              ttdAsset && sigBox
+                ? `<img src="${ttdAsset.dataUrl}" width="${sigBox.width}" height="${sigBox.height}" alt="TTD Kepala Sekolah" style="width:${(sigBox.width * 0.75).toFixed(1)}pt;height:${(sigBox.height * 0.75).toFixed(1)}pt;display:block;" />`
+                : '&nbsp;'
+            }
+          </div>
+          <p style="margin:0;font-size:9pt;font-weight:bold;text-decoration:underline;color:#0f172a;line-height:1.38;">${escapeWordHtml(kepalaSekolah)}</p>
+          <p style="margin:1pt 0 0 0;font-family:Consolas,'Courier New',monospace;font-size:8.25pt;color:#334155;line-height:1.35;">NIP. ${escapeWordHtml(nipKepala)}</p>
         </td>
-        <td style="width:50%;vertical-align:top;padding:8px 0 8px 16px;">
-          <div>Tanggal, .........................................</div>
-          <div>Guru Kelas / Penyusun,</div>
-          <div style="height:56px;">&nbsp;</div>
-          <div style="font-weight:bold;text-decoration:underline;">${escapeWordHtml(namaPenyusun)}</div>
-          <div>NIP. ${escapeWordHtml(nipPenyusun)}</div>
+        <td width="50%" valign="top" style="width:${halfColPt}pt;vertical-align:top;padding:12pt 0 4pt 16pt;border-top:0.75pt solid #cbd5e1;">
+          <p style="margin:0;font-size:9pt;color:#334155;line-height:1.38;">Tanggal, .........................................</p>
+          <p style="margin:0;font-size:9pt;font-weight:bold;color:#0f172a;line-height:1.38;">Guru Kelas / Penyusun,</p>
+          <div style="height:${sigSlotHeightPt}pt;padding-top:${sigPadTopPt}pt;padding-bottom:2pt;">&nbsp;</div>
+          <p style="margin:0;font-size:9pt;font-weight:bold;text-decoration:underline;color:#0f172a;line-height:1.38;">${escapeWordHtml(namaPenyusun)}</p>
+          <p style="margin:1pt 0 0 0;font-family:Consolas,'Courier New',monospace;font-size:8.25pt;color:#334155;line-height:1.35;">NIP. ${escapeWordHtml(nipPenyusun)}</p>
         </td>
       </tr>
     </table>`;
 
-  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-  <meta charset="utf-8" />
-  <title>Modul Ajar - ${escapeWordHtml(formData.topikMateri || 'Kurikulum Merdeka')}</title>
-  <style>
-    body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; color: #0f172a; line-height: 1.5; }
-  </style>
-</head>
-<body>
-  ${headerHtml}
-  ${bodyHtml}
-  ${signatureHtml}
-</body>
-</html>`;
+  return buildWordDocumentShell({
+    title: `Modul Ajar - ${formData.topikMateri || 'Kurikulum Merdeka'}`,
+    bodyHtml: `${headerHtml}\n${bodyHtml}\n${signatureHtml}`,
+    paperSize: 'A4',
+    orientation: 'portrait',
+    marginMm,
+    fontFamily: "'Segoe UI', Calibri, Arial, sans-serif",
+    baseFontSizePt: 9.75,
+  });
 }
 
 export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
@@ -508,6 +679,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
   const [exportingWord, setExportingWord] = useState(false);
   const [assistTask, setAssistTask] = useState<'improve' | 'mcq' | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const docArticleRef = useRef<HTMLElement>(null);
 
   const blocks = useMemo(() => parseMarkdownBlocks(markdown), [markdown]);
   const hasContent = markdown.trim().length > 0;
@@ -559,25 +731,29 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
     if (!hasContent || exportingWord) return;
     setExportingWord(true);
     try {
-      const logoDataUrl = await loadSchoolLogoDataUrl(settings);
-      const docHtml = buildWordDocHtml(markdown, formData, logoDataUrl || '', settings?.ttdKepsek);
-      const blob = new Blob(['\ufeff', docHtml], {
-        type: 'application/msword;charset=utf-8',
+      const measuredTableRatios =
+        activeViewTab === 'preview'
+          ? measureRenderedTableColumnRatios(docArticleRef.current, 'table.print-table')
+          : [];
+      const [logoAsset, ttdAsset] = await Promise.all([
+        normalizeImageForWord(getSchoolLogoSrc(settings)),
+        normalizeImageForWord(settings?.ttdKepsek),
+      ]);
+      const docHtml = buildWordDocHtml({
+        markdown,
+        formData,
+        logoAsset,
+        ttdAsset,
+        settings,
+        measuredTableRatios,
       });
-      const url = URL.createObjectURL(blob);
       const safeTopic = (formData.topikMateri || 'Modul_Ajar_SD')
         .trim()
         .replace(/[^\w\s-]/g, '')
         .replace(/\s+/g, '_')
         .slice(0, 60);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Modul_Ajar_${safeTopic || 'SD'}.doc`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('Dokumen Modul Ajar (.doc) berhasil diunduh.', 'success');
+      downloadWordDocHtml(docHtml, `Modul_Ajar_${safeTopic || 'SD'}.doc`);
+      showToast('Dokumen Modul Ajar (.doc) berhasil diunduh sesuai desain di aplikasi.', 'success');
     } catch (err) {
       showToast(
         err instanceof Error
@@ -899,7 +1075,7 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
             />
           </div>
         ) : (
-          <article className="print-card modulku-doc space-y-4 text-slate-800">
+          <article ref={docArticleRef} className="print-card modulku-doc space-y-4 text-slate-800">
             {/* Kop Dokumen Resmi dengan Logo Sekolah (tanpa Nama/NIP Kepala Sekolah) */}
             <div className="flex items-center gap-3.5 border-b-2 border-slate-900 pb-3.5 mb-4">
               <img
@@ -988,25 +1164,38 @@ export const ModulPreviewPanel: React.FC<ModulPreviewPanelProps> = ({
                   );
                 }
                 if (block.type === 'ul') {
+                  const grouped = groupNestedListItems(block.items);
                   return (
                     <ul key={idx} className="list-disc pl-5 space-y-1">
-                      {block.items.map((item, itemIdx) => (
-                        <li
-                          key={itemIdx}
-                          className={item.indented ? 'ml-5 list-[circle]' : undefined}
-                        >
-                          {renderInlineFormatted(item.text)}
+                      {grouped.map((entry, entryIdx) => (
+                        <li key={entryIdx}>
+                          {renderInlineFormatted(entry.text)}
+                          {entry.children.length > 0 && (
+                            <ul className="list-[circle] pl-5 mt-1 space-y-0.5">
+                              {entry.children.map((child, cIdx) => (
+                                <li key={cIdx}>{renderInlineFormatted(child)}</li>
+                              ))}
+                            </ul>
+                          )}
                         </li>
                       ))}
                     </ul>
                   );
                 }
                 if (block.type === 'ol') {
+                  const grouped = groupNestedListItems(block.items);
                   return (
                     <ol key={idx} className="list-decimal pl-5 space-y-1">
-                      {block.items.map((item, itemIdx) => (
-                        <li key={itemIdx} className={item.indented ? 'ml-5' : undefined}>
-                          {renderInlineFormatted(item.text)}
+                      {grouped.map((entry, entryIdx) => (
+                        <li key={entryIdx}>
+                          {renderInlineFormatted(entry.text)}
+                          {entry.children.length > 0 && (
+                            <ul className="list-[circle] pl-5 mt-1 space-y-0.5">
+                              {entry.children.map((child, cIdx) => (
+                                <li key={cIdx}>{renderInlineFormatted(child)}</li>
+                              ))}
+                            </ul>
+                          )}
                         </li>
                       ))}
                     </ol>
