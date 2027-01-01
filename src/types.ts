@@ -344,7 +344,7 @@ export const HOME_SHORTCUT_TARGET_OPTIONS: ReadonlyArray<HomeShortcutTargetOptio
     defaultTheme: 'teal',
     requiresSupervision: true,
   },
-  { tab: 'letters', label: 'Administrasi Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
+  { tab: 'letters', label: 'Arsip Surat', defaultIcon: 'Mail', defaultTheme: 'teal' },
   { tab: 'letter-generator', label: 'Generator Surat', defaultIcon: 'NotebookPen', defaultTheme: 'teal' },
   { tab: 'meetings', label: 'Notulen Rapat', defaultIcon: 'NotebookPen', defaultTheme: 'teal' },
   { tab: 'documentation', label: 'Dokumentasi', defaultIcon: 'FolderArchive', defaultTheme: 'teal' },

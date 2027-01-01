@@ -4204,7 +4204,7 @@ export default function App() {
                   }`}
                 >
                   <Mail className={`h-4 w-4 shrink-0 ${activeTab === 'letters' ? 'text-teal-700' : 'text-teal-300'}`} />
-                  <span className="truncate">Administrasi Surat</span>
+                  <span className="truncate">Arsip Surat</span>
                 </button>
 
                 <button
@@ -4658,7 +4658,7 @@ export default function App() {
                   : activeTab === 'supervision'
                   ? 'Supervisi Akademik'
                   : activeTab === 'letters'
-                  ? 'Administrasi Surat'
+                  ? 'Arsip Surat'
                   : activeTab === 'letter-generator'
                   ? 'Generator Surat'
                   : activeTab === 'meetings'

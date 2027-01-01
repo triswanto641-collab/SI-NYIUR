@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
+  ChevronDown,
+  ChevronRight,
   Download,
   Eye,
   FileCheck2,
@@ -104,6 +107,73 @@ function buildArchiveFilename(params: {
     .replace(/\s+/g, '_')
     .slice(0, 48);
   return `${typePrefix}_${safeAgenda}_${safeDate}_${safeSubject || 'Arsip'}.${params.ext || 'pdf'}`;
+}
+
+const INDONESIAN_MONTH_NAMES = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
+
+const LETTER_TYPE_PRINT_ORDER: Record<LetterType, number> = {
+  'Surat Masuk': 0,
+  'Surat Keluar': 1,
+  'Surat Lainnya': 2,
+};
+
+function getLetterMonthKey(letter: SchoolLetter): string {
+  const rawDate = /^\d{4}-\d{2}/.test(letter.letterDate || '')
+    ? letter.letterDate
+    : /^\d{4}-\d{2}/.test(letter.archiveDate || '')
+    ? letter.archiveDate
+    : '';
+  return rawDate ? rawDate.slice(0, 7) : 'TANPA_TANGGAL';
+}
+
+function formatLetterMonthLabel(monthKey: string): string {
+  if (monthKey === 'TANPA_TANGGAL') return 'Tanpa Tanggal';
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const monthName = INDONESIAN_MONTH_NAMES[monthIdx];
+  return monthName ? `${monthName} ${year}` : monthKey;
+}
+
+function compareLettersForAgenda(a: SchoolLetter, b: SchoolLetter): number {
+  const typeDiff =
+    (LETTER_TYPE_PRINT_ORDER[a.letterType] ?? 99) -
+    (LETTER_TYPE_PRINT_ORDER[b.letterType] ?? 99);
+  if (typeDiff !== 0) return typeDiff;
+
+  const dateA = /^\d{4}-\d{2}-\d{2}$/.test(a.letterDate || '')
+    ? a.letterDate
+    : /^\d{4}-\d{2}-\d{2}$/.test(a.archiveDate || '')
+    ? a.archiveDate
+    : '9999-99-99';
+  const dateB = /^\d{4}-\d{2}-\d{2}$/.test(b.letterDate || '')
+    ? b.letterDate
+    : /^\d{4}-\d{2}-\d{2}$/.test(b.archiveDate || '')
+    ? b.archiveDate
+    : '9999-99-99';
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+
+  const agendaDiff = (a.agendaNumber || '').localeCompare(b.agendaNumber || '', 'id', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  if (agendaDiff !== 0) return agendaDiff;
+
+  return (a.createdAtMs || 0) - (b.createdAtMs || 0);
 }
 
 async function prepareCompressedLetterAttachment(
@@ -214,10 +284,11 @@ const LetterAttachmentCell: React.FC<{
   letter: SchoolLetter;
   canEdit: boolean;
   isDownloading: boolean;
+  forPrint?: boolean;
   onView: () => void;
   onDownload: () => void;
   onAttachFile: () => void;
-}> = ({ letter, canEdit, isDownloading, onView, onDownload, onAttachFile }) => {
+}> = ({ letter, canEdit, isDownloading, forPrint = false, onView, onDownload, onAttachFile }) => {
   const isImage = isImageLetterAttachment(letter);
   const isPdf = isPdfLetterAttachment(letter);
   const hasStoredFile = hasStoredLetterAttachment(letter);
@@ -228,6 +299,7 @@ const LetterAttachmentCell: React.FC<{
   const [thumbFailed, setThumbFailed] = useState(false);
 
   useEffect(() => {
+    if (forPrint) return;
     let cancelled = false;
     setPdfThumb('');
     setThumbFailed(false);
@@ -250,7 +322,7 @@ const LetterAttachmentCell: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [letter.id, letter.fileDataUrl, letter.fileMimeType, isPdf]);
+  }, [forPrint, letter.id, letter.fileDataUrl, letter.fileMimeType, isPdf]);
 
   if (!hasStoredFile) {
     return (
@@ -389,7 +461,9 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   const extractReqIdRef = useRef(0);
 
   const [typeFilter, setTypeFilter] = useState<'ALL' | LetterType>('ALL');
+  const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedMonths, setExpandedMonths] = useState<Record<string, boolean>>({});
 
   // Add / Edit Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -574,10 +648,71 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
     };
   }, [letters]);
 
+  const availableMonths = useMemo(() => {
+    const map = new Map<
+      string,
+      { monthKey: string; label: string; total: number; incoming: number; outgoing: number; other: number }
+    >();
+    letters.forEach((l) => {
+      const key = getLetterMonthKey(l);
+      let entry = map.get(key);
+      if (!entry) {
+        entry = {
+          monthKey: key,
+          label: formatLetterMonthLabel(key),
+          total: 0,
+          incoming: 0,
+          outgoing: 0,
+          other: 0,
+        };
+        map.set(key, entry);
+      }
+      entry.total++;
+      if (l.letterType === 'Surat Masuk') entry.incoming++;
+      else if (l.letterType === 'Surat Keluar') entry.outgoing++;
+      else entry.other++;
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.monthKey === 'TANPA_TANGGAL') return 1;
+      if (b.monthKey === 'TANPA_TANGGAL') return -1;
+      return b.monthKey.localeCompare(a.monthKey);
+    });
+  }, [letters]);
+
+  useEffect(() => {
+    if (monthFilter !== 'ALL' && !availableMonths.some((m) => m.monthKey === monthFilter)) {
+      setMonthFilter('ALL');
+    }
+  }, [availableMonths, monthFilter]);
+
+  useEffect(() => {
+    if (availableMonths.length === 0) return;
+    setExpandedMonths((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      const hasAnyExisting = availableMonths.some((m) => m.monthKey in prev);
+      if (!hasAnyExisting) {
+        availableMonths.forEach((m, idx) => {
+          next[m.monthKey] = idx === 0;
+        });
+        return next;
+      }
+      availableMonths.forEach((m) => {
+        if (!(m.monthKey in next)) {
+          next[m.monthKey] = false;
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [availableMonths]);
+
   const filteredLetters = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return letters.filter((l) => {
       if (typeFilter !== 'ALL' && l.letterType !== typeFilter) return false;
+      if (monthFilter !== 'ALL' && getLetterMonthKey(l) !== monthFilter) return false;
       if (!q) return true;
       return (
         l.agendaNumber.toLowerCase().includes(q) ||
@@ -585,10 +720,96 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
         l.subject.toLowerCase().includes(q) ||
         l.senderOrRecipient.toLowerCase().includes(q) ||
         l.description.toLowerCase().includes(q) ||
-        l.fileName.toLowerCase().includes(q)
+        l.fileName.toLowerCase().includes(q) ||
+        formatLetterMonthLabel(getLetterMonthKey(l)).toLowerCase().includes(q)
       );
     });
-  }, [letters, typeFilter, searchQuery]);
+  }, [letters, typeFilter, monthFilter, searchQuery]);
+
+  // Flat list ordered strictly: Surat Masuk -> Surat Keluar -> Surat Lainnya (used for printing & Excel)
+  const orderedPrintLetters = useMemo(() => {
+    return [...filteredLetters].sort(compareLettersForAgenda);
+  }, [filteredLetters]);
+
+  // Grouped per month (newest month first) for tidy on-screen browsing
+  const groupedLettersByMonth = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        monthKey: string;
+        label: string;
+        items: SchoolLetter[];
+        incoming: number;
+        outgoing: number;
+        other: number;
+      }
+    >();
+
+    filteredLetters.forEach((l) => {
+      const key = getLetterMonthKey(l);
+      let group = map.get(key);
+      if (!group) {
+        group = {
+          monthKey: key,
+          label: formatLetterMonthLabel(key),
+          items: [],
+          incoming: 0,
+          outgoing: 0,
+          other: 0,
+        };
+        map.set(key, group);
+      }
+      group.items.push(l);
+      if (l.letterType === 'Surat Masuk') group.incoming++;
+      else if (l.letterType === 'Surat Keluar') group.outgoing++;
+      else group.other++;
+    });
+
+    return Array.from(map.values())
+      .map((group) => ({
+        ...group,
+        items: [...group.items].sort(compareLettersForAgenda),
+      }))
+      .sort((a, b) => {
+        if (a.monthKey === 'TANPA_TANGGAL') return 1;
+        if (b.monthKey === 'TANPA_TANGGAL') return -1;
+        return b.monthKey.localeCompare(a.monthKey);
+      });
+  }, [filteredLetters]);
+
+  const forceExpandAllGroups =
+    searchQuery.trim().length > 0 || monthFilter !== 'ALL' || groupedLettersByMonth.length === 1;
+
+  const isMonthExpanded = (monthKey: string) =>
+    forceExpandAllGroups ? true : Boolean(expandedMonths[monthKey]);
+
+  const toggleMonthGroup = (monthKey: string) => {
+    if (forceExpandAllGroups) return;
+    setExpandedMonths((prev) => ({
+      ...prev,
+      [monthKey]: !prev[monthKey],
+    }));
+  };
+
+  const handleExpandAllMonths = () => {
+    const next: Record<string, boolean> = {};
+    groupedLettersByMonth.forEach((g) => {
+      next[g.monthKey] = true;
+    });
+    setExpandedMonths((prev) => ({ ...prev, ...next }));
+  };
+
+  const handleCollapseAllMonths = () => {
+    const next: Record<string, boolean> = {};
+    groupedLettersByMonth.forEach((g) => {
+      next[g.monthKey] = false;
+    });
+    setExpandedMonths((prev) => ({ ...prev, ...next }));
+  };
+
+  const allMonthsExpanded =
+    groupedLettersByMonth.length > 0 &&
+    groupedLettersByMonth.every((g) => Boolean(expandedMonths[g.monthKey]));
 
   const handleFileSelected = async (file: File | null) => {
     const reqId = ++extractReqIdRef.current;
@@ -945,6 +1166,12 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
         });
       }
 
+      const savedMonthKey = /^\d{4}-\d{2}/.test(cleanLetterDate)
+        ? cleanLetterDate.slice(0, 7)
+        : /^\d{4}-\d{2}/.test(cleanArchiveDate)
+        ? cleanArchiveDate.slice(0, 7)
+        : 'TANPA_TANGGAL';
+      setExpandedMonths((prev) => ({ ...prev, [savedMonthKey]: true }));
       setModalOpen(false);
       if (selectedFile) {
         showToast(
@@ -1078,14 +1305,18 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
   };
 
   const handleExportExcel = () => {
-    if (letters.length === 0) {
-      showToast('Belum ada data surat untuk diekspor.', 'info');
+    if (orderedPrintLetters.length === 0) {
+      showToast('Belum ada data surat sesuai filter untuk diekspor.', 'info');
       return;
     }
+    const periodLabel =
+      monthFilter === 'ALL'
+        ? 'Semua Bulan'
+        : `Bulan ${formatLetterMonthLabel(monthFilter)}`;
     const aoa: Array<Array<string | number>> = [
-      ['BUKU AGENDA ADMINISTRASI SURAT (MASUK, KELUAR & LAINNYA)'],
+      ['BUKU AGENDA ARSIP SURAT (MASUK, KELUAR & LAINNYA)'],
       [(settings.schoolName || 'SEKOLAH DASAR').toUpperCase()],
-      [`Arsip Tersimpan di Aplikasi · Per Tanggal ${todayDisplay}`],
+      [`Arsip Tersimpan di Aplikasi · ${periodLabel} · Per Tanggal ${todayDisplay}`],
       [],
       [
         'No',
@@ -1100,7 +1331,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
         'Nama Lampiran',
         'Diarsipkan Oleh',
       ],
-      ...letters.map((l, idx) => [
+      ...orderedPrintLetters.map((l, idx) => [
         idx + 1,
         l.agendaNumber,
         l.letterType,
@@ -1135,9 +1366,103 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
       { wch: 26 },
       { wch: 22 },
     ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Agenda_Surat');
-    XLSX.writeFile(wb, `Agenda_Administrasi_Surat_${todayIso}.xlsx`);
-    showToast('Buku Agenda Surat berhasil diekspor ke Excel.', 'success');
+    XLSX.utils.book_append_sheet(wb, ws, 'Arsip_Surat');
+    const suffix = monthFilter === 'ALL' ? todayIso : `${monthFilter}_${todayIso}`;
+    XLSX.writeFile(wb, `Arsip_Surat_${suffix}.xlsx`);
+    showToast('Buku Agenda Arsip Surat berhasil diekspor ke Excel.', 'success');
+  };
+
+  const renderLetterRow = (
+    letter: SchoolLetter,
+    displayNo: number,
+    options: { forPrint: boolean }
+  ) => {
+    const typeColorClass =
+      letter.letterType === 'Surat Masuk'
+        ? 'bg-sky-50 text-sky-800 border-sky-200'
+        : letter.letterType === 'Surat Keluar'
+        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+        : 'bg-slate-100 text-slate-800 border-slate-200';
+
+    return (
+      <tr key={`${options.forPrint ? 'p' : 's'}_${letter.id}`} className="align-top hover:bg-slate-50/70">
+        <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-500">
+          {displayNo}
+        </td>
+        <td className="whitespace-nowrap px-3 py-3 font-mono font-semibold tabular-nums text-navy-900">
+          {letter.agendaNumber}
+        </td>
+        <td className="whitespace-nowrap px-3 py-3">
+          <span
+            className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${typeColorClass}`}
+          >
+            {letter.letterType}
+          </span>
+        </td>
+        <td className="px-3 py-3 font-mono text-slate-800">
+          {letter.letterNumber}
+        </td>
+        <td className="whitespace-nowrap px-3 py-3 font-mono tabular-nums text-slate-700">
+          {formatIndonesianDate(letter.letterDate)}
+        </td>
+        <td className="px-3 py-3 font-medium text-slate-800">
+          {letter.senderOrRecipient}
+        </td>
+        <td className="px-3 py-3">
+          <p className="font-semibold text-slate-900">{letter.subject}</p>
+          {letter.description && (
+            <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
+              {letter.description}
+            </p>
+          )}
+        </td>
+        <td className="px-3 py-3">
+          <LetterAttachmentCell
+            letter={letter}
+            canEdit={isAdmin}
+            isDownloading={downloadingLetterId === letter.id}
+            forPrint={options.forPrint}
+            onView={() => setViewingLetter(letter)}
+            onDownload={() => void handleDownloadAttachedOrPdf(letter)}
+            onAttachFile={() => openEditModal(letter)}
+          />
+        </td>
+        {!options.forPrint && (
+          <td className="no-print px-3 py-2.5 text-right">
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setViewingLetter(letter)}
+                title="Lihat Detail & Lampiran Surat"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-navy-700 transition-colors hover:bg-navy-50 hover:text-navy-900"
+              >
+                <Eye className="h-3.5 w-3.5" />
+              </button>
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(letter)}
+                    title="Edit Arsip Surat"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-navy-900"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteLetter(letter)}
+                    title="Hapus Arsip Surat"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 transition-colors hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          </td>
+        )}
+      </tr>
+    );
   };
 
   return (
@@ -1151,10 +1476,10 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white sm:text-lg">
-                Administrasi Surat
+                Arsip Surat
               </h2>
               <p className="mt-0.5 text-xs text-teal-100/90">
-                {settings.schoolName} · Pengarsipan Surat Masuk, Surat Keluar, dan Surat Lainnya tersimpan langsung di database aplikasi.
+                {settings.schoolName} · Pengarsipan Surat Masuk, Surat Keluar, dan Surat Lainnya tersusun per bulan di database aplikasi (cetak tetap urut Surat Masuk, Keluar &amp; Lainnya).
               </p>
             </div>
           </div>
@@ -1173,7 +1498,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
               type="button"
               onClick={() =>
                 printDocument({
-                  title: 'Buku_Agenda_Administrasi_Surat',
+                  title: 'Buku_Agenda_Arsip_Surat',
                   orientation: 'landscape',
                   paperSize: 'F4',
                 })
@@ -1295,7 +1620,7 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-teal-200/75 bg-white p-4 shadow-xs xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-wrap gap-1.5">
             {(['ALL', ...LETTER_TYPES] as const).map((t) => {
               const active = typeFilter === t;
@@ -1319,15 +1644,46 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             })}
           </div>
 
-          <div className="relative flex-1 lg:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari no. agenda, no. surat, perihal, pengirim..."
-              className="h-10 w-full rounded-lg border border-teal-200/80 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
-            />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center xl:flex-1 xl:justify-end">
+            <div className="relative sm:w-56">
+              <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-600" />
+              <select
+                value={monthFilter}
+                onChange={(e) => setMonthFilter(e.target.value)}
+                aria-label="Filter bulan arsip surat"
+                className="h-10 w-full rounded-lg border border-teal-200/80 bg-white pl-9 pr-3 text-xs font-semibold text-slate-800 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
+              >
+                <option value="ALL">
+                  Semua Bulan ({letters.length})
+                </option>
+                {availableMonths.map((m) => (
+                  <option key={m.monthKey} value={m.monthKey}>
+                    {m.label} ({m.total})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="relative flex-1 sm:min-w-[240px] xl:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari no. agenda, no. surat, perihal..."
+                className="h-10 w-full rounded-lg border border-teal-200/80 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15"
+              />
+            </div>
+
+            {!forceExpandAllGroups && groupedLettersByMonth.length > 1 && (
+              <button
+                type="button"
+                onClick={allMonthsExpanded ? handleCollapseAllMonths : handleExpandAllMonths}
+                className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-teal-200 bg-teal-50/70 px-3 text-xs font-semibold text-teal-900 transition-colors hover:bg-teal-100"
+              >
+                {allMonthsExpanded ? 'Tutup Semua' : 'Buka Semua'}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1347,11 +1703,12 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             <p className="text-xs text-slate-500">{settings.schoolAddress}</p>
             <h3 className="mt-2 text-sm font-bold uppercase tracking-wide text-slate-900">
               {typeFilter === 'ALL'
-                ? 'BUKU AGENDA ADMINISTRASI SURAT (MASUK, KELUAR & LAINNYA)'
+                ? 'BUKU AGENDA ARSIP SURAT (MASUK, KELUAR & LAINNYA)'
                 : `BUKU AGENDA ${typeFilter.toUpperCase()}`}
             </h3>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
-              Tahun Ajaran {settings.academicYear} · Semester {settings.semester} · Per Tanggal{' '}
+              Tahun Ajaran {settings.academicYear} · Semester {settings.semester}
+              {monthFilter !== 'ALL' ? ` · Periode ${formatLetterMonthLabel(monthFilter)}` : ' · Semua Bulan'} · Per Tanggal{' '}
               {todayDisplay}
             </p>
           </div>
@@ -1382,118 +1739,148 @@ export const AdministrasiSuratView: React.FC<AdministrasiSuratViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="print-table-wrap overflow-x-auto rounded-lg border border-slate-200">
-            <table className="print-table w-full min-w-[1040px] border-collapse text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
-                <tr>
-                  <th className="w-11 px-3 py-3 text-center">No</th>
-                  <th className="w-28 px-3 py-3">No. Agenda</th>
-                  <th className="w-28 px-3 py-3">Jenis</th>
-                  <th className="min-w-[140px] px-3 py-3">Nomor Surat</th>
-                  <th className="w-28 px-3 py-3">Tgl Surat</th>
-                  <th className="min-w-[150px] px-3 py-3">Pengirim / Tujuan</th>
-                  <th className="min-w-[200px] px-3 py-3">Perihal &amp; Keterangan</th>
-                  <th className="w-60 px-3 py-3">Tampilan Berkas Surat</th>
-                  <th className="no-print w-28 px-3 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredLetters.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-sm text-slate-500">
-                      Tidak ada arsip surat yang sesuai dengan filter atau pencarian.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredLetters.map((letter, idx) => {
-                    const typeColorClass =
-                      letter.letterType === 'Surat Masuk'
-                        ? 'bg-sky-50 text-sky-800 border-sky-200'
-                        : letter.letterType === 'Surat Keluar'
-                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                        : 'bg-slate-100 text-slate-800 border-slate-200';
-
-                    return (
-                      <tr key={letter.id} className="align-top hover:bg-slate-50/70">
-                        <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-500">
-                          {idx + 1}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3 font-mono font-semibold tabular-nums text-navy-900">
-                          {letter.agendaNumber}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3">
-                          <span
-                            className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${typeColorClass}`}
-                          >
-                            {letter.letterType}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3 font-mono text-slate-800">
-                          {letter.letterNumber}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3 font-mono tabular-nums text-slate-700">
-                          {formatIndonesianDate(letter.letterDate)}
-                        </td>
-                        <td className="px-3 py-3 font-medium text-slate-800">
-                          {letter.senderOrRecipient}
-                        </td>
-                        <td className="px-3 py-3">
-                          <p className="font-semibold text-slate-900">{letter.subject}</p>
-                          {letter.description && (
-                            <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
-                              {letter.description}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          <LetterAttachmentCell
-                            letter={letter}
-                            canEdit={isAdmin}
-                            isDownloading={downloadingLetterId === letter.id}
-                            onView={() => setViewingLetter(letter)}
-                            onDownload={() => void handleDownloadAttachedOrPdf(letter)}
-                            onAttachFile={() => openEditModal(letter)}
-                          />
-                        </td>
-                        <td className="no-print px-3 py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setViewingLetter(letter)}
-                              title="Lihat Detail & Lampiran Surat"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-navy-700 transition-colors hover:bg-navy-50 hover:text-navy-900"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                            {isAdmin && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(letter)}
-                                  title="Edit Arsip Surat"
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-navy-900"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteLetter(letter)}
-                                  title="Hapus Arsip Surat"
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 transition-colors hover:bg-rose-50"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </>
+          <>
+            {/* On-screen View: Grouped Per Month (collapsible folders so archive stays tidy) */}
+            <div className="no-print space-y-3.5">
+              {groupedLettersByMonth.length === 0 ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
+                  <p className="text-sm font-medium text-slate-600">
+                    Tidak ada arsip surat yang sesuai dengan filter atau pencarian.
+                  </p>
+                  {(typeFilter !== 'ALL' || monthFilter !== 'ALL' || searchQuery.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTypeFilter('ALL');
+                        setMonthFilter('ALL');
+                        setSearchQuery('');
+                      }}
+                      className="mt-3 inline-flex h-9 items-center rounded-lg border border-teal-300 bg-white px-3 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                    >
+                      Tampilkan Semua Arsip
+                    </button>
+                  )}
+                </div>
+              ) : (
+                groupedLettersByMonth.map((group) => {
+                  const isOpen = isMonthExpanded(group.monthKey);
+                  return (
+                    <div
+                      key={group.monthKey}
+                      className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleMonthGroup(group.monthKey)}
+                        aria-expanded={isOpen}
+                        className={`flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                          isOpen
+                            ? 'border-b border-teal-200/80 bg-teal-50/60 hover:bg-teal-50'
+                            : 'bg-slate-50/80 hover:bg-slate-100/80'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700/10 text-teal-800">
+                            {isOpen ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" />
                             )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-navy-900">
+                              {group.label}
+                            </p>
+                            <p className="text-[11px] font-medium text-slate-500">
+                              {group.items.length} arsip surat
+                              {!forceExpandAllGroups && (isOpen ? ' · Klik untuk tutup' : ' · Klik untuk buka')}
+                            </p>
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pl-10 sm:pl-0">
+                          {group.incoming > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                              <Inbox className="h-3 w-3" />
+                              <span>Masuk: {group.incoming}</span>
+                            </span>
+                          )}
+                          {group.outgoing > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                              <Send className="h-3 w-3" />
+                              <span>Keluar: {group.outgoing}</span>
+                            </span>
+                          )}
+                          {group.other > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              <FileText className="h-3 w-3" />
+                              <span>Lainnya: {group.other}</span>
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[1040px] border-collapse text-left text-xs">
+                            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
+                              <tr>
+                                <th className="w-11 px-3 py-2.5 text-center">No</th>
+                                <th className="w-28 px-3 py-2.5">No. Agenda</th>
+                                <th className="w-28 px-3 py-2.5">Jenis</th>
+                                <th className="min-w-[140px] px-3 py-2.5">Nomor Surat</th>
+                                <th className="w-28 px-3 py-2.5">Tgl Surat</th>
+                                <th className="min-w-[150px] px-3 py-2.5">Pengirim / Tujuan</th>
+                                <th className="min-w-[200px] px-3 py-2.5">Perihal &amp; Keterangan</th>
+                                <th className="w-60 px-3 py-2.5">Tampilan Berkas Surat</th>
+                                <th className="no-print w-28 px-3 py-2.5 text-right">Aksi</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {group.items.map((letter, idx) =>
+                                renderLetterRow(letter, idx + 1, { forPrint: false })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Print View: Single Flat Agenda Ordered Strictly by Surat Masuk -> Surat Keluar -> Surat Lainnya */}
+            <div className="print-only print-table-wrap overflow-x-auto rounded-lg border border-slate-200">
+              <table className="print-table w-full min-w-[940px] border-collapse text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700">
+                  <tr>
+                    <th className="w-11 px-3 py-3 text-center">No</th>
+                    <th className="w-28 px-3 py-3">No. Agenda</th>
+                    <th className="w-28 px-3 py-3">Jenis</th>
+                    <th className="min-w-[140px] px-3 py-3">Nomor Surat</th>
+                    <th className="w-28 px-3 py-3">Tgl Surat</th>
+                    <th className="min-w-[150px] px-3 py-3">Pengirim / Tujuan</th>
+                    <th className="min-w-[200px] px-3 py-3">Perihal &amp; Keterangan</th>
+                    <th className="w-56 px-3 py-3">Berkas Surat</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {orderedPrintLetters.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-8 text-center text-sm text-slate-500">
+                        Tidak ada arsip surat yang sesuai dengan filter atau pencarian.
+                      </td>
+                    </tr>
+                  ) : (
+                    orderedPrintLetters.map((letter, idx) =>
+                      renderLetterRow(letter, idx + 1, { forPrint: true })
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         <div className="print-only signature-block mt-8 flex justify-end">
